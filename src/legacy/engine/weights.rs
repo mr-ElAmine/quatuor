@@ -77,7 +77,7 @@ impl Weights {
     /// Loads the weights of the `layers` trunk layers and of the head, re-laying the
     /// matrices on all cores. `progress` gets the matrices done and their total.
     pub fn load(gpu: &Gpu, gguf: &Gguf, layers: usize, progress: impl FnMut(usize, usize)) -> Result<Self> {
-        let sources: Vec<Source> = gguf
+        let sources: Vec<Source<'_>> = gguf
             .tensors()
             .filter(|info| wanted(&info.name, layers))
             .map(|info| Source {
@@ -92,9 +92,9 @@ impl Weights {
     }
 
     /// Puts `sources` on the GPU, re-laying the matrices on all cores.
-    pub fn from_sources(gpu: &Gpu, sources: &[Source], mut progress: impl FnMut(usize, usize)) -> Result<Self> {
+    pub fn from_sources(gpu: &Gpu, sources: &[Source<'_>], mut progress: impl FnMut(usize, usize)) -> Result<Self> {
         let mut matrices = HashMap::new();
-        let mut jobs: Vec<(&Source, Matrix)> = Vec::new();
+        let mut jobs: Vec<(&Source<'_>, Matrix)> = Vec::new();
         let mut vectors_at = HashMap::new();
         let mut vector_jobs = Vec::new();
         let (mut codes_end, mut meta_end, mut vectors_end) = (0usize, 0usize, 0usize);

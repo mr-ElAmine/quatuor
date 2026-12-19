@@ -600,7 +600,7 @@ pub fn argmax(values: &[f32]) -> usize {
 }
 
 /// The model's greedy continuation of `prompt`: at most `max` tokens, ending at `stop`.
-pub fn greedy(reference: &mut Reference, prompt: &[u32], max: usize, stop: &[u32], mut each: impl FnMut(u32, &[f32])) -> Result<Vec<u32>> {
+pub fn greedy(reference: &mut Reference<'_>, prompt: &[u32], max: usize, stop: &[u32], mut each: impl FnMut(u32, &[f32])) -> Result<Vec<u32>> {
     let hidden = reference.forward(prompt).context("prompt")?;
     let e = reference.config.embd;
     let mut last = hidden[hidden.len() - e..].to_vec();

@@ -185,7 +185,7 @@ pub struct Draft {
     ctx_rows: Buffer,
 }
 
-fn floats(engine: &Engine, count: usize) -> Result<Buffer> {
+fn floats(engine: &Engine<'_>, count: usize) -> Result<Buffer> {
     engine.gpu().buffer(count.max(1) * 4)
 }
 
@@ -194,7 +194,7 @@ impl Draft {
     /// positions each. Its vocabulary head keeps the target's rows of the tokens below
     /// `vocab` (all for 0) and of the control and user-defined tokens: tokens rank roughly by
     /// frequency.
-    pub fn open(dir: &Path, engine: &Engine, slots: usize, context: usize, vocab: usize, quantize: bool) -> Result<Self> {
+    pub fn open(dir: &Path, engine: &Engine<'_>, slots: usize, context: usize, vocab: usize, quantize: bool) -> Result<Self> {
         let config = DraftConfig::read(dir)?;
         ensure!(config.embd == engine.config.embd, "the draft's rows are {} wide, the target's {}", config.embd, engine.config.embd);
         let file = Safetensors::open(&dir.join("model.safetensors"))?;
@@ -352,7 +352,7 @@ impl Draft {
 
     /// Adds to the KV cache of each `(slot, first, count)` the rows `first .. first + count`
     /// of the target's last cycle: the next `count` tokens of the slot's stream.
-    pub fn ingest(&mut self, engine: &Engine, entries: &[(usize, usize, usize)]) -> Result<()> {
+    pub fn ingest(&mut self, engine: &Engine<'_>, entries: &[(usize, usize, usize)]) -> Result<()> {
         let total: usize = entries.iter().map(|e| e.2).sum();
         ensure!(total <= MAX_ROWS, "a draft ingests up to {MAX_ROWS} rows at once");
         if total == 0 {
@@ -403,7 +403,7 @@ impl Draft {
     /// Proposes the 7 tokens after the `anchor` of each `(slot, anchor)`: the anchor is the
     /// token after the last one ingested for the slot. Each proposal comes with the draft's
     /// probability of each of its tokens.
-    pub fn propose(&mut self, engine: &Engine, requests: &[(usize, u32)]) -> Result<Vec<Proposal>> {
+    pub fn propose(&mut self, engine: &Engine<'_>, requests: &[(usize, u32)]) -> Result<Vec<Proposal>> {
         let n = requests.len() * BLOCK;
         ensure!(n <= VERIFY_ROWS, "a draft runs up to {} blocks at once", VERIFY_ROWS / BLOCK);
         let e = self.config.embd;
@@ -470,7 +470,7 @@ impl Draft {
     }
 
     /// One draft layer on the `n` block rows of `h`.
-    fn layer(&self, engine: &Engine, cmd: &mut Commands, l: usize, n: usize) -> Result<()> {
+    fn layer(&self, engine: &Engine<'_>, cmd: &mut Commands, l: usize, n: usize) -> Result<()> {
         let c = &self.config;
         let p = format!("layers.{l}.");
         let step = DraftStep { layer: l as u32, ..self.step() };

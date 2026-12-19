@@ -25,7 +25,7 @@ pub struct SnapshotPoint {
 
 /// Reads `head` in slot 0 and snapshots it, then reads `tail` after it; restores the
 /// snapshot in slot 1, then in slot 0 without its KV rows, and reads `tail` again each time.
-pub fn snapshot(engine: &mut Engine, head: &[u32], tail: &[u32]) -> Result<SnapshotPoint> {
+pub fn snapshot(engine: &mut Engine<'_>, head: &[u32], tail: &[u32]) -> Result<SnapshotPoint> {
     ensure!(!tail.is_empty() && tail.len() <= MAX_ROWS, "the tail holds 1 to {MAX_ROWS} tokens");
     let rows = |slot: usize, tokens: &[u32]| tokens.iter().map(|&t| (slot, t)).collect::<Vec<_>>();
     engine.reset(0)?;
@@ -37,7 +37,7 @@ pub fn snapshot(engine: &mut Engine, head: &[u32], tail: &[u32]) -> Result<Snaps
     let with_kv = engine.snapshot(0, true)?;
     let snapshot_milliseconds = start.elapsed().as_secs_f64() * 1e3;
     let without_kv = engine.snapshot(0, false)?;
-    let bits = |engine: &Engine| engine.logits(0).iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+    let bits = |engine: &Engine<'_>| engine.logits(0).iter().map(|v| v.to_bits()).collect::<Vec<_>>();
     engine.cycle(&rows(0, tail), false, Heads::Last)?;
     let reference = bits(engine);
     let start = Instant::now();

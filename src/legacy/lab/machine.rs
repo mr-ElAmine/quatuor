@@ -73,7 +73,7 @@ pub fn dispatch_cost(gpu: &Gpu, dispatches: usize, repeats: usize) -> Result<Dis
     let pipeline = gpu.pipeline("lab_noop")?;
     let target = gpu.buffer(32 * 4)?;
     let run = |count: usize| -> Result<(f64, f64)> {
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let mut commands = gpu.commands()?;
         for _ in 0..count {
             commands.dispatch::<u32>(&pipeline, &[Bind::from(&target)], None, Launch::linear(1, 32));

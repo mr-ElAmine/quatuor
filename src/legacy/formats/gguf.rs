@@ -180,7 +180,7 @@ impl Gguf {
     pub fn prefetch_rows(&self, info: &TensorInfo, first: usize, count: usize) {
         let row = info.row_bytes();
         // A refused advice only loses the overlap.
-        let _ = self.shards[info.shard].advise_range(Advice::WillNeed, info.offset as usize + first * row, count * row);
+        drop(self.shards[info.shard].advise_range(Advice::WillNeed, info.offset as usize + first * row, count * row));
     }
 }
 

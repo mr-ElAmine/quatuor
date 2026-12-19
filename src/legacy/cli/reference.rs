@@ -49,7 +49,7 @@ pub fn run(args: &Args) -> Result<()> {
             eprintln!("[{token}] {}", best.join(" | "));
         } else {
             print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[token], true)));
-            let _ = std::io::stdout().flush();
+            drop(std::io::stdout().flush());
         }
     })?;
     println!();

@@ -105,7 +105,7 @@ struct SpeculativePoint {
 }
 
 /// Plain decoding of `streams` streams at once: the cycle time and the GPU time per cycle.
-fn plain(engine: &mut Engine, prompts: &[Vec<u32>], streams: usize, tokens: usize) -> Result<(f64, f64)> {
+fn plain(engine: &mut Engine<'_>, prompts: &[Vec<u32>], streams: usize, tokens: usize) -> Result<(f64, f64)> {
     let mut next = vec![0u32; streams];
     for (s, prompt) in prompts.iter().cycle().take(streams).enumerate() {
         engine.reset(s)?;
@@ -130,7 +130,7 @@ fn plain(engine: &mut Engine, prompts: &[Vec<u32>], streams: usize, tokens: usiz
 /// All streams stay active until the first one has `tokens` tokens, as in a server whose
 /// slots stay full.
 fn speculative(
-    engine: &mut Engine,
+    engine: &mut Engine<'_>,
     draft: &mut Draft,
     prompts: &[Vec<u32>],
     streams: usize,

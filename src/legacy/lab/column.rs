@@ -137,7 +137,7 @@ pub struct Bench<'a> {
     pub repeats: usize,
 }
 
-pub fn dense(bench: &Bench, rows: &[usize], family: Family, tiles: Option<usize>) -> Result<Vec<ColumnPoint>> {
+pub fn dense(bench: &Bench<'_>, rows: &[usize], family: Family, tiles: Option<usize>) -> Result<Vec<ColumnPoint>> {
     let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
     ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
     let info = gguf.tensor(tensor)?;
@@ -209,7 +209,7 @@ pub fn dense(bench: &Bench, rows: &[usize], family: Family, tiles: Option<usize>
 
 /// Measures expert kernels of an expert tensor on (row, expert) pairs: `rows` activation
 /// rows with `per_row` distinct experts each, drawn anew for each of 64 pair lists.
-pub fn experts(bench: &Bench, rows: usize, per_row: usize) -> Result<Vec<ColumnPoint>> {
+pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<ColumnPoint>> {
     let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
     ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
     const LISTS: usize = 64;
@@ -283,7 +283,7 @@ pub fn experts(bench: &Bench, rows: usize, per_row: usize) -> Result<Vec<ColumnP
     Ok(points)
 }
 
-fn point(bench: &Bench, info: &TensorInfo, kernel: String, rows: usize, timing: Timing, macs: f64, relative_error: f64) -> ColumnPoint {
+fn point(bench: &Bench<'_>, info: &TensorInfo, kernel: String, rows: usize, timing: Timing, macs: f64, relative_error: f64) -> ColumnPoint {
     ColumnPoint {
         tensor: bench.tensor.to_owned(),
         format: info.ty.name(),

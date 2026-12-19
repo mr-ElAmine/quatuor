@@ -1,32 +1,68 @@
 //! Compiles the Metal kernels of `kernels/` into one library embedded in the binary.
 
 use std::env;
+use std::fmt;
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn main() {
-    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
-    println!("cargo:rerun-if-changed=kernels");
-    println!("cargo:rerun-if-changed=builder/main.rs");
+/// A failed build step: its message, then the cause when a library reported one.
+struct BuildError(String);
+
+impl fmt::Debug for BuildError {
+    // `main` prints its error through `Debug`, so this is the text Cargo shows.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// The one conversion of a foreign failure or an empty value into a `BuildError`.
+trait OrFail<T> {
+    fn or_fail(self, message: &str) -> Result<T, BuildError>;
+}
+
+impl<T, E: fmt::Display> OrFail<T> for Result<T, E> {
+    fn or_fail(self, message: &str) -> Result<T, BuildError> {
+        match self {
+            Ok(value) => Ok(value),
+            Err(cause) => Err(BuildError(format!("{message}: {cause}"))),
+        }
+    }
+}
+
+impl<T> OrFail<T> for Option<T> {
+    fn or_fail(self, message: &str) -> Result<T, BuildError> {
+        match self {
+            Some(value) => Ok(value),
+            None => Err(BuildError(message.to_owned())),
+        }
+    }
+}
+
+fn main() -> Result<(), BuildError> {
+    let out = PathBuf::from(env::var("OUT_DIR").or_fail("cargo sets OUT_DIR")?);
+    let mut cargo = std::io::stdout();
+    writeln!(cargo, "cargo:rerun-if-changed=kernels").or_fail("cannot write a cargo directive")?;
+    writeln!(cargo, "cargo:rerun-if-changed=builder/main.rs").or_fail("cannot write a cargo directive")?;
 
     let mut sources: Vec<PathBuf> = fs::read_dir("kernels")
-        .expect("the kernels folder exists")
+        .or_fail("the kernels folder exists")?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "metal"))
         .collect();
     sources.sort();
 
     let library = out.join("quatuor.metallib");
-    let status = Command::new(metal_compiler())
+    let status = Command::new(metal_compiler(&mut cargo)?)
         .args(["-std=metal4.0", "-O3", "-Wall", "-Wextra", "-I", "kernels"])
         .arg(format!("-fmodules-cache-path={}", out.join("metal-modules").display()))
         .args(&sources)
         .arg("-o")
         .arg(&library)
         .status()
-        .expect("the Metal compiler runs: the Xcode Metal toolchain is required");
-    assert!(status.success(), "the Metal kernels do not compile");
+        .or_fail("the Metal compiler runs: the Xcode Metal toolchain is required")?;
+    if status.success() { Ok(()) } else { Err(BuildError(String::from("the Metal kernels do not compile"))) }
 }
 
 /// The Metal compiler of the Metal toolchain component.
@@ -34,17 +70,17 @@ fn main() {
 /// The `metal` of the default Xcode toolchain is a shim that can report the component
 /// missing although `xcodebuild -showComponent` lists it installed, so the compiler is
 /// taken from the component's own folder. `QUATUOR_METAL` overrides the search.
-fn metal_compiler() -> PathBuf {
-    println!("cargo:rerun-if-env-changed=QUATUOR_METAL");
+fn metal_compiler(cargo: &mut impl Write) -> Result<PathBuf, BuildError> {
+    writeln!(cargo, "cargo:rerun-if-env-changed=QUATUOR_METAL").or_fail("cannot write a cargo directive")?;
     if let Ok(path) = env::var("QUATUOR_METAL") {
-        return PathBuf::from(path);
+        return Ok(PathBuf::from(path));
     }
-    let shown = Command::new("xcodebuild").args(["-showComponent", "MetalToolchain"]).output().expect("xcodebuild runs: Xcode is required");
+    let shown = Command::new("xcodebuild").args(["-showComponent", "MetalToolchain"]).output().or_fail("xcodebuild runs: Xcode is required")?;
     let text = String::from_utf8_lossy(&shown.stdout);
     let component = text
         .lines()
         .find_map(|line| line.strip_prefix("Toolchain Search Path:"))
         .map(|dir| PathBuf::from(dir.trim()).join("Metal.xctoolchain/usr/bin/metal"))
         .filter(|path| path.exists());
-    component.unwrap_or_else(|| PathBuf::from("metal"))
+    Ok(component.unwrap_or_else(|| PathBuf::from("metal")))
 }

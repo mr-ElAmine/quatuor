@@ -190,7 +190,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
         let fits = !job.prompt.is_empty() && job.prompt.len() + BLOCK < self.context;
         if !fits {
             let message = format!("the prompt has {} tokens; a slot holds {} positions", job.prompt.len(), self.context);
-            let _ = job.events.send(Event::Error(message));
+            drop(job.events.send(Event::Error(message)));
             return Ok(());
         }
         let prompt = &job.prompt;
@@ -425,7 +425,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
         if let Some(finish) = finish {
             let tail = String::from_utf8_lossy(&std::mem::take(&mut stream.pending)).into_owned();
             if !tail.is_empty() {
-                let _ = stream.job.events.send(Event::Text(tail));
+                drop(stream.job.events.send(Event::Text(tail)));
             }
             let summary = Summary {
                 finish,
@@ -436,7 +436,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
                 first_token: stream.first_token,
                 ended: stream.job.received.elapsed().as_secs_f64(),
             };
-            let _ = stream.job.events.send(Event::End(summary));
+            drop(stream.job.events.send(Event::End(summary)));
             gone = true;
         }
         if gone {

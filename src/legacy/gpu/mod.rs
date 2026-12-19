@@ -94,7 +94,7 @@ impl Gpu {
 
     /// A buffer that holds a copy of `data`.
     pub fn buffer_from<T: Pod>(&self, data: &[T]) -> Result<Buffer> {
-        let mut buffer = self.buffer(std::mem::size_of_val(data))?;
+        let mut buffer = self.buffer(size_of_val(data))?;
         buffer.as_mut_slice::<T>().copy_from_slice(data);
         Ok(buffer)
     }

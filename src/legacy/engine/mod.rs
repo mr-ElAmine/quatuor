@@ -1050,7 +1050,7 @@ impl<'a> Engine<'a> {
         y: impl Into<Bind<'b>>,
         n: usize,
     ) -> Result<()> {
-        let (x, y): (Bind, Bind) = (x.into(), y.into());
+        let (x, y): (Bind<'_>, Bind<'_>) = (x.into(), y.into());
         let m = weights.matrix(name)?;
         let groups = m.out_pad / 32;
         let blocks = m.in_dim / 256;

@@ -76,7 +76,15 @@ pub struct Args {
 /// Greedy generation by speculative decoding: the draft proposes 7 tokens after the last
 /// one, the target verifies them in one cycle, and the stream keeps the agreed prefix and
 /// the target's next token.
-fn speculate(engine: &mut Engine, draft: &mut Draft, tokenizer: &Tokenizer, prompt: &[u32], max_tokens: usize, threshold: f32, quiet: bool) -> Result<usize> {
+fn speculate(
+    engine: &mut Engine<'_>,
+    draft: &mut Draft,
+    tokenizer: &Tokenizer,
+    prompt: &[u32],
+    max_tokens: usize,
+    threshold: f32,
+    quiet: bool,
+) -> Result<usize> {
     let begun = Instant::now();
     let mut next = 0;
     for (c, chunk) in prompt.chunks(MAX_ROWS).enumerate() {
@@ -129,7 +137,7 @@ fn speculate(engine: &mut Engine, draft: &mut Draft, tokenizer: &Tokenizer, prom
         next = *fresh.last().context("a cycle keeps a token")?;
         if !quiet {
             print!("{}", String::from_utf8_lossy(&tokenizer.decode(&fresh, true)));
-            let _ = std::io::stdout().flush();
+            drop(std::io::stdout().flush());
         }
         cycles += 1;
         accepted_sum += accepted;
@@ -164,7 +172,7 @@ fn speculate(engine: &mut Engine, draft: &mut Draft, tokenizer: &Tokenizer, prom
 /// Generates `generated` again from `prompt`, through verified cycles whose drafts are the
 /// next 7 tokens of `generated` with one made wrong at a varying place (none every fourth
 /// cycle). Returns the tokens kept and the mean count accepted per cycle.
-fn verify_test(engine: &mut Engine, prompt: &[u32], generated: &[u32], vocab: u32, lengths: &[usize]) -> Result<(Vec<u32>, f64)> {
+fn verify_test(engine: &mut Engine<'_>, prompt: &[u32], generated: &[u32], vocab: u32, lengths: &[usize]) -> Result<(Vec<u32>, f64)> {
     engine.reset(0)?;
     for chunk in prompt.chunks(MAX_ROWS) {
         let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (0, t)).collect();
@@ -197,7 +205,7 @@ fn verify_test(engine: &mut Engine, prompt: &[u32], generated: &[u32], vocab: u3
 /// The experts of each token, layer by layer: `[token][layer][expert]`.
 type Routes = Vec<Vec<Vec<u32>>>;
 
-fn record_routes(engine: &Engine, rows: usize, layers: usize, routes: &mut Routes) {
+fn record_routes(engine: &Engine<'_>, rows: usize, layers: usize, routes: &mut Routes) {
     for t in 0..rows {
         routes.push((0..layers).map(|il| engine.routes(il, t)).collect());
     }
@@ -357,7 +365,7 @@ pub fn run(args: &Args) -> Result<()> {
         next = tokens[0];
         out.push(next);
         print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
-        let _ = std::io::stdout().flush();
+        drop(std::io::stdout().flush());
     }
     println!();
     let steps = (out.len() - 1).max(1) as f64;
