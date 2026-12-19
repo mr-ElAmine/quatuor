@@ -1,0 +1,93 @@
+//! `quatuor check`: compare the tokenizer, the chat format and the CPU reference with the
+//! outputs of another engine (tools/splash_reference.py).
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use serde_json::Value;
+
+use crate::formats::gguf::Gguf;
+use crate::reference::{self, Reference};
+use crate::text::chat::{self, Effort, Message, Role};
+use crate::text::tokenizer::Tokenizer;
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// Folder of the target GGUF shards.
+    #[arg(long)]
+    target: PathBuf,
+    #[arg(long, default_value = "tests/fixtures/splash-reference.json")]
+    fixtures: PathBuf,
+    /// Also generate the greedy continuations with the CPU reference (slow).
+    #[arg(long)]
+    greedy: bool,
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let gguf = Gguf::open_dir(&args.target)?;
+    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let fixtures: Value = serde_json::from_slice(&std::fs::read(&args.fixtures)?)?;
+
+    let mut failures = 0;
+    for case in fixtures["tokenize"].as_array().context("tokenize cases")? {
+        let text = case["text"].as_str().context("text")?;
+        let expected: Vec<u32> = serde_json::from_value(case["tokens"].clone())?;
+        let ours = tokenizer.encode(text, true)?;
+        if ours != expected {
+            failures += 1;
+            println!("tokenize {text:?}\n  expected {expected:?}\n  ours     {ours:?}");
+        }
+    }
+    println!("tokenize: {failures} differences");
+
+    let mut template_failures = 0;
+    for case in fixtures["templates"].as_array().context("template cases")? {
+        let rendered = case["rendered"]["prompt"].as_str().context("rendered prompt")?;
+        let effort = match case["reasoning_effort"].as_str() {
+            Some("off") => Effort::Off,
+            Some("low") => Effort::Low,
+            Some("xhigh") => Effort::XHigh,
+            _ => Effort::High,
+        };
+        let messages: Vec<Message> = case["messages"]
+            .as_array()
+            .context("messages")?
+            .iter()
+            .map(|m| {
+                let role = match m["role"].as_str() {
+                    Some("system") => Role::System,
+                    Some("assistant") => Role::Assistant,
+                    Some("tool") => Role::Tool,
+                    _ => Role::User,
+                };
+                Message::new(role, m["content"].as_str().unwrap_or_default())
+            })
+            .collect();
+        let ours = chat::prompt(&tokenizer, &messages, effort)?;
+        let expected = tokenizer.encode(rendered, true)?;
+        if ours != expected {
+            template_failures += 1;
+            println!("template {rendered:?}\n  ours {:?}", String::from_utf8_lossy(&tokenizer.decode(&ours, true)));
+        }
+    }
+    println!("templates: {template_failures} differences");
+
+    if args.greedy {
+        for case in fixtures["greedy"].as_array().context("greedy cases")? {
+            let prompt = case["prompt"].as_str().context("prompt")?;
+            let expected = case["text"].as_str().context("text")?;
+            let tokens = tokenizer.encode(prompt, true)?;
+            let mut model = Reference::new(&gguf, Vec::new())?;
+            let out = reference::greedy(&mut model, &tokens, 40, &[], |_, _| {})?;
+            let text = String::from_utf8_lossy(&tokenizer.decode(&out, true)).into_owned();
+            let same = text.chars().zip(expected.chars()).take_while(|(a, b)| a == b).count();
+            println!(
+                "greedy {prompt:?}: {} of {} characters agree{}",
+                same,
+                expected.chars().count(),
+                if text == expected { " (identical)".to_owned() } else { format!("\n  splash {expected:?}\n  ours   {text:?}") }
+            );
+        }
+    }
+    Ok(())
+}

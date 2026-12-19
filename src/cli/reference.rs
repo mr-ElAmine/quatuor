@@ -1,0 +1,63 @@
+//! `quatuor reference`: greedy generation with the CPU reference forward pass.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use anyhow::Result;
+
+use super::prompt::PromptArgs;
+use crate::formats::gguf::Gguf;
+use crate::reference::{self, Reference};
+use crate::text::tokenizer::Tokenizer;
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// Folder of the target GGUF shards.
+    #[arg(long)]
+    target: PathBuf,
+    #[command(flatten)]
+    prompt: PromptArgs,
+    #[arg(long, default_value_t = 16)]
+    max_tokens: usize,
+    /// Print the best candidates of each step.
+    #[arg(long, default_value_t = 0)]
+    top: usize,
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let gguf = Gguf::open_dir(&args.target)?;
+    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let prompt = args.prompt.tokens(&tokenizer)?;
+    eprintln!("prompt: {} tokens", prompt.len());
+    let mut model = Reference::new(&gguf, Vec::new())?;
+    let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
+    let started = Instant::now();
+    let mut last = started;
+    let mut steps = Vec::new();
+    let tokens = reference::greedy(&mut model, &prompt, args.max_tokens, &stops, |token, logits| {
+        let now = Instant::now();
+        steps.push(now.duration_since(last).as_secs_f64());
+        last = now;
+        if args.top > 0 {
+            let mut order: Vec<usize> = (0..logits.len()).collect();
+            order.select_nth_unstable_by(args.top, |&a, &b| logits[b].total_cmp(&logits[a]));
+            order.truncate(args.top);
+            order.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]));
+            let best: Vec<String> =
+                order.iter().map(|&i| format!("{:?} {:.3}", String::from_utf8_lossy(&tokenizer.decode(&[i as u32], true)), logits[i])).collect();
+            eprintln!("[{token}] {}", best.join(" | "));
+        } else {
+            print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[token], true)));
+            let _ = std::io::stdout().flush();
+        }
+    })?;
+    println!();
+    println!("{}", serde_json::to_string(&tokens)?);
+    eprintln!(
+        "prompt {:.1} s, then {:.2} s per token",
+        steps.first().copied().unwrap_or(0.0),
+        steps.iter().skip(1).sum::<f64>() / (steps.len().max(2) - 1) as f64
+    );
+    Ok(())
+}

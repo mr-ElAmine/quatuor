@@ -1,0 +1,328 @@
+//! Cost of the column kernels on re-laid weights, for dense rows and for expert pairs.
+
+use anyhow::{Result, bail, ensure};
+use serde::Serialize;
+use std::time::{Duration, Instant};
+
+use super::{Timing, noise};
+use crate::engine::ColumnParams;
+use crate::formats::gguf::{Gguf, TensorInfo};
+use crate::formats::quant::dequantize;
+use crate::formats::repack;
+use crate::gpu::{Bind, Buffer, Gpu, Launch, Pipeline};
+
+#[derive(Debug, Serialize)]
+pub struct ColumnPoint {
+    pub tensor: String,
+    pub format: &'static str,
+    pub kernel: String,
+    /// Activation rows (dense) or (row, expert) pairs (experts).
+    pub rows: usize,
+    pub simd_groups: usize,
+    pub weight_megabytes: f64,
+    pub microseconds: f64,
+    pub weight_gigabytes_per_second: f64,
+    pub giga_multiply_adds_per_second: f64,
+    pub relative_error: f64,
+    pub timing: Timing,
+}
+
+struct Prepared {
+    codes: Vec<Buffer>,
+    meta: Buffer,
+    out_dim: usize,
+    words_per_matrix: usize,
+    meta_per_matrix: usize,
+}
+
+/// Re-lays `info` (each expert on its own for an expert tensor) and copies it to the GPU
+/// enough times that the copies do not fit the system cache.
+fn prepare(gpu: &Gpu, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared> {
+    let in_dim = info.row_len();
+    let (rows, experts) = if info.dims.len() == 3 { (info.dims[1] as usize, info.dims[2] as usize) } else { (info.rows(), 1) };
+    let bytes = gguf.bytes(info);
+    let per = bytes.len() / experts;
+    let (mut codes, mut meta, mut out_dim, mut words) = (Vec::new(), Vec::new(), 0, 0);
+    for e in 0..experts {
+        let m = repack::column(info.ty, &bytes[e * per..(e + 1) * per], rows, in_dim)?;
+        out_dim = m.out_dim;
+        words = m.codes.len();
+        codes.extend_from_slice(&m.codes);
+        meta.extend_from_slice(&m.meta);
+    }
+    let copies = (96usize << 20).div_ceil(bytes.len()).clamp(1, 16);
+    Ok(Prepared {
+        codes: (0..copies).map(|_| gpu.buffer_from(&codes)).collect::<Result<_>>()?,
+        meta: if meta.is_empty() { gpu.buffer(16)? } else { gpu.buffer_from(&meta)? },
+        out_dim,
+        words_per_matrix: words,
+        meta_per_matrix: meta.len() / experts,
+    })
+}
+
+/// The inputs of a measured dispatch: weights, then x, y and the pair lists, `lists.0` of
+/// `lists.1` words each.
+struct Setup<'a> {
+    prepared: &'a Prepared,
+    binds: [&'a Buffer; 3],
+    lists: (usize, usize),
+    params: &'a ColumnParams,
+    launch: Launch,
+}
+
+impl Setup<'_> {
+    /// GPU seconds per dispatch of one command buffer of `dispatches` dispatches: dispatch
+    /// i reads copy i of the weights and pair list i.
+    fn run(&self, gpu: &Gpu, pipeline: &Pipeline, dispatches: usize) -> Result<f64> {
+        let mut commands = gpu.commands()?;
+        for i in 0..dispatches {
+            let b = [
+                Bind::from(&self.prepared.codes[i % self.prepared.codes.len()]),
+                Bind::from(&self.prepared.meta),
+                Bind::from(self.binds[0]),
+                Bind::from(self.binds[1]),
+                self.binds[2].at((i % self.lists.0) * self.lists.1),
+            ];
+            commands.dispatch(pipeline, &b, Some(self.params), self.launch);
+        }
+        Ok(commands.commit().wait()?.seconds() / dispatches as f64)
+    }
+
+    /// GPU time of one dispatch of each kernel, in command buffers long enough (about 3 ms)
+    /// that their fixed cost does not count, and the dispatches per buffer of each. After
+    /// 0.3 s of warm-up, so that the GPU clock settles, the kernels take turns, so that a
+    /// change of load touches them alike.
+    fn time(&self, gpu: &Gpu, kernels: &[String], repeats: usize) -> Result<Vec<(Timing, usize)>> {
+        let pipelines = kernels.iter().map(|k| gpu.pipeline(k)).collect::<Result<Vec<_>>>()?;
+        let least = 2 * self.prepared.codes.len();
+        let counts = pipelines.iter().map(|p| Ok(((3e-3 / self.run(gpu, p, least)?).ceil() as usize).clamp(least, 2048))).collect::<Result<Vec<_>>>()?;
+        let warm = Instant::now();
+        while warm.elapsed() < Duration::from_millis(300) {
+            self.run(gpu, &pipelines[0], counts[0])?;
+        }
+        let mut samples = vec![Vec::with_capacity(repeats); pipelines.len()];
+        for _ in 0..repeats.max(1) {
+            for (i, p) in pipelines.iter().enumerate() {
+                samples[i].push(self.run(gpu, p, counts[i])?);
+            }
+        }
+        Ok(samples.into_iter().zip(counts).map(|(s, c)| (Timing::of(s), c)).collect())
+    }
+}
+
+/// Measures the dense column kernel of `tensor` (an expert tensor counts as one matrix of
+/// all its experts' rows) at each row count of `rows` (1, 2, 4 or 8).
+/// The kernel family of a dense product.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Family {
+    /// One lane per output column, scalar products (1 to 8 rows).
+    Column,
+    /// Matrix tiles of 8 x 8 on a decoded tile in threadgroup memory.
+    Mma,
+    /// Matrix tiles of 8 x 8 filled in registers, the weights as left operand.
+    Frag,
+    /// Tiles of 64 rows by 64 columns, the weights decoded once per step into threadgroup memory.
+    Stage,
+}
+
+/// What a column measure runs: the tensor of the model, the SIMD groups per threadgroup, the
+/// kernel variants (each a suffix of the kernel name, "base" for none; they take turns) and
+/// the repeats.
+pub struct Bench<'a> {
+    pub gpu: &'a Gpu,
+    pub gguf: &'a Gguf,
+    pub tensor: &'a str,
+    pub simd_groups: usize,
+    pub variants: &'a [String],
+    pub repeats: usize,
+}
+
+pub fn dense(bench: &Bench, rows: &[usize], family: Family, tiles: Option<usize>) -> Result<Vec<ColumnPoint>> {
+    let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
+    ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
+    let info = gguf.tensor(tensor)?;
+    let Some(name) = info.ty.kernel_name() else { bail!("no kernel for {}", info.ty.name()) };
+    let (in_dim, out_rows) = (info.row_len(), info.rows());
+    let experts = if info.dims.len() == 3 { info.dims[2] as usize } else { 1 };
+    let prepared = prepare(gpu, gguf, info)?;
+    let total_out = prepared.out_dim * experts;
+    let max_rows = rows.iter().copied().max().unwrap_or(1);
+    let input = noise(0xC0FFEE, max_rows * in_dim);
+    let x = gpu.buffer_from(&input)?;
+    let y = gpu.buffer(max_rows * total_out * 4)?;
+    let pairs = gpu.buffer(16)?;
+    let mut points = Vec::new();
+    for &count in rows {
+        // Row tiles of the register kernel per threadgroup: 1, or 2 above 8 rows, unless set.
+        let tiles = tiles.unwrap_or(if count <= 8 { 1 } else { 2 });
+        ensure!((1..=4).contains(&tiles), "1 to 4 row tiles per threadgroup");
+        let base = match family {
+            Family::Mma => {
+                ensure!(count <= 64, "the matrix-tile kernels take at most 64 rows here");
+                format!("column_mma_{name}_rb{}", if count <= 8 { 1 } else { 2 })
+            }
+            Family::Frag => format!("column_frag_{name}_rb{tiles}"),
+            Family::Stage => format!("column_stage_{name}"),
+            Family::Column => {
+                ensure!(matches!(count, 1 | 2 | 4 | 8), "the column kernels take 1, 2, 4 or 8 rows");
+                format!("column_{name}_r{count}")
+            }
+        };
+        let params = ColumnParams {
+            in_dim: in_dim as u32,
+            out_dim: total_out as u32,
+            rows: count as u32,
+            in_stride: in_dim as u32,
+            out_stride: total_out as u32,
+            expert_words: 0,
+            expert_meta: 0,
+            used: 1,
+        };
+        let launch = match family {
+            Family::Mma => {
+                // One SIMD group per 16 rows (8 below 9 rows), all rows in one threadgroup.
+                let per_group = if count <= 8 { 8 } else { 16 };
+                let groups = count.div_ceil(per_group);
+                Launch { groups: [total_out / 32, 1, 1], threads: [32 * groups, 1, 1], shared: 128 * 32 * 4 }
+            }
+            Family::Frag => Launch {
+                groups: [count.div_ceil(8 * tiles), total_out / 32, 1],
+                threads: [32 * simd_groups, 1, 1],
+                shared: if simd_groups > 1 { simd_groups * tiles * 4 * 64 * 4 } else { 0 },
+            },
+            Family::Column => Launch { groups: [total_out / 32, 1, 1], threads: [32 * simd_groups, 1, 1], shared: simd_groups * count * 32 * 4 },
+            Family::Stage => Launch { groups: [count.div_ceil(64), (total_out / 32).div_ceil(2), 1], threads: [128, 1, 1], shared: 0 },
+        };
+        let kernels: Vec<String> = variants.iter().map(|v| if v == "base" { base.clone() } else { format!("{base}_{v}") }).collect();
+        let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (1, 0), params: &params, launch };
+        let timings = setup.time(gpu, &kernels, repeats)?;
+        for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
+            setup.run(gpu, &gpu.pipeline(&kernel)?, dispatches)?;
+            let out = y.as_slice::<f32>();
+            let expected_row = |n: usize| if experts == 1 { n } else { (n / prepared.out_dim) * (out_rows / experts) + n % prepared.out_dim };
+            let relative_error = check(gguf, info, &input, count, |r, n| out[r * total_out + n], total_out, expected_row);
+            points.push(point(bench, info, kernel, count, timing, (count * in_dim * out_rows) as f64, relative_error));
+        }
+    }
+    Ok(points)
+}
+
+/// Measures expert kernels of an expert tensor on (row, expert) pairs: `rows` activation
+/// rows with `per_row` distinct experts each, drawn anew for each of 64 pair lists.
+pub fn experts(bench: &Bench, rows: usize, per_row: usize) -> Result<Vec<ColumnPoint>> {
+    let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
+    ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
+    const LISTS: usize = 64;
+    let info = gguf.tensor(tensor)?;
+    ensure!(info.dims.len() == 3, "{tensor} is not an expert tensor");
+    let Some(name) = info.ty.kernel_name() else { bail!("no kernel for {}", info.ty.name()) };
+    let (in_dim, per_expert, experts) = (info.row_len(), info.dims[1] as usize, info.dims[2] as usize);
+    let prepared = prepare(gpu, gguf, info)?;
+    let input = noise(0xBEEF, rows * in_dim);
+    let mut list = Vec::new();
+    let mut state = 0x9E37_79B9u32;
+    for _ in 0..rows * LISTS {
+        let mut chosen: Vec<u32> = Vec::new();
+        while chosen.len() < per_row {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let e = (state >> 8) % experts as u32;
+            if !chosen.contains(&e) {
+                chosen.push(e);
+            }
+        }
+        for e in chosen {
+            list.extend_from_slice(&[e, 1f32.to_bits()]);
+        }
+    }
+    let count = rows * per_row;
+    let x = gpu.buffer_from(&input)?;
+    let y = gpu.buffer(count * prepared.out_dim * 4)?;
+    let pairs = gpu.buffer_from(&list)?;
+    let kernels: Vec<String> = variants.iter().map(|v| if v == "base" { format!("expert_{name}") } else { format!("expert_{name}_{v}") }).collect();
+    let params = ColumnParams {
+        in_dim: in_dim as u32,
+        out_dim: per_expert as u32,
+        rows: 1,
+        in_stride: in_dim as u32,
+        out_stride: prepared.out_dim as u32,
+        expert_words: prepared.words_per_matrix as u32,
+        expert_meta: prepared.meta_per_matrix as u32,
+        used: per_row as u32,
+    };
+    let launch = Launch { groups: [prepared.out_dim / 32, count, 1], threads: [32 * simd_groups, 1, 1], shared: simd_groups * 32 * 4 };
+    let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (LISTS, count * 8), params: &params, launch };
+    let timings = setup.time(gpu, &kernels, repeats)?;
+    let bytes_per_expert = gguf.bytes(info).len() / experts;
+    let mut points = Vec::new();
+    for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
+        // One more buffer of this kernel: the outputs of its last dispatch, whose pair list
+        // is known, stay in y.
+        setup.run(gpu, &gpu.pipeline(&kernel)?, dispatches)?;
+        let last = (dispatches - 1) % LISTS;
+        let list = &list[last * 2 * count..(last + 1) * 2 * count];
+        let out = y.as_slice::<f32>();
+        // Check pair by pair against the CPU: pair p is row p / per_row through expert list[2p].
+        let mut weights = vec![0f32; in_dim];
+        let (mut largest, mut worst) = (0f64, 0f64);
+        for p in (0..count).step_by(7) {
+            let (r, e) = (p / per_row, list[2 * p] as usize);
+            for n in (0..per_expert).step_by(61) {
+                dequantize(info.ty, gguf.row_bytes(info, e * per_expert + n, 1), &mut weights);
+                let exact: f64 = weights.iter().zip(&input[r * in_dim..(r + 1) * in_dim]).map(|(&w, &v)| f64::from(w) * f64::from(v)).sum();
+                largest = largest.max(exact.abs());
+                worst = worst.max((exact - f64::from(out[p * prepared.out_dim + n])).abs());
+            }
+        }
+        let error = worst / largest.max(f64::MIN_POSITIVE);
+        // Bytes read: each pair reads one expert matrix.
+        let mut p = point(bench, info, kernel, count, timing, (count * in_dim * per_expert) as f64, error);
+        p.weight_megabytes = (count * bytes_per_expert) as f64 / 1e6;
+        p.weight_gigabytes_per_second = (count * bytes_per_expert) as f64 / p.timing.best / 1e9;
+        points.push(p);
+    }
+    Ok(points)
+}
+
+fn point(bench: &Bench, info: &TensorInfo, kernel: String, rows: usize, timing: Timing, macs: f64, relative_error: f64) -> ColumnPoint {
+    ColumnPoint {
+        tensor: bench.tensor.to_owned(),
+        format: info.ty.name(),
+        kernel,
+        rows,
+        simd_groups: bench.simd_groups,
+        weight_megabytes: info.nbytes() as f64 / 1e6,
+        microseconds: timing.best * 1e6,
+        weight_gigabytes_per_second: info.nbytes() as f64 / timing.best / 1e9,
+        giga_multiply_adds_per_second: macs / timing.best / 1e9,
+        relative_error,
+        timing,
+    }
+}
+
+/// Largest error of the GPU outputs against the CPU product, on a sample of output rows.
+fn check(
+    gguf: &Gguf,
+    info: &TensorInfo,
+    x: &[f32],
+    rows: usize,
+    gpu: impl Fn(usize, usize) -> f32,
+    total_out: usize,
+    source_row: impl Fn(usize) -> usize,
+) -> f64 {
+    let in_dim = info.row_len();
+    let mut weights = vec![0f32; in_dim];
+    let (mut largest, mut worst) = (0.0f64, 0.0f64);
+    for n in (0..total_out).step_by(97) {
+        let src = source_row(n);
+        if src >= info.rows() || (info.dims.len() == 3 && n % (total_out / info.dims[2] as usize) >= info.dims[1] as usize) {
+            continue;
+        }
+        dequantize(info.ty, gguf.row_bytes(info, src, 1), &mut weights);
+        for r in 0..rows {
+            let exact: f64 = weights.iter().zip(&x[r * in_dim..(r + 1) * in_dim]).map(|(&w, &v)| f64::from(w) * f64::from(v)).sum();
+            largest = largest.max(exact.abs());
+            worst = worst.max((exact - f64::from(gpu(r, n))).abs());
+        }
+    }
+    worst / largest.max(f64::MIN_POSITIVE)
+}

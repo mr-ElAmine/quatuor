@@ -1,0 +1,37 @@
+//! `quatuor tokenize`: the tokens of a text, or of a one-message conversation.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+
+use crate::formats::gguf::Gguf;
+use crate::text::chat::{self, Effort, Message, Role};
+use crate::text::tokenizer::Tokenizer;
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// Folder of the target GGUF shards.
+    #[arg(long)]
+    target: PathBuf,
+    /// Read the strings of control tokens in the text as those tokens.
+    #[arg(long)]
+    special: bool,
+    /// Render the text as one user message of the chat format.
+    #[arg(long)]
+    chat: bool,
+    text: String,
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let gguf = Gguf::open_dir(&args.target)?;
+    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokens = if args.chat {
+        chat::prompt(&tokenizer, &[Message::new(Role::User, args.text.clone())], Effort::default())?
+    } else {
+        tokenizer.encode(&args.text, args.special)?
+    };
+    println!("{}", serde_json::to_string(&tokens)?);
+    let pieces: Vec<String> = tokens.iter().map(|&t| String::from_utf8_lossy(&tokenizer.decode(&[t], true)).into_owned()).collect();
+    println!("{}", serde_json::to_string(&pieces)?);
+    Ok(())
+}

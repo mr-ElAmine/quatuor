@@ -1,0 +1,282 @@
+//! `quatuor lab`: run the micro-benchmarks of the kernel laboratory.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+
+use crate::engine::{Engine, VERIFY_ROWS};
+use crate::formats::gguf::Gguf;
+use crate::gpu::Gpu;
+use crate::lab::{column, journal, linear, machine, snapshot};
+use crate::text::tokenizer::Tokenizer;
+
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    experiment: Experiment,
+    /// Journal that receives the results.
+    #[arg(long, global = true, default_value = "mesures/journal.jsonl")]
+    journal: PathBuf,
+    /// Timed runs of each point.
+    #[arg(long, global = true, default_value_t = 7)]
+    repeats: usize,
+}
+
+#[derive(clap::Subcommand)]
+enum Experiment {
+    /// The device, and the lane layout of a simdgroup matrix.
+    Device,
+    /// Read bandwidth of the GPU.
+    Bandwidth {
+        /// Size of the buffer to read, in MiB.
+        #[arg(long, default_value_t = 1024)]
+        mebibytes: usize,
+    },
+    /// Fixed cost of a dispatch and of a command buffer.
+    Dispatch {
+        #[arg(long, default_value_t = 1000)]
+        count: usize,
+    },
+    /// Arithmetic peak with operands in registers.
+    Peak,
+    /// Wait of a tiny GPU task sent at a steady pace: a proxy of display fluidity while
+    /// another process (the server) keeps the GPU busy.
+    Fluidity {
+        /// Duration of the measure.
+        #[arg(long, default_value_t = 30.0)]
+        seconds: f64,
+        /// Interval between two probes, in milliseconds.
+        #[arg(long, default_value_t = 16.0)]
+        interval: f64,
+    },
+    /// Cost of a slot's snapshot and restore, and whether the stream resumes exactly: the
+    /// server's reuse of prompt prefixes rests on it.
+    Snapshot {
+        /// Folder of the target GGUF shards.
+        #[arg(long)]
+        target: PathBuf,
+        /// Text whose tokens the stream reads.
+        #[arg(long)]
+        text: PathBuf,
+        /// Tokens read before the snapshot.
+        #[arg(long, default_value_t = 600)]
+        head: usize,
+        /// Tokens read after it, in one cycle.
+        #[arg(long, default_value_t = 100)]
+        tail: usize,
+    },
+    /// Reads a long text past the indexer's top_k tokens, then recomputes on the CPU what the
+    /// indexer kernels wrote for the last QSA layer of the last cycle.
+    Indexer {
+        /// Folder of the target GGUF shards.
+        #[arg(long)]
+        target: PathBuf,
+        /// Text whose tokens the stream reads.
+        #[arg(long)]
+        text: PathBuf,
+        /// Tokens read.
+        #[arg(long, default_value_t = 3000)]
+        tokens: usize,
+        /// Rows per cycle.
+        #[arg(long, default_value_t = 256)]
+        rows: usize,
+    },
+    /// The highest logits of the next token after a text, read in cycles of `rows` rows: how
+    /// close the greedy choice is to a tie.
+    Top {
+        /// Folder of the target GGUF shards.
+        #[arg(long)]
+        target: PathBuf,
+        /// Text whose tokens the stream reads.
+        #[arg(long)]
+        text: PathBuf,
+        /// Rows per cycle.
+        #[arg(long, default_value_t = 256)]
+        rows: usize,
+        /// Logits shown.
+        #[arg(long, default_value_t = 5)]
+        count: usize,
+        /// Also write the logits of every row of the last cycle to this file (f32, row after
+        /// row), to compare two builds offline.
+        #[arg(long)]
+        dump: Option<PathBuf>,
+        /// Keep the dense weights in float: the reference of the half kernels.
+        #[arg(long)]
+        float_dense: bool,
+    },
+    /// Cost of a GGUF linear map against the number of activation rows.
+    Linear {
+        /// Folder of the target GGUF shards.
+        #[arg(long)]
+        target: PathBuf,
+        /// Tensor to apply.
+        #[arg(long, default_value = "blk.0.attn_qkv_gate.weight")]
+        tensor: String,
+        /// Row counts to measure.
+        #[arg(long, value_delimiter = ',', default_value = "1,2,4,8,16,24,32,48,64")]
+        rows: Vec<usize>,
+    },
+    /// Cost of a column kernel on re-laid weights against the number of rows.
+    Column {
+        /// Folder of the target GGUF shards.
+        #[arg(long)]
+        target: PathBuf,
+        /// Tensor to apply.
+        #[arg(long, default_value = "blk.10.ffn_gate_exps.weight")]
+        tensor: String,
+        /// Row counts to measure.
+        #[arg(long, value_delimiter = ',', default_value = "1,2,4,8")]
+        rows: Vec<usize>,
+        /// Measure the expert kernel on this many activation rows of 8 experts each instead.
+        #[arg(long)]
+        expert_rows: Option<usize>,
+        /// SIMD groups per threadgroup, which split the super-blocks.
+        #[arg(long, default_value_t = 4)]
+        simd_groups: usize,
+        /// Variants of the expert kernel, measured in turns: suffixes of its name, "base"
+        /// for none.
+        #[arg(long, value_delimiter = ',', default_value = "base")]
+        variant: Vec<String>,
+        /// The kernel family of a dense product.
+        #[arg(long, value_enum, default_value = "column")]
+        family: column::Family,
+        /// Row tiles of 8 per threadgroup of the register kernel (`frag`); by default 1 up
+        /// to 8 rows, else 2.
+        #[arg(long)]
+        tiles: Option<usize>,
+    },
+}
+
+pub fn run(args: &Args) -> Result<()> {
+    let gpu = Gpu::new()?;
+    match &args.experiment {
+        Experiment::Device => {
+            let info = gpu.info();
+            println!(
+                "{}: buffers up to {} bytes, working set {} bytes recommended, {} bytes allocated, unified memory {}",
+                info.name, info.max_buffer_bytes, info.recommended_working_set_bytes, info.allocated_bytes, info.unified_memory
+            );
+            let map = machine::lane_map(&gpu)?;
+            println!("lane -> first element (row, column): {map:?}");
+        }
+        Experiment::Bandwidth { mebibytes } => {
+            let points = machine::bandwidth(&gpu, mebibytes << 20, args.repeats)?;
+            for p in &points {
+                println!(
+                    "{:>8} bytes/thread  {:>8} threads  {:>7.1} GB/s  (best {:.2} ms, median {:.2} ms)",
+                    p.bytes_per_thread,
+                    p.threads,
+                    p.gigabytes_per_second,
+                    p.timing.best * 1e3,
+                    p.timing.median * 1e3
+                );
+            }
+            journal::record(&args.journal, "bandwidth", &points)?;
+        }
+        Experiment::Dispatch { count } => {
+            let cost = machine::dispatch_cost(&gpu, *count, args.repeats)?;
+            println!("{cost:#?}");
+            journal::record(&args.journal, "dispatch", &cost)?;
+        }
+        Experiment::Fluidity { seconds, interval } => {
+            let result = machine::fluidity(&gpu, *seconds, std::time::Duration::from_secs_f64(interval / 1e3))?;
+            println!("{result:#?}");
+            journal::record(&args.journal, "fluidity", &result)?;
+        }
+        Experiment::Peak => {
+            let peaks = machine::arithmetic_peak(&gpu, args.repeats)?;
+            for p in &peaks {
+                println!("{:<14} {:.3e} multiply-adds/s  (best {:.2} ms)", p.kernel, p.multiply_adds_per_second, p.timing.best * 1e3);
+            }
+            journal::record(&args.journal, "peak", &peaks)?;
+        }
+        Experiment::Snapshot { target, text, head, tail } => {
+            let gguf = Gguf::open_dir(target)?;
+            let tokenizer = Tokenizer::from_gguf(&gguf)?;
+            let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
+            anyhow::ensure!(tokens.len() >= head + tail, "{} has {} tokens, fewer than --head plus --tail", text.display(), tokens.len());
+            let mut engine = Engine::new(&gguf, 2, (head + tail).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
+            engine.set_half_experts(true);
+            engine.set_half_dense(true);
+            let point = snapshot::snapshot(&mut engine, &tokens[..*head], &tokens[*head..head + tail])?;
+            println!("{point:#?}");
+            journal::record(&args.journal, "snapshot", &point)?;
+        }
+        Experiment::Indexer { target, text, tokens, rows } => {
+            let gguf = Gguf::open_dir(target)?;
+            let tokenizer = Tokenizer::from_gguf(&gguf)?;
+            let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
+            anyhow::ensure!(ids.len() >= *tokens, "{} has {} tokens, fewer than --tokens", text.display(), ids.len());
+            ids.truncate(*tokens);
+            let mut engine = Engine::new(&gguf, 1, tokens.next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
+            engine.set_half_experts(true);
+            engine.set_half_dense(true);
+            let mut last = 0;
+            for chunk in ids.chunks(*rows) {
+                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, crate::engine::Heads::Last)?;
+                last = chunk.len();
+            }
+            let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>())?;
+            println!("{check:#?}");
+            journal::record(&args.journal, "indexer", &check)?;
+        }
+        Experiment::Top { target, text, rows, count, dump, float_dense } => {
+            let gguf = Gguf::open_dir(target)?;
+            let tokenizer = Tokenizer::from_gguf(&gguf)?;
+            let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
+            let mut engine = Engine::new(&gguf, 1, (ids.len() + 1).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
+            engine.set_half_experts(true);
+            engine.set_half_dense(!float_dense);
+            // With a dump, the last rows (at most VERIFY_ROWS, which get the head on every row)
+            // run in a cycle of their own.
+            let tail = if dump.is_some() { ids.len().min(VERIFY_ROWS) } else { 0 };
+            let (body, last) = ids.split_at(ids.len() - tail);
+            let mut chunks: Vec<&[u32]> = body.chunks(*rows).collect();
+            if tail > 0 {
+                chunks.push(last);
+            }
+            for (c, chunk) in chunks.iter().enumerate() {
+                let heads = if dump.is_some() && c + 1 == chunks.len() { crate::engine::Heads::Every } else { crate::engine::Heads::Last };
+                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, heads)?;
+            }
+            if let Some(path) = dump {
+                let last = chunks.last().map_or(0, |c| c.len());
+                let bytes: Vec<u8> = (0..last).flat_map(|t| engine.logits(t).iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>()).collect();
+                std::fs::write(path, bytes)?;
+            }
+            let logits = engine.logits(if dump.is_some() { chunks.last().map_or(1, |c| c.len()) - 1 } else { 0 });
+            let mut order: Vec<usize> = (0..logits.len()).collect();
+            order.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]));
+            for &id in order.iter().take(*count) {
+                println!("{:>10.4}  {id:>6}  {:?}", logits[id], String::from_utf8_lossy(&tokenizer.decode(&[id as u32], false)));
+            }
+        }
+        Experiment::Linear { target, tensor, rows } => {
+            let gguf = Gguf::open_dir(target)?;
+            let points = linear::measure(&gpu, &gguf, tensor, rows, args.repeats)?;
+            for p in &points {
+                println!(
+                    "{:<20} rows {:>2}  {:>8.1} us  {:>6.1} GB/s  {:>7.1} GMAC/s  error {:.1e}",
+                    p.kernel, p.rows, p.microseconds, p.weight_gigabytes_per_second, p.giga_multiply_adds_per_second, p.relative_error
+                );
+            }
+            journal::record(&args.journal, "linear", &points)?;
+        }
+        Experiment::Column { target, tensor, rows, expert_rows, simd_groups, variant, family, tiles } => {
+            let gguf = Gguf::open_dir(target)?;
+            let bench = column::Bench { gpu: &gpu, gguf: &gguf, tensor, simd_groups: *simd_groups, variants: variant, repeats: args.repeats };
+            let points = match expert_rows {
+                Some(n) => column::experts(&bench, *n, 8)?,
+                None => column::dense(&bench, rows, *family, *tiles)?,
+            };
+            for p in &points {
+                println!(
+                    "{:<20} {:>7.1} MB rows {}  {:>8.1} us  {:>6.1} GB/s  {:>7.1} GMAC/s  error {:.1e}",
+                    p.kernel, p.weight_megabytes, p.rows, p.microseconds, p.weight_gigabytes_per_second, p.giga_multiply_adds_per_second, p.relative_error
+                );
+            }
+            journal::record(&args.journal, "column", &points)?;
+        }
+    }
+    Ok(())
+}

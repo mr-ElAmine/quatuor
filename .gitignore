@@ -1,0 +1,14 @@
+.refs/
+build/
+.cache/
+*.o
+*.air
+*.metallib
+.DS_Store
+__pycache__/
+.venv/
+local.toml
+target/
+*.log
+.idea/
+.vscode/

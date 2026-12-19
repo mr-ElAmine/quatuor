@@ -1,0 +1,450 @@
+{
+ "tokenize": [
+  {
+   "text": "Hello world!",
+   "tokens": [
+    9419,
+    1814,
+    0
+   ]
+  },
+  {
+   "text": "L'été dernier, j'ai écrit 12345 lignes de code.",
+   "tokens": [
+    43,
+    6,
+    37500,
+    59707,
+    11,
+    492,
+    31960,
+    85388,
+    220,
+    16,
+    17,
+    18,
+    19,
+    20,
+    190286,
+    401,
+    1970,
+    13
+   ]
+  },
+  {
+   "text": "fn main() {\n    println!(\"ok\");\n}\n",
+   "tokens": [
+    8556,
+    1822,
+    363,
+    313,
+    198,
+    262,
+    13356,
+    16715,
+    547,
+    4876,
+    198,
+    92,
+    198
+   ]
+  },
+  {
+   "text": "def f(x):\n\treturn x  *  2\n\n\n# done",
+   "tokens": [
+    727,
+    281,
+    2007,
+    1590,
+    198,
+    827,
+    830,
+    220,
+    348,
+    220,
+    220,
+    17,
+    1358,
+    2,
+    2725
+   ]
+  },
+  {
+   "text": "    indented\n        more\n",
+   "tokens": [
+    262,
+    1214,
+    15397,
+    198,
+    285,
+    777,
+    198
+   ]
+  },
+  {
+   "text": "don't I'LL we've THEY'RE",
+   "tokens": [
+    14572,
+    914,
+    353,
+    6,
+    3950,
+    567,
+    2908,
+    60388,
+    90902
+   ]
+  },
+  {
+   "text": "3.14159 + 2,718 = 5.86",
+   "tokens": [
+    18,
+    13,
+    16,
+    19,
+    16,
+    20,
+    24,
+    478,
+    220,
+    17,
+    11,
+    22,
+    16,
+    23,
+    283,
+    220,
+    20,
+    13,
+    23,
+    21
+   ]
+  },
+  {
+   "text": "日本語のテキストと中文",
+   "tokens": [
+    247359,
+    15303,
+    210342,
+    18602,
+    99986
+   ]
+  },
+  {
+   "text": "emoji 🎉🚀 and ümlaut",
+   "tokens": [
+    36280,
+    10838,
+    236,
+    231,
+    9008,
+    248,
+    222,
+    321,
+    10176,
+    980,
+    2630
+   ]
+  },
+  {
+   "text": "école",
+   "tokens": [
+    68,
+    52033,
+    53776
+   ]
+  },
+  {
+   "text": "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>",
+   "tokens": [
+    248045,
+    846,
+    198,
+    5834,
+    248046,
+    198,
+    248045,
+    74455,
+    198,
+    248068
+   ]
+  },
+  {
+   "text": "<think>reasoning</think>answer",
+   "tokens": [
+    248068,
+    19290,
+    286,
+    248069,
+    8944
+   ]
+  },
+  {
+   "text": "   leading spaces and trailing   ",
+   "tokens": [
+    256,
+    6187,
+    12258,
+    321,
+    26849,
+    262
+   ]
+  },
+  {
+   "text": "\n\n\nnewlines\r\n\r\nwindows",
+   "tokens": [
+    1358,
+    902,
+    7718,
+    845,
+    26209
+   ]
+  },
+  {
+   "text": "https://example.com/path?q=1&r=two#frag",
+   "tokens": [
+    2349,
+    1074,
+    8422,
+    877,
+    49259,
+    42332,
+    28,
+    16,
+    58573,
+    28,
+    19186,
+    2,
+    32096
+   ]
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "tokens": [
+    67089,
+    67089,
+    67089,
+    67089,
+    67089
+   ]
+  },
+  {
+   "text": "SELECT * FROM users WHERE id = 42;",
+   "tokens": [
+    4703,
+    348,
+    4154,
+    3719,
+    5120,
+    850,
+    283,
+    220,
+    19,
+    17,
+    26
+   ]
+  },
+  {
+   "text": "    return self._cache.get(key, default)",
+   "tokens": [
+    262,
+    460,
+    638,
+    1385,
+    9082,
+    652,
+    4702,
+    11,
+    1581,
+    8
+   ]
+  },
+  {
+   "text": "x=[1,2,3];y={'a':1}",
+   "tokens": [
+    87,
+    5637,
+    16,
+    11,
+    17,
+    11,
+    18,
+    5098,
+    88,
+    12486,
+    64,
+    1170,
+    16,
+    92
+   ]
+  },
+  {
+   "text": "Ünïcödé ñ ç ß Ω",
+   "tokens": [
+    50724,
+    77,
+    245787,
+    2862,
+    164497,
+    1624,
+    109,
+    17547,
+    1624,
+    253,
+    208307
+   ]
+  }
+ ],
+ "templates": [
+  {
+   "messages": [
+    {
+     "role": "user",
+     "content": "Bonjour"
+    }
+   ],
+   "reasoning_effort": "off",
+   "rendered": {
+    "prompt": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nBonjour<|im_end|>\n<|im_start|>assistant\n<think></think>"
+   }
+  },
+  {
+   "messages": [
+    {
+     "role": "system",
+     "content": "Be brief."
+    },
+    {
+     "role": "user",
+     "content": "2+2?"
+    }
+   ],
+   "reasoning_effort": "high",
+   "rendered": {
+    "prompt": "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\n2+2?<|im_end|>\n<|im_start|>assistant\n<think>"
+   }
+  },
+  {
+   "messages": [
+    {
+     "role": "user",
+     "content": "hi"
+    },
+    {
+     "role": "assistant",
+     "content": "Hello!"
+    },
+    {
+     "role": "user",
+     "content": "bye"
+    }
+   ],
+   "reasoning_effort": "low",
+   "rendered": {
+    "prompt": "<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think></think>Hello!<|im_end|>\n<|im_start|>user\nbye<|im_end|>\n<|im_start|>assistant\n<think>"
+   }
+  }
+ ],
+ "greedy": [
+  {
+   "prompt": "The capital of France is",
+   "text": " Paris. The capital of Germany is Berlin. The capital of Italy is Rome. The capital of Spain is Madrid. The capital of Portugal is Lisbon. The capital of the Netherlands is Amsterdam. The capital",
+   "usage": {
+    "prompt_tokens": 5,
+    "completion_tokens": 40,
+    "total_tokens": 45,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "prefix_tokens": 0,
+     "state_source": null,
+     "lost_state": false,
+     "reuse_end": "nothing_matched",
+     "reuse_end_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   }
+  },
+  {
+   "prompt": "def fibonacci(n):\n",
+   "text": "    if n <= 1:\n        return n\n    else:\n        return fibonacci(n-1) + fibonacci(n-2)\n\nn = int(input(\"Enter the number of terms",
+   "usage": {
+    "prompt_tokens": 5,
+    "completion_tokens": 40,
+    "total_tokens": 45,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "prefix_tokens": 0,
+     "state_source": null,
+     "lost_state": false,
+     "reuse_end": "nothing_matched",
+     "reuse_end_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   }
+  },
+  {
+   "prompt": "Voici une liste de trois fruits :",
+   "text": "\n\n• Pomme\n• Banane\n• Orange\n\nQuel est le fruit qui n'est pas dans la liste ?\n\n• Amande\n• Cerise\n• Raisin\n•",
+   "usage": {
+    "prompt_tokens": 8,
+    "completion_tokens": 40,
+    "total_tokens": 48,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "prefix_tokens": 0,
+     "state_source": null,
+     "lost_state": false,
+     "reuse_end": "nothing_matched",
+     "reuse_end_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   }
+  },
+  {
+   "prompt": "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n<|im_start|>user\nWrite a Python function that reverses a string.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+   "text": "# Reversing a String in Python\n\nHere are several ways to reverse a string in Python:\n\n## Method 1: Using Slicing (Most Pythonic)\n\n```python\ndef reverse",
+   "usage": {
+    "prompt_tokens": 33,
+    "completion_tokens": 40,
+    "total_tokens": 73,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "prefix_tokens": 0,
+     "state_source": null,
+     "lost_state": false,
+     "reuse_end": "nothing_matched",
+     "reuse_end_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   }
+  },
+  {
+   "prompt": "1, 2, 3, 4, 5,",
+   "text": " 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,",
+   "usage": {
+    "prompt_tokens": 14,
+    "completion_tokens": 40,
+    "total_tokens": 54,
+    "prompt_tokens_details": {
+     "cached_tokens": 0,
+     "prefix_tokens": 0,
+     "state_source": null,
+     "lost_state": false,
+     "reuse_end": "nothing_matched",
+     "reuse_end_tokens": 0
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   }
+  }
+ ]
+}
