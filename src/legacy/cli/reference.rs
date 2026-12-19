@@ -7,7 +7,8 @@ use std::time::Instant;
 use anyhow::Result;
 
 use super::prompt::PromptArgs;
-use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{self, Reference};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -25,8 +26,8 @@ pub struct Args {
     top: usize,
 }
 
-pub fn run(args: &Args) -> Result<()> {
-    let gguf = Gguf::open_dir(&args.target)?;
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
+    let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompt = args.prompt.tokens(&tokenizer)?;
     eprintln!("prompt: {} tokens", prompt.len());

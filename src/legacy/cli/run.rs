@@ -12,10 +12,10 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
-use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::config::Config;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{Reference, argmax};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -266,7 +266,7 @@ fn difference(cpu: &[f32], gpu: &[f32]) -> (f32, f32) {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let recorder = shim.recorder(args.record.as_deref())?;
-    let gguf = Gguf::open_dir(&args.target)?;
+    let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompt = args.prompt.tokens(&tokenizer)?;
     let config = Config::from_gguf(&gguf)?;
@@ -289,7 +289,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
 
     if let Some(dir) = &args.draft {
         let started = Instant::now();
-        let mut draft = Draft::open(dir, &engine, 1, args.context, args.draft_vocab, !args.draft_bf16)?;
+        let mut draft = Draft::open(dir, shim.tensor_files(), &engine, 1, args.context, args.draft_vocab, !args.draft_bf16)?;
         eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, started.elapsed().as_secs_f64());
         let threshold = args.threshold.unwrap_or_else(|| default_threshold(1));
         speculate(&mut engine, &mut draft, &tokenizer, &prompt, args.max_tokens, threshold, false)?;

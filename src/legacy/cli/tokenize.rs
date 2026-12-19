@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -22,8 +23,8 @@ pub struct Args {
     text: String,
 }
 
-pub fn run(args: &Args) -> Result<()> {
-    let gguf = Gguf::open_dir(&args.target)?;
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
+    let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let tokens = if args.chat {
         chat::prompt(&tokenizer, &[Message::new(Role::User, args.text.clone())], Effort::default())?

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -13,4 +14,23 @@ impl FilePath {
     pub fn as_path(&self) -> &Path {
         &self.0
     }
+
+    /// Whether the file name ends with `.` and this extension.
+    pub fn has_extension(&self, extension: &str) -> bool {
+        self.0.extension().is_some_and(|found| found == extension)
+    }
+}
+
+/// The path as V1 printed it in its messages (`Path::display`).
+impl fmt::Display for FilePath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.display().fmt(formatter)
+    }
+}
+
+/// How the bytes of a mapped range will be read, for the system's read-ahead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MapAdvice {
+    /// The pages will be read soon: the system starts reading them without waiting.
+    WillNeed,
 }

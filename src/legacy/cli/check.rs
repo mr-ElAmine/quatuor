@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{self, Reference};
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -23,8 +24,8 @@ pub struct Args {
     greedy: bool,
 }
 
-pub fn run(args: &Args) -> Result<()> {
-    let gguf = Gguf::open_dir(&args.target)?;
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
+    let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let fixtures: Value = serde_json::from_slice(&std::fs::read(&args.fixtures)?)?;
 

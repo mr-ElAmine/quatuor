@@ -14,11 +14,11 @@ use crate::domain::kernel::kernel_types::Kernel;
 use crate::domain::kernel::lab_kernel_types::LabKernel;
 use crate::domain::kernel::label_types::Label;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
-use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::dequantize;
 use crate::legacy::formats::repack;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::LegacyResult;
+use crate::legacy::model::target_file::{Gguf, TensorInfo};
 
 #[derive(Debug, Serialize)]
 pub struct ColumnPoint {

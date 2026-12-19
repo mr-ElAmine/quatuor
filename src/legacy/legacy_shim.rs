@@ -11,6 +11,8 @@ use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::files_service_interface::FilesServiceInterface;
+use crate::domain::interface::services::gguf_service_interface::GgufServiceInterface;
+use crate::domain::interface::services::tensor_file_service_interface::TensorFileServiceInterface;
 use crate::legacy::cli;
 use crate::legacy::legacy_error_code::LEGACY_FAILED;
 
@@ -18,6 +20,8 @@ use crate::legacy::legacy_error_code::LEGACY_FAILED;
 pub struct LegacyShim {
     clock: Arc<dyn ClockServiceInterface>,
     files: Arc<dyn FilesServiceInterface>,
+    gguf: Arc<dyn GgufServiceInterface>,
+    tensor_files: Arc<dyn TensorFileServiceInterface>,
 }
 
 /// An `AppError` carried through V1 code inside an `anyhow::Error`; it reads as `report_inline`.
@@ -33,8 +37,13 @@ impl fmt::Display for LegacyFailure {
 impl Error for LegacyFailure {}
 
 impl LegacyShim {
-    pub fn new(clock: Arc<dyn ClockServiceInterface>, files: Arc<dyn FilesServiceInterface>) -> Self {
-        Self { clock, files }
+    pub fn new(
+        clock: Arc<dyn ClockServiceInterface>,
+        files: Arc<dyn FilesServiceInterface>,
+        gguf: Arc<dyn GgufServiceInterface>,
+        tensor_files: Arc<dyn TensorFileServiceInterface>,
+    ) -> Self {
+        Self { clock, files, gguf, tensor_files }
     }
 
     /// Runs the V1 command line.
@@ -70,6 +79,16 @@ impl LegacyShim {
     /// The clock, for the engine's profile.
     pub fn clock(&self) -> Arc<dyn ClockServiceInterface> {
         Arc::clone(&self.clock)
+    }
+
+    /// The GGUF models, for the view of the target's shards.
+    pub fn gguf(&self) -> Arc<dyn GgufServiceInterface> {
+        Arc::clone(&self.gguf)
+    }
+
+    /// The safetensors files, for the draft.
+    pub fn tensor_files(&self) -> &dyn TensorFileServiceInterface {
+        self.tensor_files.as_ref()
     }
 
     /// The recorder of `--record`, writing to `path`, when the option is given.

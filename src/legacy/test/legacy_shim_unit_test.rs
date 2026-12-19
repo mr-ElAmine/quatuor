@@ -11,11 +11,18 @@ use rstest::rstest;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
+use crate::application::services::infrastructure::gguf::test::gguf_mock::MockGgufService;
+use crate::application::services::infrastructure::tensor_file::test::tensor_file_mock::MockTensorFileService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
 use crate::legacy::legacy_error_code::LEGACY_FAILED;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::test::error_code_fixture::TEST_FAILED;
+
+/// A shim over these clock and files mocks; its model tools expect no call.
+fn shim(clock: MockClockService, files: MockFilesService) -> LegacyShim {
+    LegacyShim::new(Arc::new(clock), Arc::new(files), Arc::new(MockGgufService::new()), Arc::new(MockTensorFileService::new()))
+}
 
 fn not_found(context: &str) -> anyhow::Error {
     Err::<(), io::Error>(io::Error::from_raw_os_error(2)).context(context.to_owned()).unwrap_err()
@@ -49,7 +56,7 @@ fn an_app_error_crosses_v1_code_and_comes_back_unchanged() {
         .with(eq(FilePath::new(PathBuf::from("mesures/journal.jsonl"))), eq("{}"))
         .times(1)
         .returning(|_, _| Err(AppError::new(TEST_FAILED, "cannot open mesures/journal.jsonl")));
-    let shim = LegacyShim::new(Arc::new(MockClockService::new()), Arc::new(files));
+    let shim = shim(MockClockService::new(), files);
     let error = shim.append_line(Path::new("mesures/journal.jsonl"), "{}").unwrap_err();
     assert_eq!(format!("{error:#}"), "cannot open mesures/journal.jsonl");
     assert_eq!(LegacyShim::convert(Err(error)), Err(AppError::new(TEST_FAILED, "cannot open mesures/journal.jsonl")));
@@ -59,5 +66,5 @@ fn an_app_error_crosses_v1_code_and_comes_back_unchanged() {
 fn unix_seconds_reads_the_clock_service_once() {
     let mut clock = MockClockService::new();
     clock.expect_unix_seconds().times(1).return_const(1_766_102_400_u64);
-    assert_eq!(LegacyShim::new(Arc::new(clock), Arc::new(MockFilesService::new())).unix_seconds(), 1_766_102_400);
+    assert_eq!(shim(clock, MockFilesService::new()).unix_seconds(), 1_766_102_400);
 }

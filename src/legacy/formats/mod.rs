@@ -1,7 +1,5 @@
-//! File formats of the model weights: GGUF for the target, safetensors for the draft.
+//! The GGML tensor types of the target's weights and their repacking; the gguf and tensor_file tools read the files.
 
-pub mod gguf;
 pub mod quant;
 mod quant_tables;
 pub mod repack;
-pub mod safetensors;

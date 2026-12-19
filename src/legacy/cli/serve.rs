@@ -11,9 +11,9 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig};
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
-use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
 use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::serve::{Api, Scheduler};
 use crate::legacy::text::chat::{self, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -65,7 +65,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     ensure!((1..=VERIFY_ROWS / D_BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / D_BLOCK);
     let recorder = shim.recorder(args.record.as_deref())?;
     let started = Instant::now();
-    let gguf = Gguf::open_dir(&args.target)?;
+    let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let captures = DraftConfig::read(&args.draft)?.targets;
     let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, args.slots, args.context, Vec::new(), captures, |done, total| {
@@ -73,7 +73,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     })?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
-    let mut draft = Draft::open(&args.draft, &engine, args.slots, args.context, args.draft_vocab, !args.draft_bf16)?;
+    let mut draft = Draft::open(&args.draft, shim.tensor_files(), &engine, args.slots, args.context, args.draft_vocab, !args.draft_bf16)?;
     let mut scheduler = Scheduler::new(&mut engine, &mut draft, &tokenizer, args.slots, args.context, args.threshold)?;
     scheduler.warm(chat::prompt(&tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort())?)?;
     let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|e| anyhow!("cannot listen on 127.0.0.1:{}: {e}", args.port))?;

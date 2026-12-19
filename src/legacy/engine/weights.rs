@@ -15,10 +15,10 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
-use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::{GgmlType, dequantize};
 use crate::legacy::formats::repack;
 use crate::legacy::legacy_shim::LegacyResult;
+use crate::legacy::model::target_file::{Gguf, TensorInfo};
 
 /// Byte alignment of every matrix and vector inside its arena.
 const ALIGN: usize = 256;

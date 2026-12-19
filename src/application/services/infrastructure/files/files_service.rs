@@ -26,4 +26,8 @@ impl FilesServiceInterface for FilesService {
     fn create_writer(&self, path: &FilePath) -> Result<Box<dyn FileWriterServiceInterface>, AppError> {
         Ok(Box::new(FileWriterService::new(self.adapter.create_writer(path)?)))
     }
+
+    fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError> {
+        self.adapter.list_sorted(folder)
+    }
 }

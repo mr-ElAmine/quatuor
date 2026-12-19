@@ -2,7 +2,8 @@
 
 use anyhow::{Context, Result, ensure};
 
-use crate::legacy::formats::gguf::{Gguf, Value};
+use crate::domain::model::model_gguf_types::GgufValue;
+use crate::legacy::model::target_file::Gguf;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -98,11 +99,11 @@ impl Config {
         let layers = all - int("nextn_predict_layers")?;
         let recurrent: Vec<bool> = gguf
             .meta(&k("attention.recurrent_layers"))
-            .and_then(Value::as_array)
+            .and_then(GgufValue::as_array)
             .context("missing recurrent_layers")?
             .iter()
             .take(layers)
-            .map(|v| matches!(v, Value::Bool(true)))
+            .map(|v| matches!(v, GgufValue::Bool(true)))
             .collect();
         ensure!(recurrent.len() == layers, "one layer kind per layer");
         let ratios = gguf.meta_u64_array(&k("attention.compress_ratios"))?;

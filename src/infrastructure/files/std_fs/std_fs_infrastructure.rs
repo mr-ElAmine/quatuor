@@ -10,6 +10,7 @@ use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
 use crate::domain::interface::infrastructure::files_infrastructure_interface::FileWriterInfrastructureInterface;
 use crate::domain::interface::infrastructure::files_infrastructure_interface::FilesInfrastructureInterface;
+use crate::infrastructure::files::files_error_code::FILES_READ_FAILED;
 use crate::infrastructure::files::files_error_code::FILES_WRITE_FAILED;
 
 /// The file system of `std::fs`.
@@ -35,6 +36,14 @@ impl FilesInfrastructureInterface for StdFsInfrastructure {
         let path = path.as_path().to_path_buf();
         let file = File::create(&path).or_fail(FILES_WRITE_FAILED, || format!("cannot create {}", path.display()))?;
         Ok(Box::new(StdFsWriter { path, out: BufWriter::new(file) }))
+    }
+
+    fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError> {
+        let entries = fs::read_dir(folder.as_path()).or_fail(FILES_READ_FAILED, || format!("cannot list {folder}"))?;
+        // An entry that cannot be read is left out, as V1's listing of the shards did.
+        let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
+        paths.sort();
+        Ok(paths.into_iter().map(FilePath::new).collect())
     }
 }
 

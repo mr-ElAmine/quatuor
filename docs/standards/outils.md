@@ -19,7 +19,7 @@ Un outil enveloppe une bibliothèque. Pour un outil `<outil>` et sa bibliothèqu
 - Aucun type de la bibliothèque n'apparaît dans le port d'adaptateur. Raison : on change de bibliothèque en changeant un seul fichier.
 - L'adaptateur convertit chaque échec de la bibliothèque en `AppError` par `or_fail`. Le message de la bibliothèque devient la cause ([erreurs.md](erreurs.md)).
 - L'adaptateur ne contient aucune politique. Il traduit des appels.
-- Un adaptateur peut avoir des fichiers voisins dans son dossier, par exemple `binrw_header_types.rs` pour les structures dérivées par binrw.
+- Un adaptateur peut avoir des fichiers voisins dans son dossier, par exemple `v1_reader_cursor_types.rs` pour le curseur du lecteur GGUF de V1.
 
 ### Le service
 
@@ -49,7 +49,7 @@ impl ClockServiceInterface for ClockService {
 | --- | --- | --- | --- | --- |
 | `gpu` | `objc2`, `objc2-foundation`, `objc2-metal`, `dispatch2` | `infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs` | aucun : `GpuService<A>` est concret ([chemin-chaud.md](chemin-chaud.md)) | `No.Gpu.Library` |
 | `mmap` | `memmap2` | `infrastructure/mmap/memmap2/memmap2_infrastructure.rs` | `MmapServiceInterface` | `No.Mmap.Library` |
-| `gguf` | `binrw` | `infrastructure/gguf/binrw/binrw_infrastructure.rs` | `GgufServiceInterface` | `No.Gguf.Library` |
+| `gguf` | aucune : le lecteur de V1, gardé par la gate de S7 | `infrastructure/gguf/v1_reader/v1_reader_infrastructure.rs` | `GgufServiceInterface` | `No.Gguf.Library` (refuse `binrw`) |
 | `tensor_file` | `safetensors` | `infrastructure/tensor_file/safetensors/safetensors_infrastructure.rs` | `TensorFileServiceInterface` | `No.Tensor.File.Library` |
 | `tokenizer` | `tokenizers` | `infrastructure/tokenizer/tokenizers/tokenizers_infrastructure.rs` | `TokenizerServiceInterface` | `No.Tokenizer.Library` |
 | `server` | `tiny_http` | `infrastructure/server/tiny_http/tiny_http_infrastructure.rs` | `ServerServiceInterface` | `No.Server.Library` |
@@ -77,9 +77,9 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 
 ### `gguf`
 
-- L'adaptateur lit l'en-tête et la table des tenseurs avec `binrw`. Il rend un `GgufLayout` : les métadonnées et les tenseurs, dans des `BTreeMap`, donc dans l'ordre des noms.
-- Le service ajoute les accesseurs de métadonnées, avec les textes de V1.
-- Une gate d'égalité exacte sur les vrais fichiers protège ce choix. Si la gate échoue, le lecteur de V1 devient l'adaptateur `infrastructure/gguf/v1_reader/v1_reader_infrastructure.rs`. Le port ne change pas.
+- L'adaptateur lit l'en-tête et la table des tenseurs d'un shard. Il rend un `GgufLayout` : les métadonnées dans une `BTreeMap`, donc dans l'ordre des noms, les tenseurs dans l'ordre du fichier, et la fin de l'en-tête.
+- Le service liste les shards d'un dossier, les projette par l'outil `mmap`, place les tenseurs après l'en-tête aligné et ajoute les accesseurs de métadonnées, avec les textes de V1.
+- La gate de S7 a comparé `binrw` au lecteur de V1 sur les deux shards et sur `tests/fixtures/gguf-truncated` : mêmes valeurs, mêmes tenseurs, même texte d'erreur. `binrw` lisait le premier shard en 23,1 ms, V1 en 16,1 ms (médianes de 5) : 44 % plus lent, pour une limite de 5 %. Le lecteur de V1 est donc l'adaptateur `infrastructure/gguf/v1_reader/v1_reader_infrastructure.rs`. Le port ne change pas.
 
 ### `tensor_file`
 
@@ -206,7 +206,6 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 | `hex` | `=0.4.3` | Enregistreur |
 | `strum` | `=0.28.0` | Identifiants de noyau |
 | `safetensors` | `=0.8.0` | Adaptateur `tensor_file` |
-| `binrw` | `=0.15.2` | Adaptateur `gguf` |
 | `tokenizers` | `=1.0.0` | Adaptateur `tokenizer` |
 | `fancy-regex` | `=0.21.0` | Adaptateur `byte_bpe`, seulement si la gate de `tokenizers` échoue |
 

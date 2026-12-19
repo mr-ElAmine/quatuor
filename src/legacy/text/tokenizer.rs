@@ -10,7 +10,8 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, ensure};
 use fancy_regex::Regex;
 
-use crate::legacy::formats::gguf::{Gguf, Value};
+use crate::domain::model::model_gguf_types::GgufValue;
+use crate::legacy::model::target_file::Gguf;
 
 /// The pre-tokenizer pattern of Qwen 3.5 and Qwen4 (`qwen35` and `qwen4` in llama.cpp).
 const QWEN_SPLIT: &str =
@@ -62,7 +63,7 @@ impl Tokenizer {
         let pre = gguf.meta_str("tokenizer.ggml.pre")?;
         ensure!(pre == "qwen4", "unsupported pre-tokenizer {pre}");
         let strings = |key: &str| -> Result<Vec<&str>> {
-            let values = gguf.meta(key).and_then(Value::as_array).with_context(|| format!("missing {key}"))?;
+            let values = gguf.meta(key).and_then(GgufValue::as_array).with_context(|| format!("missing {key}"))?;
             values.iter().map(|v| v.as_str().with_context(|| format!("{key} holds a non-string"))).collect()
         };
         let tokens = strings("tokenizer.ggml.tokens")?;

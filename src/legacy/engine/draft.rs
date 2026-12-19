@@ -11,12 +11,14 @@ use anyhow::{Context, Result, ensure};
 use super::weights::{Source, Weights};
 use super::{Engine, MAX_ROWS, VERIFY_ROWS};
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
+use crate::domain::files::files_types::FilePath;
 use crate::domain::gpu::gpu_types::{Bind, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::interface::services::tensor_file_service_interface::TensorFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::{D_BLOCK, D_EMBD, D_GROUPS, D_HEAD, D_KV, D_Q_PER_KV, D_TAPS, D_TOP, DraftRow, DraftStep, Step};
+use crate::domain::model::model_tensor_file_types::{TensorFile, TensorFileTensor};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::quant::{GgmlType, dequantize, quantize_q8_0};
-use crate::legacy::formats::safetensors::Safetensors;
 use crate::legacy::legacy_shim::LegacyResult;
 
 /// The name of the draft's vocabulary head among its weights.
@@ -120,7 +122,9 @@ pub struct Draft<A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
     weights: Weights<A>,
     /// The tokens of the draft's vocabulary head, in the order of its rows.
     head_ids: Vec<u32>,
-    file: Safetensors,
+    file: TensorFile,
+    /// The predecessor codebook of `file`, looked up once.
+    predecessor_codebook: TensorFileTensor,
     context: usize,
     /// Positions of each slot's stream in the draft's KV cache.
     filled: Vec<usize>,
@@ -170,15 +174,22 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     /// positions each. Its vocabulary head keeps the target's rows of the tokens below
     /// `vocab` (all for 0) and of the control and user-defined tokens: tokens rank roughly by
     /// frequency.
-    pub fn open(dir: &Path, engine: &Engine<'_, A>, slots: usize, context: usize, vocab: usize, quantize: bool) -> Result<Self> {
+    pub fn open(
+        dir: &Path,
+        tensor_files: &dyn TensorFileServiceInterface,
+        engine: &Engine<'_, A>,
+        slots: usize,
+        context: usize,
+        vocab: usize,
+        quantize: bool,
+    ) -> Result<Self> {
         let config = DraftConfig::read(dir)?;
         ensure!(config.embd == engine.config.embd, "the draft's rows are {} wide, the target's {}", config.embd, engine.config.embd);
-        let file = Safetensors::open(&dir.join("model.safetensors"))?;
+        let file = tensor_files.open(&FilePath::new(dir.join("model.safetensors"))).legacy()?;
         // With `quantize`, the matrices become Q8_0: half the bytes of bf16 to read per cycle.
         let mut quantized = Vec::new();
-        for name in file.names() {
-            let view = file.tensor(name)?;
-            let dims: Vec<usize> = view.shape.iter().rev().copied().collect();
+        for (name, view) in file.tensors() {
+            let dims: Vec<usize> = view.shape().iter().rev().copied().collect();
             if quantize && !name.contains("codebook") && dims.len() == 2 && dims[0].is_multiple_of(256) && name.ends_with(".weight") {
                 let bytes = file.bytes(view);
                 let mut values = vec![0f32; bytes.len() / 2];
@@ -187,12 +198,11 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             }
         }
         let mut sources = Vec::new();
-        for name in file.names() {
+        for (name, view) in file.tensors() {
             if name.contains("codebook") {
                 continue;
             }
-            let view = file.tensor(name)?;
-            let dims: Vec<usize> = view.shape.iter().rev().copied().collect();
+            let dims: Vec<usize> = view.shape().iter().rev().copied().collect();
             let matrix = dims.len() == 2 && dims[0].is_multiple_of(256) && name.ends_with(".weight");
             let source = match quantized.iter().find(|(n, _)| n == name) {
                 Some((_, bytes)) => Source { name: name.clone(), ty: GgmlType::Q8_0, dims, bytes, matrix },
@@ -210,7 +220,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         sources.push(Source { name: HEAD.to_owned(), ty: output.ty, dims: vec![engine.config.embd, head_ids.len()], bytes: &head_bytes, matrix: true });
         let weights = Weights::from_sources(&engine.gpu().borrow(), engine.settled(), &sources, |_, _| ())?;
         let codebook = |name: &str| -> Result<Vec<u8>> {
-            let table = file.bytes(file.tensor(name)?);
+            let table = file.bytes(&tensor_files.tensor(&file, name).legacy()?);
             let width = config.rank * 2;
             Ok(head_ids.iter().flat_map(|&id| table[id as usize * width..(id as usize + 1) * width].iter().copied()).collect())
         };
@@ -266,6 +276,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             mask_row,
             context,
             weights,
+            predecessor_codebook: tensor_files.tensor(&file, "candidate_selector.predecessor_codebook").legacy()?,
             file,
             config,
         })
@@ -405,7 +416,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             }
         }
         {
-            let table = self.file.bytes(self.file.tensor("candidate_selector.predecessor_codebook")?);
+            let table = self.file.bytes(&self.predecessor_codebook);
             let width = self.config.rank * 2;
             let anchors = engine.gpu().borrow().write::<u8>(&mut self.anchor_rows, engine.settled());
             for (b, &(_, anchor)) in requests.iter().enumerate() {

@@ -27,11 +27,11 @@ use crate::domain::kernel::kernel_abi_types::{
 use crate::domain::kernel::label_types::Label;
 use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
-use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::formats::quant::dequantize;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::model::config::Config;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::ple_rows;
 use weights::{Matrix, Weights};
 

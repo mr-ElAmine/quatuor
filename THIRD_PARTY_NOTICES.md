@@ -52,6 +52,7 @@ Dépendances directes, avec leur licence :
 | objc2 | 0.6.5 | MIT |
 | objc2-foundation | 0.3.2 | MIT |
 | objc2-metal | 0.3.2 | Zlib, Apache-2.0 ou MIT |
+| safetensors | 0.8.0 | Apache-2.0 |
 | serde | 1.0.230 | MIT ou Apache-2.0 |
 | serde_json | 1.0.157 | MIT ou Apache-2.0 |
 | strum | 0.28.0 | MIT |
@@ -64,6 +65,7 @@ Dépendances de test, compilées pour `cargo test` seulement et absentes du bina
 | mockall | 0.15.0 | MIT ou Apache-2.0 |
 | rstest | 0.29.1 | MIT ou Apache-2.0 |
 | tempfile | 3.27.0 | MIT ou Apache-2.0 |
+| toml | 1.2.3 | MIT ou Apache-2.0 |
 
 Leurs dépendances (voir `Cargo.lock`) sont sous licence MIT, Apache-2.0, Zlib, Unlicense, BSD-2-Clause ou Unicode-3.0.
 

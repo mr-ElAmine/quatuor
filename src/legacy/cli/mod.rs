@@ -47,11 +47,11 @@ enum Command {
 
 pub fn run(shim: &LegacyShim) -> Result<()> {
     match Cli::parse().command {
-        Command::Inspect(args) => inspect::run(&args),
+        Command::Inspect(args) => inspect::run(&args, shim),
         Command::Lab(args) => lab::run(&args, shim),
-        Command::Tokenize(args) => tokenize::run(&args),
-        Command::Reference(args) => reference::run(&args),
-        Command::Check(args) => check::run(&args),
+        Command::Tokenize(args) => tokenize::run(&args, shim),
+        Command::Reference(args) => reference::run(&args, shim),
+        Command::Check(args) => check::run(&args, shim),
         Command::Run(args) => run::run(&args, shim),
         Command::Bench(args) => bench::run(&args, shim),
         Command::Agree(args) => agree::run(&args, shim),

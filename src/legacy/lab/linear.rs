@@ -11,10 +11,10 @@ use super::{Timing, noise};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
-use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::formats::quant::{GgmlType, dequantize};
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::LegacyResult;
+use crate::legacy::model::target_file::Gguf;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

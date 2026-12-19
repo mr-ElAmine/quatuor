@@ -4,9 +4,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::legacy::formats::gguf::{Gguf, Value};
+use crate::domain::files::files_types::FilePath;
+use crate::domain::model::model_gguf_types::GgufValue;
 use crate::legacy::formats::quant::dequantize;
-use crate::legacy::formats::safetensors::Safetensors;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
+use crate::legacy::model::target_file::Gguf;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -24,9 +26,9 @@ pub struct Args {
     row: usize,
 }
 
-pub fn run(args: &Args) -> Result<()> {
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     if let Some(dir) = &args.target {
-        let gguf = Gguf::open_dir(dir)?;
+        let gguf = Gguf::open_dir(shim, dir)?;
         for (key, value) in gguf.meta_iter() {
             println!("{key} = {}", preview(value));
         }
@@ -44,25 +46,25 @@ pub fn run(args: &Args) -> Result<()> {
         }
     }
     if let Some(path) = &args.draft {
-        let draft = Safetensors::open(path)?;
-        for name in draft.names() {
-            println!("{name:<60} {:?}", draft.tensor(name)?.shape);
+        let draft = shim.tensor_files().open(&FilePath::new(path.clone())).legacy()?;
+        for (name, tensor) in draft.tensors() {
+            println!("{name:<60} {:?}", tensor.shape());
         }
     }
     Ok(())
 }
 
-fn preview(value: &Value) -> String {
+fn preview(value: &GgufValue) -> String {
     match value {
-        Value::Array(items) => {
+        GgufValue::Array(items) => {
             let head: Vec<String> = items.iter().take(6).map(preview).collect();
             format!("[{}; {}{}]", items.len(), head.join(", "), if items.len() > 6 { ", ..." } else { "" })
         }
-        Value::Str(text) if text.len() > 80 => format!("{:?}... ({} bytes)", &text[..text.floor_char_boundary(80)], text.len()),
-        Value::Str(text) => format!("{text:?}"),
-        Value::U64(v) => v.to_string(),
-        Value::I64(v) => v.to_string(),
-        Value::F64(v) => v.to_string(),
-        Value::Bool(v) => v.to_string(),
+        GgufValue::Str(text) if text.len() > 80 => format!("{:?}... ({} bytes)", &text[..text.floor_char_boundary(80)], text.len()),
+        GgufValue::Str(text) => format!("{text:?}"),
+        GgufValue::U64(v) => v.to_string(),
+        GgufValue::I64(v) => v.to_string(),
+        GgufValue::F64(v) => v.to_string(),
+        GgufValue::Bool(v) => v.to_string(),
     }
 }

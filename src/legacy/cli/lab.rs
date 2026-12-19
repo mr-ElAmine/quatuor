@@ -7,10 +7,10 @@ use anyhow::Result;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
-use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
 use crate::legacy::lab::{column, journal, linear, machine, snapshot};
 use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -197,7 +197,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             journal::record(shim, &args.journal, "peak", &peaks)?;
         }
         Experiment::Snapshot { target, text, head, tail } => {
-            let gguf = Gguf::open_dir(target)?;
+            let gguf = Gguf::open_dir(shim, target)?;
             let tokenizer = Tokenizer::from_gguf(&gguf)?;
             let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(tokens.len() >= head + tail, "{} has {} tokens, fewer than --head plus --tail", text.display(), tokens.len());
@@ -210,7 +210,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             journal::record(shim, &args.journal, "snapshot", &point)?;
         }
         Experiment::Indexer { target, text, tokens, rows } => {
-            let gguf = Gguf::open_dir(target)?;
+            let gguf = Gguf::open_dir(shim, target)?;
             let tokenizer = Tokenizer::from_gguf(&gguf)?;
             let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(ids.len() >= *tokens, "{} has {} tokens, fewer than --tokens", text.display(), ids.len());
@@ -229,7 +229,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             journal::record(shim, &args.journal, "indexer", &check)?;
         }
         Experiment::Top { target, text, rows, count, dump, float_dense } => {
-            let gguf = Gguf::open_dir(target)?;
+            let gguf = Gguf::open_dir(shim, target)?;
             let tokenizer = Tokenizer::from_gguf(&gguf)?;
             let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             let mut engine =
@@ -261,7 +261,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             }
         }
         Experiment::Linear { target, tensor, rows } => {
-            let gguf = Gguf::open_dir(target)?;
+            let gguf = Gguf::open_dir(shim, target)?;
             let points = linear::measure(&gpu, &gguf, tensor, rows, args.repeats)?;
             for p in &points {
                 println!(
@@ -272,7 +272,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             journal::record(shim, &args.journal, "linear", &points)?;
         }
         Experiment::Column { target, tensor, rows, expert_rows, simd_groups, variant, family, tiles } => {
-            let gguf = Gguf::open_dir(target)?;
+            let gguf = Gguf::open_dir(shim, target)?;
             let bench = column::Bench { gpu: &gpu, gguf: &gguf, tensor, simd_groups: *simd_groups, variants: variant, repeats: args.repeats };
             let points = match expert_rows {
                 Some(n) => column::experts(&bench, *n, 8)?,

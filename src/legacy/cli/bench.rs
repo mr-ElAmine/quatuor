@@ -10,10 +10,10 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
-use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
 use crate::legacy::lab::journal;
 use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -236,7 +236,7 @@ struct Point {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let mut recorder = shim.recorder(args.record.as_deref())?;
-    let gguf = Gguf::open_dir(&args.target)?;
+    let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompts: Vec<Vec<u32>> =
         TASKS.iter().map(|t| chat::prompt(&tokenizer, &[Message::new(Role::User, (*t).to_owned())], Effort::Off)).collect::<Result<_>>()?;
@@ -259,7 +259,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         if let Some(rows) = args.tile_rows {
             engine.set_tile_rows(rows);
         }
-        let mut draft = Draft::open(dir, &engine, slots, context, args.draft_vocab, !args.draft_bf16)?;
+        let mut draft = Draft::open(dir, shim.tensor_files(), &engine, slots, context, args.draft_vocab, !args.draft_bf16)?;
         for &streams in &args.streams {
             let thresholds = if args.threshold.is_empty() { vec![default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
             for &threshold in &thresholds {

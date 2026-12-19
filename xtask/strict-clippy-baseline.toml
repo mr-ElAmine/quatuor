@@ -5,4 +5,6 @@
 # 3974 = 3976 - 2 (S4b): the ABI copies of src/legacy/engine/ left for the abi! source (src/domain/kernel/).
 # 3972 = 3974 - 2 (S5 part B2): the facade's GPU roles and the S2 recorder bridge (src/legacy/gpu/recorder.rs) left for
 # GpuService and its recorder, profile and skip services.
-legacy_diagnostics = 3972
+# 3966 = 3972 - 6 (S7a): V1's GGUF and safetensors readers (src/legacy/formats/gguf.rs, safetensors.rs) left for the
+# gguf and tensor_file tools.
+legacy_diagnostics = 3966

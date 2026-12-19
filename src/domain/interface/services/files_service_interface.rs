@@ -8,6 +8,9 @@ pub trait FilesServiceInterface: Send + Sync {
 
     /// Appends the line and a newline to the file, creating the file and its parent folders.
     fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError>;
+
+    /// The paths of the entries of the folder, sorted.
+    fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError>;
 }
 
 /// Lines into one file, kept in a buffer until it fills or `flush` sends them.
