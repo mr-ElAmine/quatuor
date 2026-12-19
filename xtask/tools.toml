@@ -1,11 +1,13 @@
 # The pinned toolchain and tool binaries. The toolchain check compares each version with the installed one.
 # Homebrew Rust 1.100.1 ships clippy 0.1.100 and rustfmt 1.11.0: the versions below are the ones each tool prints.
+# clang-format is Xcode's (`xcrun clang-format`): Apple clang-format version 21.0.0 (clang-2100.5.3.3).
 
 [toolchain]
 rustc = "1.100.1"
 cargo = "1.100.1"
 clippy = "0.1.100"
 rustfmt = "1.11.0"
+clang-format = "21.0.0"
 
 # Binaries in .cache/tools/bin.
 [tools]

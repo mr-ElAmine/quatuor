@@ -15,8 +15,10 @@ test:
 	$(CARGO) test --workspace --release
 check:
 	$(CARGO) xtask check
+# The Rust sources, then the Metal sources with Xcode's clang-format (.clang-format).
 fmt:
 	$(CARGO) fmt --all
+	xcrun clang-format -i $(wildcard kernels/*/*.metal kernels/*/*.h)
 audit:
 	$(CARGO) deny --workspace check advisories
 # G2: the scenarios with --record on the release binary, compared with V1's recordings.

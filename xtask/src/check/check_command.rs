@@ -6,6 +6,7 @@ use crate::check::check_constants::CARGO_SHEAR;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
+use crate::check::clang_format_check::ClangFormatCheck;
 use crate::check::jscpd_check::JscpdCheck;
 use crate::check::links_check::LinksCheck;
 use crate::check::pins_check::PinsCheck;
@@ -21,7 +22,6 @@ use crate::check::wording_check::WordingCheck;
 use crate::check::workspace_types::Workspace;
 
 /// `cargo xtask check`: the steps of `make check` in the order of §12.7, stopping at the first failure.
-/// clang-format joins at S4c, when the Metal sources get their `.clang-format`.
 pub struct CheckCommand {
     workspace: Workspace,
 }
@@ -50,7 +50,7 @@ impl CheckCommand {
     }
 
     pub fn run(&self) -> Result<(), CheckError> {
-        let steps: [&dyn CheckInterface; 16] = [
+        let steps: [&dyn CheckInterface; 17] = [
             &ToolchainCheck,
             &SuppressionCheck,
             &WordingCheck,
@@ -65,6 +65,7 @@ impl CheckCommand {
             &Self::DENY,
             &Self::SHEAR,
             &JscpdCheck,
+            &ClangFormatCheck,
             &Self::TEST,
             &LinksCheck,
         ];

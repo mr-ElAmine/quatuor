@@ -134,8 +134,10 @@ Un noyau qui gagne ou perd de la couverture change `coverage.txt`. Le changement
 
 ## Le format Metal
 
-- `.clang-format` s'applique à `kernels/**/*.{metal,h}`.
-- `make check` lance `clang-format --dry-run --Werror`. La directive qui coupe clang-format est refusée.
+- `.clang-format`, à la racine, s'applique à `kernels/**/*.{metal,h}`. clang-format est celui de Xcode (`xcrun clang-format`), à la version de `xtask/tools.toml`.
+- Le style part de `LLVM`, avec une indentation de 4 et `ColumnLimit: 0` : clang-format garde les retours à la ligne des sources. Raison : ce réglage a changé le moins de lignes de V1 au premier passage.
+- `make fmt` formate les sources Metal. `make check` lance `clang-format --dry-run --Werror` sur elles. La directive qui coupe clang-format est refusée.
+- `tools/gen_quant_tables.py` écrit `quant_tables.h` déjà au format : ses tables n'ont pas de virgule finale, et l'accolade ferme la dernière ligne. Avec une virgule finale, clang-format mettrait une valeur par ligne.
 - Un commit de format Metal est seul dans son commit, et passe la gate G7.
 
 ## Les changements de noyau

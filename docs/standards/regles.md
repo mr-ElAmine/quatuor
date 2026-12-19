@@ -131,7 +131,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 
 - `rustfmt.toml` utilise des options stables seulement : `edition = "2024"`, `max_width = 160`, `use_small_heuristics = "Max"`. Voir [rustfmt.toml](../../rustfmt.toml).
 - `cargo fmt --all --check` vérifie `src`, `builder` et `xtask`.
-- `.clang-format` s'applique à `kernels/**/*.{metal,h}`. `make check` lance `clang-format --dry-run --Werror`. **Temporaire (migration).** Cette étape arrive avec le formatage des sources Metal ([espace-de-travail.md](espace-de-travail.md)).
+- `.clang-format` s'applique à `kernels/**/*.{metal,h}`. `make check` lance `xcrun clang-format --dry-run --Werror` sur ces fichiers, et `make fmt` les formate ([noyaux.md](noyaux.md)).
 
 ## Les règles ast-grep
 
@@ -230,7 +230,7 @@ Les contrôles xtask lisent le code avec `syn`.
 
 | Contrôle | Refuse | Raison |
 | --- | --- | --- |
-| `toolchain` | Des versions de `rustc`, `cargo`, `clippy`, `rustfmt` ou des binaires d'outils qui diffèrent de `xtask/tools.toml` | L'ensemble des lints ne change jamais en silence. |
+| `toolchain` | Des versions de `rustc`, `cargo`, `clippy`, `rustfmt`, `clang-format` ou des binaires d'outils qui diffèrent de `xtask/tools.toml` | L'ensemble des lints ne change jamais en silence. |
 | `suppression` | Un marqueur de suppression (voir plus haut) | Aucune suppression. |
 | `wording` | Un mot dont le hachage figure dans `xtask/wording-hashes.txt` | Le vocabulaire du dépôt reste neutre. |
 | `pins` | Une dépendance non écrite `=x.y.z`, dans toute section ; une section `[patch]` ; une dépendance git ou de chemin autre que `xtask` | Des builds reproductibles. |

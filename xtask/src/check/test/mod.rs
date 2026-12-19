@@ -1,3 +1,4 @@
+mod clang_format_check_unit_test;
 mod jscpd_check_unit_test;
 mod links_check_unit_test;
 mod ports_check_unit_test;

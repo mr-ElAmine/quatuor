@@ -9,12 +9,13 @@ pub struct ToolsFile {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct ToolchainVersions {
     rustc: String,
     cargo: String,
     clippy: String,
     rustfmt: String,
+    clang_format: String,
 }
 
 #[derive(Deserialize)]
@@ -30,13 +31,14 @@ impl ToolsFile {
     pub const PATH: &str = "xtask/tools.toml";
 
     /// Each toolchain component: its name, the command that prints its version, and the pinned version.
-    pub fn toolchain(&self) -> [(&str, &'static [&'static str], &str); 4] {
+    pub fn toolchain(&self) -> [(&str, &'static [&'static str], &str); 5] {
         let pins = &self.toolchain;
         [
             ("rustc", &["rustc", "-V"], pins.rustc.as_str()),
             ("cargo", &["cargo", "-V"], pins.cargo.as_str()),
             ("clippy", &["cargo", "clippy", "-V"], pins.clippy.as_str()),
             ("rustfmt", &["rustfmt", "-V"], pins.rustfmt.as_str()),
+            ("clang-format", &["xcrun", "clang-format", "--version"], pins.clang_format.as_str()),
         ]
     }
 

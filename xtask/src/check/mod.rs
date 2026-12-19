@@ -5,6 +5,7 @@ pub mod check_error_types;
 pub mod workspace_types;
 
 mod check_interface;
+mod clang_format_check;
 mod jscpd_check;
 mod links_check;
 mod pins_check;

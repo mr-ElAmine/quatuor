@@ -47,7 +47,7 @@ Voir [Cargo.toml](../../Cargo.toml).
 
 - La chaîne d'outils est épinglée à `rustc`, `cargo`, `clippy` et `rustfmt` 1.100.1, en Rust stable seulement.
 - `xtask/tools.toml` donne ces versions et celles des binaires d'outils.
-- Le contrôle `toolchain` compare `rustc -V`, `cargo -V`, `cargo clippy -V` et `rustfmt -V` avec `xtask/tools.toml`. Il échoue à la moindre différence.
+- Le contrôle `toolchain` compare `rustc -V`, `cargo -V`, `cargo clippy -V`, `rustfmt -V` et `xcrun clang-format --version` avec `xtask/tools.toml`. Il échoue à la moindre différence.
   - Raison : un `rust-toolchain.toml` est ignoré hors de rustup. Sans contrôle, une nouvelle chaîne changerait l'ensemble des lints en silence.
 - Une nouvelle chaîne d'outils est un commit à part. Ce commit passe G2 et G6 ([tests.md](tests.md)).
 - `rust-version = "1.100"` : la version minimale déclarée est celle sur laquelle les contrôles tournent.
@@ -60,9 +60,11 @@ Voir [Cargo.toml](../../Cargo.toml).
 | cargo-deny | 0.22.3 | Licences, crates interdits, sources, avis de sécurité |
 | cargo-shear | 1.14.1 | Les dépendances déclarées et inutilisées |
 | jscpd | 5.4.4 | Les copies de code Rust |
-| clang-format | la version fixée dans `xtask/tools.toml` | Le format des sources Metal |
+| clang-format | 21.0.0, celui de Xcode | Le format des sources Metal |
 
-`cargo xtask tools` installe ces binaires dans `.cache/tools`. Le contrôle `toolchain` vérifie leurs versions.
+`cargo xtask tools` installe les binaires d'ast-grep, cargo-deny, cargo-shear et jscpd dans `.cache/tools`. Le contrôle `toolchain` vérifie leurs versions.
+
+clang-format vient de Xcode, par `xcrun clang-format`, comme le compilateur Metal. Sa version est dans la table `[toolchain]` de `xtask/tools.toml`. Raison : Xcode l'installe déjà, et une autre version de clang-format peut changer le format sans qu'aucune source ne change.
 
 ## Les versions des dépendances
 
@@ -91,7 +93,7 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make build`, `make release` | Compile en profil dev ou release |
 | `make check` | `cargo xtask check` : toutes les étapes ci-dessous |
 | `make test` | `cargo test --workspace --release` |
-| `make fmt` | Formate le code |
+| `make fmt` | Formate le Rust (`cargo fmt`), puis les sources Metal (`xcrun clang-format -i`) |
 | `make live` | Les tests `#[ignore]` : GPU réel, modèles réels |
 | `make parity-live` | G2 et G4 : les 7 scénarios avec `--record`, comparés à V1 |
 | `make logits` | G3 : les logits comparés bit à bit à V1 |
@@ -128,7 +130,7 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 11. `cargo deny --workspace check bans licenses sources`.
 12. `cargo shear`.
 13. jscpd.
-14. `clang-format --dry-run --Werror` sur `kernels/**/*.{metal,h}`.
+14. `clang-format --dry-run --Werror` sur `kernels/**/*.{metal,h}`, par `xcrun`.
 15. `cargo test --workspace --release`, rejeu et test d'allocation compris.
 16. `links` : chaque lien relatif de la documentation se résout.
 
@@ -141,8 +143,7 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
 - étape 8 : un glob qui ne trouve aucun fichier est listé, mais n'échoue pas, car son dossier n'existe pas encore. Un glob hors de `src/` ou mal formé échoue toujours ;
 - étape 10 : clippy passe par le filtre `strict_clippy`. Le filtre échoue sur tout diagnostic hors de `src/legacy/**`, et sur toute hausse du nombre de diagnostics de `src/legacy/` ;
-- étape 13 : xtask lit le rapport JSON de jscpd. Il échoue sur chaque copie dont au moins un côté est hors de `src/legacy/`. Les copies internes à V1 passent ;
-- étape 14 : elle n'existe pas encore. Elle arrive avec le formatage des sources Metal.
+- étape 13 : xtask lit le rapport JSON de jscpd. Il échoue sur chaque copie dont au moins un côté est hors de `src/legacy/`. Les copies internes à V1 passent.
 
 xtask compte ses étapes autrement : `ast-grep test` et `ast-grep scan` sont deux étapes. Ses numéros affichés diffèrent donc de cette liste.
 
