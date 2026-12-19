@@ -43,11 +43,15 @@ pub struct GpuBufferMock {
     bytes: usize,
 }
 
-/// A command buffer of the mock: its number, and whether it is timed.
+/// A command buffer of the mock: its number, whether it is timed, and the labels of its timed passes.
 pub struct GpuCommandsMock {
     number: u64,
     timed: bool,
+    labels: Vec<String>,
 }
+
+/// The GPU time the mock gives each timed pass: a power of two, so that sums are exact.
+pub const PASS_SECONDS: f64 = 0.25;
 
 impl GpuInfrastructureMock {
     /// A mock whose pipelines allow `max_threads` threads per group.
@@ -104,7 +108,7 @@ impl GpuInfrastructureInterface for GpuInfrastructureMock {
         self.record(GpuCall::Open(queue, timer));
         let number = self.commands.get();
         self.commands.set(number + 1);
-        Ok(GpuCommandsMock { number, timed: timer.is_some() })
+        Ok(GpuCommandsMock { number, timed: timer.is_some(), labels: Vec::new() })
     }
 
     fn barrier(&self, commands: &mut GpuCommandsMock) {
@@ -114,6 +118,7 @@ impl GpuInfrastructureInterface for GpuInfrastructureMock {
     fn next_pass(&self, commands: &mut GpuCommandsMock, label: &str) -> Result<(), AppError> {
         if commands.timed {
             self.record(GpuCall::NextPass(commands.number, label.to_owned()));
+            commands.labels.push(label.to_owned());
         }
         Ok(())
     }
@@ -137,7 +142,8 @@ impl GpuInfrastructureInterface for GpuInfrastructureMock {
 
     fn wait(&self, pending: GpuCommandsMock) -> Result<GpuTiming, AppError> {
         self.record(GpuCall::Wait(pending.number));
-        Ok(GpuTiming::new(0.0, 0.0, pending.timed.then(Vec::new)))
+        let dispatches = pending.labels.into_iter().map(|label| (label, PASS_SECONDS)).collect();
+        Ok(GpuTiming::new(0.0, 0.0, pending.timed.then_some(dispatches)))
     }
 
     fn sample_timestamps(&self) -> (u64, u64) {

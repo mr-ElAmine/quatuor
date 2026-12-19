@@ -1,0 +1,10 @@
+{"cb":0,"event":"begin","queue":"main"}
+{"cb":18,"event":"begin","queue":"side"}
+{"barrier":false,"buffers":[[0,33554432,0,0],[1,7204864,8192,1],[2,33554432,0,2]],"bytes":"0000000000000000000000000000000000000000bd3786350000000000000000","event":"dispatch","groups":[4,42,1],"kernel":"hc_norm","threadgroup_memory":0,"threads":[256,1,1]}
+{"barrier":true,"buffers":[[0,9836216320,202964992,3],[1,218103808,0,4],[2,33554432,0,2],[3,1064960,0,5],[4,16,0,6]],"bytes":"00200000040100002a0000000020000004010000000000000000000001000000","event":"dispatch","groups":[3,9,1],"kernel":"column_frag_q8_0_rb2_h","threadgroup_memory":16384,"threads":[256,1,1]}
+{"cb":0,"event":"send"}
+{"cb":0,"event":"commit"}
+{"cb":0,"event":"wait"}
+{"event":"cycle","heads":"every","slots":[{"pos":36,"slot":0,"tokens":[2]},{"pos":34,"slot":1,"tokens":[32,32671,18458,369,264]},{"pos":35,"slot":2,"tokens":[2,7622,11033]},{"pos":34,"slot":3,"tokens":[2,40949,15025,5165,5764,271]},{"pos":41,"slot":4,"tokens":[2]},{"pos":37,"slot":5,"tokens":[2,41382,279]},{"pos":35,"slot":6,"tokens":[2,7703,3284]},{"pos":40,"slot":7,"tokens":[2,13379,6267]}],"verify":true}
+{"event":"cycle_end","tokens":[2]}
+{"event":"accept","slot":0,"tokens":[2]}

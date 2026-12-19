@@ -113,6 +113,7 @@ Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c,
 | `answers/<a..f>.stdout`, `answers/g/*.json` | Les sorties de V1 pour les mêmes exécutions |
 | `weight-binds.json` | L'arène et le décalage de chaque tenseur de poids lié |
 | `coverage.txt` | Les noyaux de production qu'aucun scénario ne lance |
+| `trace-samples.jsonl` | Une ligne de V1 par type d'événement, copiée de `.cache/recordings/v1/` : le test d'octets des types de trace |
 
 `tests/model/target.manifest.json` et `draft.manifest.json` donnent les noms, types et dimensions des tenseurs, et les métadonnées que lisent la configuration et les chargeurs. `cargo xtask manifests` les régénère.
 

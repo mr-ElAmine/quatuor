@@ -52,9 +52,9 @@ pub fn run(shim: &LegacyShim) -> Result<()> {
         Command::Tokenize(args) => tokenize::run(&args),
         Command::Reference(args) => reference::run(&args),
         Command::Check(args) => check::run(&args),
-        Command::Run(args) => run::run(&args),
+        Command::Run(args) => run::run(&args, shim),
         Command::Bench(args) => bench::run(&args, shim),
-        Command::Agree(args) => agree::run(&args),
-        Command::Serve(args) => serve::run(&args),
+        Command::Agree(args) => agree::run(&args, shim),
+        Command::Serve(args) => serve::run(&args, shim),
     }
 }

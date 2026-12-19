@@ -345,7 +345,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
                 self.heads.push(saved);
             }
             if *read == stream.job.prompt.len() {
-                crate::legacy::gpu::recorder::record(|| serde_json::json!({"event": "accept", "slot": slot, "tokens": [next]}));
+                self.engine.record_accept(slot, || vec![next]);
                 stream.phase = Phase::Writing { next };
                 stream.first_token = stream.job.received.elapsed().as_secs_f64();
                 self.marks[slot] =
@@ -391,7 +391,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
             ingest.push((slot, first, accepted + 1));
             let mut tokens = proposal[..accepted].to_vec();
             tokens.push(verdict[accepted]);
-            crate::legacy::gpu::recorder::record(|| serde_json::json!({"event": "accept", "slot": slot, "tokens": &tokens}));
+            self.engine.record_accept(slot, || tokens.clone());
             fresh.push((slot, tokens));
             first += proposal.len() + 1;
         }

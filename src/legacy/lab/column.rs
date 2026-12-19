@@ -2,17 +2,23 @@
 
 use anyhow::{Result, bail, ensure};
 use serde::Serialize;
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use super::{Timing, noise};
-use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::ColumnParams;
+use crate::domain::kernel::kernel_types::Kernel;
+use crate::domain::kernel::lab_kernel_types::LabKernel;
+use crate::domain::kernel::label_types::Label;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::dequantize;
 use crate::legacy::formats::repack;
-use crate::legacy::gpu::{Gpu, Pipeline};
+use crate::legacy::gpu::KernelNames;
+use crate::legacy::legacy_shim::LegacyResult;
 
 #[derive(Debug, Serialize)]
 pub struct ColumnPoint {
@@ -40,7 +46,7 @@ struct Prepared<A: GpuInfrastructureInterface> {
 
 /// Re-lays `info` (each expert on its own for an expert tensor) and copies it to the GPU
 /// enough times that the copies do not fit the system cache.
-fn prepare<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared<A>> {
+fn prepare<A: GpuInfrastructureInterface>(gpu: &RefCell<GpuService<A>>, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared<A>> {
     let in_dim = info.row_len();
     let (rows, experts) = if info.dims.len() == 3 { (info.dims[1] as usize, info.dims[2] as usize) } else { (info.rows(), 1) };
     let bytes = gguf.bytes(info);
@@ -55,12 +61,19 @@ fn prepare<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, gguf: &Gguf, info: &Tens
     }
     let copies = (96usize << 20).div_ceil(bytes.len()).clamp(1, 16);
     Ok(Prepared {
-        codes: (0..copies).map(|_| gpu.buffer_from(&codes)).collect::<Result<_>>()?,
-        meta: if meta.is_empty() { gpu.buffer(16)? } else { gpu.buffer_from(&meta)? },
+        codes: (0..copies).map(|_| gpu.borrow().buffer_from(&codes).legacy()).collect::<Result<_>>()?,
+        meta: if meta.is_empty() { gpu.borrow().buffer(16).legacy()? } else { gpu.borrow().buffer_from(&meta).legacy()? },
         out_dim,
         words_per_matrix: words,
         meta_per_matrix: meta.len() / experts,
     })
+}
+
+/// A measured kernel: of the lab library, or of production.
+#[derive(Clone, Copy)]
+enum Measured {
+    Lab(LabKernel),
+    Production(Kernel),
 }
 
 /// The inputs of a measured dispatch: weights, then x, y and the pair lists, `lists.0` of
@@ -76,14 +89,15 @@ struct Setup<'a, A: GpuInfrastructureInterface> {
 }
 
 impl<A: GpuInfrastructureInterface> Setup<'_, A> {
-    fn pipeline(&self, gpu: &Gpu<A>, kernel: &str) -> Result<Pipeline> {
-        if self.lab { gpu.lab_pipeline(kernel) } else { gpu.pipeline(kernel) }
+    fn pipeline(&self, kernel: &str) -> Result<Measured> {
+        let names = KernelNames::default();
+        Ok(if self.lab { Measured::Lab(names.lab_kernel(kernel)?) } else { Measured::Production(names.kernel(kernel)?) })
     }
 
     /// GPU seconds per dispatch of one command buffer of `dispatches` dispatches: dispatch
     /// i reads copy i of the weights and pair list i.
-    fn run(&self, gpu: &Gpu<A>, pipeline: &Pipeline, dispatches: usize) -> Result<f64> {
-        let mut commands = gpu.commands()?;
+    fn run(&self, gpu: &RefCell<GpuService<A>>, pipeline: &Measured, dispatches: usize) -> Result<f64> {
+        let mut commands = gpu.borrow_mut().commands(GpuQueue::Main).legacy()?;
         for i in 0..dispatches {
             let b = [
                 Bind::from(&self.prepared.codes[i % self.prepared.codes.len()]),
@@ -92,17 +106,21 @@ impl<A: GpuInfrastructureInterface> Setup<'_, A> {
                 Bind::from(self.binds[1]),
                 Bind::new(self.binds[2], (i % self.lists.0) * self.lists.1),
             ];
-            gpu.dispatch(&mut commands, "", *pipeline, &b, Some(self.params), self.launch)?;
+            match *pipeline {
+                Measured::Lab(kernel) => gpu.borrow_mut().dispatch_lab(&mut commands, kernel, &b, self.params, self.launch),
+                Measured::Production(kernel) => gpu.borrow_mut().dispatch(&mut commands, GpuStep::new(Label::kernel(kernel), &b, self.params, self.launch)),
+            }
+            .legacy()?;
         }
-        Ok(gpu.finish(commands)?.seconds() / dispatches as f64)
+        Ok(gpu.borrow_mut().finish(commands).legacy()?.1.seconds() / dispatches as f64)
     }
 
     /// GPU time of one dispatch of each kernel, in command buffers long enough (about 3 ms)
     /// that their fixed cost does not count, and the dispatches per buffer of each. After
     /// 0.3 s of warm-up, so that the GPU clock settles, the kernels take turns, so that a
     /// change of load touches them alike.
-    fn time(&self, gpu: &Gpu<A>, kernels: &[String], repeats: usize) -> Result<Vec<(Timing, usize)>> {
-        let pipelines = kernels.iter().map(|k| self.pipeline(gpu, k)).collect::<Result<Vec<_>>>()?;
+    fn time(&self, gpu: &RefCell<GpuService<A>>, kernels: &[String], repeats: usize) -> Result<Vec<(Timing, usize)>> {
+        let pipelines = kernels.iter().map(|k| self.pipeline(k)).collect::<Result<Vec<_>>>()?;
         let least = 2 * self.prepared.codes.len();
         let counts = pipelines.iter().map(|p| Ok(((3e-3 / self.run(gpu, p, least)?).ceil() as usize).clamp(least, 2048))).collect::<Result<Vec<_>>>()?;
         let warm = Instant::now();
@@ -155,7 +173,7 @@ impl Variant {
 /// What a column measure runs: the tensor of the model, the SIMD groups per threadgroup, the
 /// kernel variants (they take turns) and the repeats.
 pub struct Bench<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
-    pub gpu: &'a Gpu<A>,
+    pub gpu: &'a RefCell<GpuService<A>>,
     pub gguf: &'a Gguf,
     pub tensor: &'a str,
     pub simd_groups: usize,
@@ -174,9 +192,9 @@ pub fn dense<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: &[usize]
     let total_out = prepared.out_dim * experts;
     let max_rows = rows.iter().copied().max().unwrap_or(1);
     let input = noise(0xC0FFEE, max_rows * in_dim);
-    let x = gpu.buffer_from(&input)?;
-    let y = gpu.buffer(max_rows * total_out * 4)?;
-    let pairs = gpu.buffer(16)?;
+    let x = gpu.borrow().buffer_from(&input).legacy()?;
+    let y = gpu.borrow().buffer(max_rows * total_out * 4).legacy()?;
+    let pairs = gpu.borrow().buffer(16).legacy()?;
     let mut points = Vec::new();
     for &count in rows {
         // Row tiles of the register kernel per threadgroup: 1, or 2 above 8 rows, unless set.
@@ -223,8 +241,9 @@ pub fn dense<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: &[usize]
         let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (1, 0), params: &params, launch, lab: family == Family::Mma };
         let timings = setup.time(gpu, &kernels, repeats)?;
         for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
-            setup.run(gpu, &setup.pipeline(gpu, &kernel)?, dispatches)?;
-            let out = gpu.view::<f32>(&y);
+            setup.run(gpu, &setup.pipeline(&kernel)?, dispatches)?;
+            let settled = gpu.borrow_mut().settle(None).legacy()?;
+            let out = gpu.borrow().read::<f32>(&y, &settled);
             let expected_row = |n: usize| if experts == 1 { n } else { (n / prepared.out_dim) * (out_rows / experts) + n % prepared.out_dim };
             let relative_error = check(gguf, info, &input, count, |r, n| out[r * total_out + n], total_out, expected_row);
             points.push(point(bench, info, kernel, count, timing, (count * in_dim * out_rows) as f64, relative_error));
@@ -261,9 +280,9 @@ pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize,
         }
     }
     let count = rows * per_row;
-    let x = gpu.buffer_from(&input)?;
-    let y = gpu.buffer(count * prepared.out_dim * 4)?;
-    let pairs = gpu.buffer_from(&list)?;
+    let x = gpu.borrow().buffer_from(&input).legacy()?;
+    let y = gpu.borrow().buffer(count * prepared.out_dim * 4).legacy()?;
+    let pairs = gpu.borrow().buffer_from(&list).legacy()?;
     let kernels: Vec<String> = variants.iter().map(|v| v.kernel(&format!("expert_{name}"))).collect();
     let params = ColumnParams {
         in_dim: in_dim as u32,
@@ -283,10 +302,11 @@ pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize,
     for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
         // One more buffer of this kernel: the outputs of its last dispatch, whose pair list
         // is known, stay in y.
-        setup.run(gpu, &setup.pipeline(gpu, &kernel)?, dispatches)?;
+        setup.run(gpu, &setup.pipeline(&kernel)?, dispatches)?;
+        let settled = gpu.borrow_mut().settle(None).legacy()?;
         let last = (dispatches - 1) % LISTS;
         let list = &list[last * 2 * count..(last + 1) * 2 * count];
-        let out = gpu.view::<f32>(&y);
+        let out = gpu.borrow().read::<f32>(&y, &settled);
         // Check pair by pair against the CPU: pair p is row p / per_row through expert list[2p].
         let mut weights = vec![0f32; in_dim];
         let (mut largest, mut worst) = (0f64, 0f64);

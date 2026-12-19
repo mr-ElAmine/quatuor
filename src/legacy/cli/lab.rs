@@ -1,12 +1,14 @@
 //! `quatuor lab`: run the micro-benchmarks of the kernel laboratory.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 
 use anyhow::Result;
 
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
-use crate::legacy::gpu::{Gpu, metal};
+use crate::legacy::gpu::metal;
 use crate::legacy::lab::{column, journal, linear, machine, snapshot};
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -148,10 +150,10 @@ enum Experiment {
 }
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
-    let gpu = Gpu::new(metal()?);
+    let gpu = RefCell::new(GpuService::new(metal()?, None));
     match &args.experiment {
         Experiment::Device => {
-            let info = gpu.info();
+            let info = gpu.borrow().device();
             println!(
                 "{}: buffers up to {} bytes, working set {} bytes recommended, {} bytes allocated, unified memory {}",
                 info.name(),
@@ -199,7 +201,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let tokenizer = Tokenizer::from_gguf(&gguf)?;
             let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(tokens.len() >= head + tail, "{} has {} tokens, fewer than --head plus --tail", text.display(), tokens.len());
-            let mut engine = Engine::new(metal()?, &gguf, 2, (head + tail).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
+            let mut engine =
+                Engine::new(GpuService::new(metal()?, None), shim.clock(), &gguf, 2, (head + tail).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
             engine.set_half_experts(true);
             engine.set_half_dense(true);
             let point = snapshot::snapshot(&mut engine, &tokens[..*head], &tokens[*head..head + tail])?;
@@ -212,7 +215,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(ids.len() >= *tokens, "{} has {} tokens, fewer than --tokens", text.display(), ids.len());
             ids.truncate(*tokens);
-            let mut engine = Engine::new(metal()?, &gguf, 1, tokens.next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
+            let mut engine =
+                Engine::new(GpuService::new(metal()?, None), shim.clock(), &gguf, 1, tokens.next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
             engine.set_half_experts(true);
             engine.set_half_dense(true);
             let mut last = 0;
@@ -228,7 +232,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let gguf = Gguf::open_dir(target)?;
             let tokenizer = Tokenizer::from_gguf(&gguf)?;
             let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
-            let mut engine = Engine::new(metal()?, &gguf, 1, (ids.len() + 1).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
+            let mut engine =
+                Engine::new(GpuService::new(metal()?, None), shim.clock(), &gguf, 1, (ids.len() + 1).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;
             engine.set_half_experts(true);
             engine.set_half_dense(!float_dense);
             // With a dump, the last rows (at most VERIFY_ROWS, which get the head on every row)

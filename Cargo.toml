@@ -85,6 +85,7 @@ clap.workspace = true
 dispatch2 = "=0.3.1"
 fancy-regex = "=0.21.0"
 half = { version = "=2.7.1", features = ["bytemuck"] }
+hex = "=0.4.3"
 memmap2 = "=0.9.12"
 objc2 = "=0.6.5"
 objc2-foundation = "=0.3.2"

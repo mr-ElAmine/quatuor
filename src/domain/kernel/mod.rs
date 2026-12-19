@@ -4,5 +4,6 @@ pub mod kernel_abi_types;
 pub mod kernel_format_types;
 pub mod kernel_types;
 pub mod lab_kernel_types;
+pub mod label_types;
 #[cfg(test)]
 mod test;

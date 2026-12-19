@@ -84,7 +84,7 @@ Un propriétaire unique vaut aussi pour les concepts :
 
 ```rust
 // The pipeline table is filled on first use through &mut self: no OnceCell.
-pipelines: Box<[Option<PipelineEntry<A::Pipeline>>]>,
+pipelines: [Option<PipelineEntry<A::Pipeline>>; Kernel::COUNT],
 ```
 
 ## Les ports

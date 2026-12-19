@@ -1,3 +1,5 @@
+use crate::domain::kernel::label_types::Label;
+
 /// How a dispatch spreads over the GPU: threadgroups, threads per group, and bytes of threadgroup memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Launch {
@@ -162,5 +164,46 @@ impl GpuDevice {
 
     pub fn unified_memory(&self) -> bool {
         self.unified_memory
+    }
+}
+
+/// One dispatch: its label (which names its kernel), the buffers bound to its first arguments, its parameters and its
+/// launch.
+pub struct GpuStep<'a, B, P> {
+    label: Label<'a>,
+    binds: &'a [Bind<'a, B>],
+    /// Bound by copy after the buffers; a zero-sized type binds nothing.
+    params: &'a P,
+    launch: Launch,
+}
+
+// By hand: a derive would ask `B: Copy` and `P: Copy`, and a step copies only references.
+impl<B, P> Clone for GpuStep<'_, B, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<B, P> Copy for GpuStep<'_, B, P> {}
+
+impl<'a, B, P> GpuStep<'a, B, P> {
+    pub fn new(label: Label<'a>, binds: &'a [Bind<'a, B>], params: &'a P, launch: Launch) -> Self {
+        Self { label, binds, params, launch }
+    }
+
+    pub fn label(self) -> Label<'a> {
+        self.label
+    }
+
+    pub fn binds(self) -> &'a [Bind<'a, B>] {
+        self.binds
+    }
+
+    pub fn params(self) -> &'a P {
+        self.params
+    }
+
+    pub fn launch(self) -> Launch {
+        self.launch
     }
 }

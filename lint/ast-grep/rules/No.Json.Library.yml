@@ -1,14 +1,15 @@
 id: No.Json.Library
 language: Rust
 severity: error
-message: 'A `serde_json` path outside its owners (src/**/validation/**, src/application/services/journal/journal_service.rs, src/**/test/**).'
-note: 'Parse or emit JSON with a schema type in the subject''s validation/ folder (its from_json and to_json methods); the journal line is written by src/application/services/journal/journal_service.rs.'
+message: 'A `serde_json` path outside its owners (src/**/validation/**, src/application/services/journal/journal_service.rs, src/application/services/infrastructure/gpu/gpu_recorder_service.rs, src/**/test/**).'
+note: 'Parse or emit JSON with a schema type in the subject''s validation/ folder (its from_json and to_json methods); the journal line is written by src/application/services/journal/journal_service.rs, the recording lines by src/application/services/infrastructure/gpu/gpu_recorder_service.rs.'
 files:
   - 'src/**'
 ignores:
   - 'src/legacy/**'
   - 'src/**/validation/**'
   - 'src/application/services/journal/journal_service.rs'
+  - 'src/application/services/infrastructure/gpu/gpu_recorder_service.rs'
   - 'src/**/test/**'
 rule:
   matches: path-root

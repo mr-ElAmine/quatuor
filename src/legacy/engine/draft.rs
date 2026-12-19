@@ -10,13 +10,14 @@ use anyhow::{Context, Result, ensure};
 
 use super::weights::{Source, Weights};
 use super::{Engine, MAX_ROWS, VERIFY_ROWS};
+use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
 use crate::domain::gpu::gpu_types::{Bind, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::{D_BLOCK, D_EMBD, D_GROUPS, D_HEAD, D_KV, D_Q_PER_KV, D_TAPS, D_TOP, DraftRow, DraftStep, Step};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::quant::{GgmlType, dequantize, quantize_q8_0};
 use crate::legacy::formats::safetensors::Safetensors;
-use crate::legacy::gpu::Commands;
+use crate::legacy::legacy_shim::LegacyResult;
 
 /// The name of the draft's vocabulary head among its weights.
 const HEAD: &str = "head.weight";
@@ -161,7 +162,7 @@ pub struct Draft<A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
 }
 
 fn floats<A: GpuInfrastructureInterface>(engine: &Engine<'_, A>, count: usize) -> Result<A::Buffer> {
-    engine.gpu().buffer(count.max(1) * 4)
+    engine.gpu().borrow().buffer(count.max(1) * 4).legacy()
 }
 
 impl<A: GpuInfrastructureInterface> Draft<A> {
@@ -207,14 +208,14 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         let head_rows = head_ids.len();
         let head_bytes: Vec<u8> = head_ids.iter().flat_map(|&id| gguf.row_bytes(output, id as usize, 1).iter().copied()).collect();
         sources.push(Source { name: HEAD.to_owned(), ty: output.ty, dims: vec![engine.config.embd, head_ids.len()], bytes: &head_bytes, matrix: true });
-        let weights = Weights::from_sources(engine.gpu(), &sources, |_, _| ())?;
+        let weights = Weights::from_sources(&engine.gpu().borrow(), engine.settled(), &sources, |_, _| ())?;
         let codebook = |name: &str| -> Result<Vec<u8>> {
             let table = file.bytes(file.tensor(name)?);
             let width = config.rank * 2;
             Ok(head_ids.iter().flat_map(|&id| table[id as usize * width..(id as usize + 1) * width].iter().copied()).collect())
         };
-        let predecessor = engine.gpu().buffer_from(&codebook("candidate_selector.predecessor_codebook")?)?;
-        let successor = engine.gpu().buffer_from(&codebook("candidate_selector.successor_codebook")?)?;
+        let predecessor = engine.gpu().borrow().buffer_from(&codebook("candidate_selector.predecessor_codebook")?).legacy()?;
+        let successor = engine.gpu().borrow().buffer_from(&codebook("candidate_selector.successor_codebook")?).legacy()?;
         let half = config.head / 2;
         let mut table = Vec::with_capacity(context * half * 2);
         for pos in 0..context {
@@ -233,7 +234,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             head_ids,
             keys: floats(engine, cache)?,
             values: floats(engine, cache)?,
-            rope: engine.gpu().buffer_from(&table)?,
+            rope: engine.gpu().borrow().buffer_from(&table).legacy()?,
             h: floats(engine, v * e)?,
             hn: floats(engine, v * e)?,
             dynamic: floats(engine, v * 512)?,
@@ -252,15 +253,15 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             select: floats(engine, v * config.rank)?,
             predecessor,
             successor,
-            anchor_rows: engine.gpu().buffer(v / D_BLOCK * config.rank * 2)?,
+            anchor_rows: engine.gpu().borrow().buffer(v / D_BLOCK * config.rank * 2).legacy()?,
             chosen: floats(engine, v)?,
             chosen_probability: floats(engine, v)?,
-            rows: engine.gpu().buffer(v * size_of::<DraftRow>())?,
+            rows: engine.gpu().borrow().buffer(v * size_of::<DraftRow>()).legacy()?,
             ctx: floats(engine, r * e)?,
             ctx_n: floats(engine, r * e)?,
             kx: floats(engine, r * kv)?,
             vx: floats(engine, r * kv)?,
-            ctx_rows: engine.gpu().buffer(r * size_of::<DraftRow>())?,
+            ctx_rows: engine.gpu().borrow().buffer(r * size_of::<DraftRow>()).legacy()?,
             filled: vec![0; slots],
             mask_row,
             context,
@@ -271,7 +272,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     }
 
     pub fn weight_bytes(&self, engine: &Engine<'_, A>) -> usize {
-        self.weights.bytes(engine.gpu())
+        self.weights.bytes(&engine.gpu().borrow())
     }
 
     /// Forgets the stream of `slot`.
@@ -288,8 +289,8 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             let row = self.config.kv_heads * self.config.head;
             for layer in 0..self.config.layers {
                 let at = (slot * self.config.layers + layer) * self.context * row;
-                keys.extend_from_slice(&engine.gpu().view::<f32>(&self.keys)[at..at + filled * row]);
-                values.extend_from_slice(&engine.gpu().view::<f32>(&self.values)[at..at + filled * row]);
+                keys.extend_from_slice(&engine.gpu().borrow().read::<f32>(&self.keys, engine.settled())[at..at + filled * row]);
+                values.extend_from_slice(&engine.gpu().borrow().read::<f32>(&self.values, engine.settled())[at..at + filled * row]);
             }
         }
         DraftSnapshot { filled, keys, values }
@@ -303,8 +304,8 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             for layer in 0..self.config.layers {
                 let at = (slot * self.config.layers + layer) * self.context * row;
                 let from = layer * len..(layer + 1) * len;
-                engine.gpu().view_mut::<f32>(&mut self.keys)[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
-                engine.gpu().view_mut::<f32>(&mut self.values)[at..at + len].copy_from_slice(&snapshot.values[from]);
+                engine.gpu().borrow().write::<f32>(&mut self.keys, engine.settled())[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
+                engine.gpu().borrow().write::<f32>(&mut self.values, engine.settled())[at..at + len].copy_from_slice(&snapshot.values[from]);
             }
         }
         self.filled[slot] = snapshot.filled;
@@ -339,7 +340,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
             rows.extend((0..count).map(|i| DraftRow { slot: slot as u32, pos: (self.filled[slot] + i) as u32, first: 0, unused: 0 }));
             self.filled[slot] += count;
         }
-        engine.gpu().view_mut::<DraftRow>(&mut self.ctx_rows)[..total].copy_from_slice(&rows);
+        engine.gpu().borrow().write::<DraftRow>(&mut self.ctx_rows, engine.settled())[..total].copy_from_slice(&rows);
         let (e, width) = (self.config.embd, self.config.targets.len() * self.config.embd);
         let mut cmd = engine.commands()?;
         let mut at = 0;
@@ -390,8 +391,8 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         ensure!(n <= VERIFY_ROWS, "a draft runs up to {} blocks at once", VERIFY_ROWS / D_BLOCK);
         let e = self.config.embd;
         {
-            let h = engine.gpu().view_mut::<f32>(&mut self.h);
-            let rows = engine.gpu().view_mut::<DraftRow>(&mut self.rows);
+            let h = engine.gpu().borrow().write::<f32>(&mut self.h, engine.settled());
+            let rows = engine.gpu().borrow().write::<DraftRow>(&mut self.rows, engine.settled());
             for (b, &(slot, anchor)) in requests.iter().enumerate() {
                 ensure!(self.filled[slot] + D_BLOCK <= self.context, "the draft's cache of slot {slot} is full");
                 engine.embedding(anchor, &mut h[b * D_BLOCK * e..(b * D_BLOCK + 1) * e])?;
@@ -406,7 +407,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         {
             let table = self.file.bytes(self.file.tensor("candidate_selector.predecessor_codebook")?);
             let width = self.config.rank * 2;
-            let anchors = engine.gpu().view_mut::<u8>(&mut self.anchor_rows);
+            let anchors = engine.gpu().borrow().write::<u8>(&mut self.anchor_rows, engine.settled());
             for (b, &(_, anchor)) in requests.iter().enumerate() {
                 anchors[b * width..(b + 1) * width].copy_from_slice(&table[anchor as usize * width..(anchor as usize + 1) * width]);
             }
@@ -418,7 +419,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         let step = self.step();
         engine.dispatch(&mut cmd, "draft_norm", &[(&self.h).into(), self.vector("norm.weight")?, (&self.hn).into()], step, Launch::linear(n, 256))?;
         engine.linear_with(&mut cmd, &self.weights, HEAD, &self.hn, &self.logits, n)?;
-        let threads = (engine.gpu().pipeline("top_k")?.max_threads_per_group().min(1024) / 32) * 32;
+        let threads = (engine.max_threads("top_k")?.min(1024) / 32) * 32;
         let step = DraftStep { stride: self.head_ids.len() as u32, ..step };
         let binds = [(&self.logits).into(), (&self.top_index).into(), (&self.top_value).into(), (&self.log_sum).into()];
         engine.dispatch(&mut cmd, "top_k", &binds, step, Launch::linear(n, threads))?;
@@ -436,9 +437,9 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         ];
         let step = DraftStep { stride: self.config.rank as u32, ..step };
         engine.dispatch(&mut cmd, "draft_select", &binds, step, Launch::linear(requests.len(), 32))?;
-        engine.finish(cmd)?;
-        let chosen = engine.gpu().view::<u32>(&self.chosen);
-        let probability = engine.gpu().view::<f32>(&self.chosen_probability);
+        let (settled, _) = engine.finish(cmd)?;
+        let chosen = engine.gpu().borrow().read::<u32>(&self.chosen, &settled);
+        let probability = engine.gpu().borrow().read::<f32>(&self.chosen_probability, &settled);
         Ok((0..requests.len())
             .map(|b| {
                 let mut path = Proposal::default();
@@ -452,7 +453,7 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     }
 
     /// One draft layer on the `n` block rows of `h`.
-    fn layer(&self, engine: &Engine<'_, A>, cmd: &mut Commands<A>, l: usize, n: usize) -> Result<()> {
+    fn layer(&self, engine: &Engine<'_, A>, cmd: &mut GpuCommands<A>, l: usize, n: usize) -> Result<()> {
         let c = &self.config;
         let p = format!("layers.{l}.");
         let step = DraftStep { layer: l as u32, ..self.step() };

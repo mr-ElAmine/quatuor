@@ -3,4 +3,6 @@
 # refuses them outside test/ folders and skips src/legacy/ like the other rules. The 9 diagnostics were RefCell in
 # src/legacy/engine/mod.rs (5) and src/legacy/gpu/mod.rs (2), and the Mutex of the S2 recorder bridge (src/legacy/gpu/recorder.rs, 2).
 # 3974 = 3976 - 2 (S4b): the ABI copies of src/legacy/engine/ left for the abi! source (src/domain/kernel/).
-legacy_diagnostics = 3974
+# 3972 = 3974 - 2 (S5 part B2): the facade's GPU roles and the S2 recorder bridge (src/legacy/gpu/recorder.rs) left for
+# GpuService and its recorder, profile and skip services.
+legacy_diagnostics = 3972

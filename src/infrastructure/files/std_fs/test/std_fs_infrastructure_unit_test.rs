@@ -29,3 +29,24 @@ fn append_line_fails_with_its_code(#[case] name: &str, #[case] context: &str) {
     assert_eq!(error.code(), FILES_WRITE_FAILED);
     assert!(error.report_inline().starts_with(context));
 }
+
+#[test]
+fn a_writer_empties_its_file_and_keeps_its_lines_until_a_flush() {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("record.jsonl");
+    fs::write(&path, "old\n").unwrap();
+    let mut writer = StdFsInfrastructure.create_writer(&FilePath::new(path.clone())).unwrap();
+    writer.write_line("{\"a\":1}").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "");
+    writer.write_line("{\"b\":2}").unwrap();
+    writer.flush().unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "{\"a\":1}\n{\"b\":2}\n");
+}
+
+#[test]
+fn a_writer_in_a_missing_folder_fails_with_its_code() {
+    let folder = TempDir::new().unwrap();
+    let error = StdFsInfrastructure.create_writer(&FilePath::new(folder.path().join("missing").join("record.jsonl"))).err().unwrap();
+    assert_eq!(error.code(), FILES_WRITE_FAILED);
+    assert!(error.report_inline().starts_with("cannot create "));
+}

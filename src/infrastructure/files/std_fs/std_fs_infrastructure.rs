@@ -1,15 +1,25 @@
 use std::fs;
+use std::fs::File;
 use std::fs::OpenOptions;
+use std::io::BufWriter;
 use std::io::Write;
+use std::path::PathBuf;
 
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
+use crate::domain::interface::infrastructure::files_infrastructure_interface::FileWriterInfrastructureInterface;
 use crate::domain::interface::infrastructure::files_infrastructure_interface::FilesInfrastructureInterface;
 use crate::infrastructure::files::files_error_code::FILES_WRITE_FAILED;
 
 /// The file system of `std::fs`.
 pub struct StdFsInfrastructure;
+
+/// A file of `std::fs` behind the buffer of `std::io::BufWriter`.
+pub struct StdFsWriter {
+    path: PathBuf,
+    out: BufWriter<File>,
+}
 
 impl FilesInfrastructureInterface for StdFsInfrastructure {
     fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError> {
@@ -19,5 +29,21 @@ impl FilesInfrastructureInterface for StdFsInfrastructure {
         }
         let mut file = OpenOptions::new().create(true).append(true).open(path).or_fail(FILES_WRITE_FAILED, || format!("cannot open {}", path.display()))?;
         writeln!(file, "{line}").or_fail(FILES_WRITE_FAILED, || format!("cannot write {}", path.display()))
+    }
+
+    fn create_writer(&self, path: &FilePath) -> Result<Box<dyn FileWriterInfrastructureInterface>, AppError> {
+        let path = path.as_path().to_path_buf();
+        let file = File::create(&path).or_fail(FILES_WRITE_FAILED, || format!("cannot create {}", path.display()))?;
+        Ok(Box::new(StdFsWriter { path, out: BufWriter::new(file) }))
+    }
+}
+
+impl FileWriterInfrastructureInterface for StdFsWriter {
+    fn write_line(&mut self, line: &str) -> Result<(), AppError> {
+        writeln!(self.out, "{line}").or_fail(FILES_WRITE_FAILED, || format!("cannot write {}", self.path.display()))
+    }
+
+    fn flush(&mut self) -> Result<(), AppError> {
+        self.out.flush().or_fail(FILES_WRITE_FAILED, || format!("cannot write {}", self.path.display()))
     }
 }

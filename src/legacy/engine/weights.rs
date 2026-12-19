@@ -11,12 +11,14 @@ use std::thread;
 
 use anyhow::{Context, Result};
 
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::{GgmlType, dequantize};
 use crate::legacy::formats::repack;
-use crate::legacy::gpu::Gpu;
+use crate::legacy::legacy_shim::LegacyResult;
 
 /// Byte alignment of every matrix and vector inside its arena.
 const ALIGN: usize = 256;
@@ -78,7 +80,7 @@ fn is_matrix(info: &TensorInfo) -> bool {
 impl<A: GpuInfrastructureInterface> Weights<A> {
     /// Loads the weights of the `layers` trunk layers and of the head, re-laying the
     /// matrices on all cores. `progress` gets the matrices done and their total.
-    pub fn load(gpu: &Gpu<A>, gguf: &Gguf, layers: usize, progress: impl FnMut(usize, usize)) -> Result<Self> {
+    pub fn load(gpu: &GpuService<A>, settled: &GpuSettled, gguf: &Gguf, layers: usize, progress: impl FnMut(usize, usize)) -> Result<Self> {
         let sources: Vec<Source<'_>> = gguf
             .tensors()
             .filter(|info| wanted(&info.name, layers))
@@ -90,11 +92,11 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
                 matrix: is_matrix(info),
             })
             .collect();
-        Self::from_sources(gpu, &sources, progress)
+        Self::from_sources(gpu, settled, &sources, progress)
     }
 
     /// Puts `sources` on the GPU, re-laying the matrices on all cores.
-    pub fn from_sources(gpu: &Gpu<A>, sources: &[Source<'_>], mut progress: impl FnMut(usize, usize)) -> Result<Self> {
+    pub fn from_sources(gpu: &GpuService<A>, settled: &GpuSettled, sources: &[Source<'_>], mut progress: impl FnMut(usize, usize)) -> Result<Self> {
         let mut matrices = HashMap::new();
         let mut jobs: Vec<(&Source<'_>, Matrix)> = Vec::new();
         let mut vectors_at = HashMap::new();
@@ -123,11 +125,11 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
                 vectors_end += (count * 4).next_multiple_of(ALIGN);
             }
         }
-        let mut codes = gpu.buffer(codes_end.max(ALIGN))?;
-        let mut meta = gpu.buffer(meta_end.max(ALIGN))?;
-        let mut vectors = gpu.buffer(vectors_end.max(ALIGN))?;
+        let mut codes = gpu.buffer(codes_end.max(ALIGN)).legacy()?;
+        let mut meta = gpu.buffer(meta_end.max(ALIGN)).legacy()?;
+        let mut vectors = gpu.buffer(vectors_end.max(ALIGN)).legacy()?;
         {
-            let out = gpu.view_mut::<f32>(&mut vectors);
+            let out = gpu.write::<f32>(&mut vectors, settled);
             for &(info, at, count) in &vector_jobs {
                 dequantize(info.ty, info.bytes, &mut out[at / 4..at / 4 + count]);
             }
@@ -156,8 +158,8 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
                 });
             }
             drop(tx);
-            let codes_out = gpu.view_mut::<u32>(&mut codes);
-            let meta_out = gpu.view_mut::<u16>(&mut meta);
+            let codes_out = gpu.write::<u32>(&mut codes, settled);
+            let meta_out = gpu.write::<u16>(&mut meta, settled);
             let mut done = 0;
             for message in rx {
                 let (i, e, laid) = message?;
@@ -187,7 +189,7 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
         self.vectors_at.get(name).map(|&(at, _)| at).with_context(|| format!("no vector {name} on the GPU"))
     }
 
-    pub fn bytes(&self, gpu: &Gpu<A>) -> usize {
-        gpu.len_bytes(&self.codes) + gpu.len_bytes(&self.meta) + gpu.len_bytes(&self.vectors)
+    pub fn bytes(&self, gpu: &GpuService<A>) -> usize {
+        gpu.buffer_length(&self.codes) + gpu.buffer_length(&self.meta) + gpu.buffer_length(&self.vectors)
     }
 }

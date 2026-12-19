@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
-use serde_json::json;
 
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
@@ -154,7 +154,7 @@ fn speculative(
             next[s] = *engine.cycle(&rows, false, Heads::Last)?.1.last().unwrap_or(&0);
             draft.ingest(engine, &[(s, 0, rows.len())])?;
         }
-        crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": s, "tokens": [next[s]]}));
+        engine.record_accept(s, || vec![next[s]]);
     }
     engine.profile(profile);
     let mut produced = vec![1usize; streams];
@@ -186,9 +186,7 @@ fn speculative(
         for (&s, proposal) in active.iter().zip(&proposals) {
             let verdict = &target[first..first + proposal.len() + 1];
             let accepted = proposal.iter().zip(verdict).take_while(|(d, t)| d == t).count();
-            crate::legacy::gpu::recorder::record(
-                || json!({"event": "accept", "slot": s, "tokens": proposal[..accepted].iter().chain([&verdict[accepted]]).collect::<Vec<_>>()}),
-            );
+            engine.record_accept(s, || proposal[..accepted].iter().chain([&verdict[accepted]]).copied().collect());
             kept.push((s, accepted + 1));
             ingest.push((s, first, accepted + 1));
             next[s] = verdict[accepted];
@@ -237,9 +235,7 @@ struct Point {
 }
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
-    if let Some(path) = &args.record {
-        crate::legacy::gpu::recorder::start(path)?;
-    }
+    let mut recorder = shim.recorder(args.record.as_deref())?;
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompts: Vec<Vec<u32>> =
@@ -248,7 +244,16 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let context = (prompts.iter().map(Vec::len).max().unwrap_or(0) + args.tokens + 2 * D_BLOCK).next_multiple_of(256);
     if let Some(dir) = &args.draft {
         let slots = slots.min(VERIFY_ROWS / D_BLOCK);
-        let mut engine = Engine::new(metal()?, &gguf, slots, context, Vec::new(), DraftConfig::read(dir)?.targets, |_, _| ())?;
+        let mut engine = Engine::new(
+            GpuService::new(metal()?, recorder.take()),
+            shim.clock(),
+            &gguf,
+            slots,
+            context,
+            Vec::new(),
+            DraftConfig::read(dir)?.targets,
+            |_, _| (),
+        )?;
         engine.set_half_experts(!args.exact);
         engine.set_half_dense(!args.exact);
         if let Some(rows) = args.tile_rows {
@@ -282,7 +287,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         return Ok(());
     }
-    let mut engine = Engine::new(metal()?, &gguf, slots, context, Vec::new(), Vec::new(), |_, _| ())?;
+    let mut engine = Engine::new(GpuService::new(metal()?, recorder.take()), shim.clock(), &gguf, slots, context, Vec::new(), Vec::new(), |_, _| ())?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     if let Some(rows) = args.tile_rows {

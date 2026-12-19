@@ -66,9 +66,9 @@ DecoderService<A>                                  application/services/decoding
 ```rust
 pub struct GpuService<A: GpuInfrastructureInterface> {
     adapter: A,
-    pipelines: Box<[Option<PipelineEntry<A::Pipeline>>]>,   // len = Kernel::COUNT
-    lab_pipelines: Box<[Option<PipelineEntry<A::Pipeline>>]>,
-    name: String,                                           // reused for kernel names on first build
+    pipelines: [Option<PipelineEntry<A::Pipeline>>; Kernel::COUNT],
+    lab_pipelines: [Option<PipelineEntry<A::Pipeline>>; LabKernel::COUNT],
+    name: ArrayString<64>,                                  // reused for kernel names on first build
     recorder: Option<GpuRecorderService>,                   // --record
     profile: Option<GpuProfileService>,                     // --profile
     skip: Option<GpuSkipService>,                           // bench --skip
@@ -77,21 +77,22 @@ pub struct GpuService<A: GpuInfrastructureInterface> {
 
 - Les méthodes sont `commands`, `dispatch`, `send`, `finish`, `commit`, `settle`, `max_threads`, `floats`, `read`, `write` et `dispatch_lab`.
 - Les trois modes de mesure sont des champs `Option`. Raison : un seul type en production. Le coût est une branche prévisible par dispatch.
+- Les deux tables et le tampon de nom ont une taille fixe. Raison : la zone B refuse toute allocation, `GpuService::new` compris. Le plus long nom de noyau a 32 octets. Un test vérifie que chaque nom arrive entier à l'adaptateur.
 
 ### `dispatch`
 
 `dispatch` suit ces étapes, dans l'ordre de V1 :
 
-1. **Filtre.** Si `skip` est `Some`, le label s'écrit dans le tampon réutilisé. S'il contient un motif filtré, `commands.skip()` est appelé, et le dispatch s'arrête.
+1. **Filtre.** Si `skip` est `Some`, le label s'écrit dans le tampon réutilisé de `GpuSkipService`. S'il contient un motif filtré, `commands.skip()` est appelé, et le dispatch s'arrête.
 2. **Pipeline.** `pipelines[kernel.index()]`. Sur `None`, le nom se rend dans le tampon, `adapter.pipeline(Production, &name)` construit le pipeline, et `max_threads` se lit une fois. Les deux sont gardés.
 3. **Limite de threads.** Si `launch.threads.product() > entry.max_threads`, le dispatch rend `GPU_THREADS_EXCEEDED` avec le texte de V1. C'est une comparaison de `u32` par dispatch.
-4. **Passe chronométrée.** Si `profile` est `Some`, `adapter.next_pass` reçoit le label.
+4. **Passe chronométrée.** Si le command buffer est chronométré, `GpuProfileService` écrit le label dans son tampon réutilisé, et `adapter.next_pass` le reçoit.
 5. **Barrière.** `let barrier = commands.dispatched && (commands.wait || !commands.overlap)`. Si `barrier`, `adapter.barrier` est appelé. Ensuite `dispatched = true`, `overlap = false`, `wait = false`.
 6. **Dispatch.** `adapter.dispatch(&mut commands.raw, &entry.pipeline, step.binds, bytemuck::bytes_of(step.params), step.launch)`.
 7. **Enregistrement.** Si `recorder` est `Some`, l'enregistreur écrit le dispatch.
 
 ```rust
-gpu.dispatch(&mut commands, GpuStep { kernel, binds: &binds, params: &step, launch, label })?;
+gpu.dispatch(&mut commands, GpuStep::new(Label::new("attn_q", kernel), &binds, &step, launch))?;
 ```
 
 ### Envoi, attente, point d'attente
@@ -104,7 +105,7 @@ gpu.dispatch(&mut commands, GpuStep { kernel, binds: &binds, params: &step, laun
 ## Les pipelines
 
 - Un pipeline se construit au premier usage, comme en V1. Raison : la mesure de `bench` démarre après la lecture du prompt, donc V1 paie ses premières constructions dans la fenêtre mesurée. Une construction anticipée fausserait la comparaison A/B.
-- La table est un `Box<[Option<PipelineEntry>]>` de taille `Kernel::COUNT`, remplie par `&mut self`. Aucun `OnceCell`.
+- La table est un tableau `[Option<PipelineEntry>; Kernel::COUNT]`, rempli par `&mut self`. Aucun `OnceCell`.
 - Le chargement de la cible vérifie trois noyaux à l'avance, comme V1 : `gdn_step` (512 threads), `qsa_prep` (576) et `argmax` (1024).
 - Le nombre de threads de `top_k` du brouillon se calcule une fois au chargement : `(max_threads(TopK).min(1024) / 32) * 32`.
 - Aucun travail de texte par dispatch : la table s'indexe par `kernel.index()`. Le nom d'un noyau se rend une seule fois, à la première construction.
@@ -205,12 +206,13 @@ for slot in slots {
 - Il écrit le format des enregistrements de V1 : des lignes JSON, clés triées, séparateurs compacts.
 - Les événements sont `begin`, `dispatch`, `send`, `commit` et `wait`, plus les événements de jetons `cycle`, `cycle_end` et `accept`.
 - Les types d'événement vivent dans `domain/trace/trace_types.rs`. Leurs champs serde sont déclarés dans l'ordre trié.
-- Une liaison s'écrit `[index, length, offset, id]`. `id` est le rang de la première liaison du buffer, indexé par `adapter.buffer_identity`, dans un `BTreeMap<u64, u32>`.
+- Une liaison s'écrit `[index, length, offset, id]`. `id` est le rang de la première liaison du buffer, indexé par `adapter.buffer_identity`, dans le `BTreeMap` de `BufferIds`. Une identité revue avec une autre longueur fait échouer l'enregistrement, comme en V1.
 - Les numéros `cb` comptent les command buffers depuis 0, sur les deux files, dans l'ordre de création. `send` garde le numéro.
 - `wait` s'écrit avant l'attente.
 - Les événements de jetons passent par `DecoderServiceInterface` :
   - `cycle` par `TargetModelService::cycle`, après la vérification des arguments et avant le point d'attente ;
   - `cycle_end` après l'attente du cycle ;
   - `accept` par `record_accept(slot, tokens)`, appelé par `run`, `bench` et le scheduler aux places de V1.
-- Les lignes vont dans une écriture tamponnée de l'outil `files`, vidée à la sortie.
+- Les lignes vont dans une écriture tamponnée de l'outil `files`. Chaque événement sauf `dispatch` vide le tampon, comme V1 : un serveur tué ne perd rien.
+- Une erreur d'écriture est gardée. Le `wait` suivant la rend, sous `GPU_RECORD_FAILED` (« the recording failed »).
 - L'enregistreur change par `&mut GpuService`. Aucune mutabilité intérieure dans le code de production.

@@ -20,7 +20,7 @@ pub struct AppContainer {
 impl AppContainer {
     pub fn build() -> Self {
         let console = Arc::new(ConsoleService::new(Arc::new(StdIoInfrastructure)));
-        let clock = Arc::new(ClockService::new(Arc::new(StdTimeInfrastructure)));
+        let clock = Arc::new(ClockService::new(Arc::new(StdTimeInfrastructure::default())));
         let files = Arc::new(FilesService::new(Arc::new(StdFsInfrastructure)));
         Self { console, legacy: LegacyShim::new(clock, files) }
     }

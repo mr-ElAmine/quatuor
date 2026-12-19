@@ -164,7 +164,7 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 
 | Facilité | Propriétaire | Règle |
 | --- | --- | --- |
-| `serde_json` | Les fichiers de schéma de `validation/**` (`from_json`, `to_json`), `journal_service.rs` | `No.Json.Library` |
+| `serde_json` | Les fichiers de schéma de `validation/**` (`from_json`, `to_json`), `journal_service.rs`, `gpu_recorder_service.rs` (les lignes d'enregistrement) | `No.Json.Library` |
 | Dérivés `Serialize` et `Deserialize` | `**/validation/**`, `domain/trace/trace_types.rs`, `domain/lab/lab_types.rs` | `No.Serde.Derive` |
 | `clap` | `src/entrypoints/cli/**` | `No.Cli.Library` |
 | `fancy-regex` | `src/infrastructure/tokenizer/byte_bpe/**`, seulement si la gate de `tokenizers` échoue | `No.Regex.Library` |
@@ -198,7 +198,7 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 | `objc2-foundation` | `=0.3.2` | Adaptateur GPU |
 | `objc2-metal` | `=0.3.2` | Adaptateur GPU |
 | `serde` | `=1.0.230` | Schémas, trace, journal |
-| `serde_json` | `=1.0.157` | Schémas, journal ; sans `preserve_order` |
+| `serde_json` | `=1.0.157` | Schémas, journal, enregistreur ; sans `preserve_order` |
 | `tiny_http` | `=0.12.0` | Adaptateur `server` |
 | `arrayvec` | `=0.7.9` | Zone B |
 | `rayon` | `=1.12.0` | Adaptateur `parallel` |

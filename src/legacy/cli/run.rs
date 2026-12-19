@@ -6,14 +6,15 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use serde_json::json;
 
 use super::prompt::PromptArgs;
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::config::Config;
 use crate::legacy::reference::{Reference, argmax};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -100,7 +101,7 @@ fn speculate(
         draft.ingest(engine, &[(0, 0, rows.len())])?;
         next = *tokens.last().context("a cycle returns a token per row")?;
     }
-    crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
+    engine.record_accept(0, || vec![next]);
     eprintln!("prompt: {} tokens in {:.2} s", prompt.len(), begun.elapsed().as_secs_f64());
     let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
     let mut out = vec![next];
@@ -126,9 +127,7 @@ fn speculate(
         verifying += at.elapsed().as_secs_f64();
         let at = Instant::now();
         let accepted = proposal.iter().zip(&target).take_while(|(d, t)| d == t).count();
-        crate::legacy::gpu::recorder::record(
-            || json!({"event": "accept", "slot": 0, "tokens": proposal[..accepted].iter().chain([&target[accepted]]).collect::<Vec<_>>()}),
-        );
+        engine.record_accept(0, || proposal[..accepted].iter().chain([&target[accepted]]).copied().collect());
         for (i, &p) in probabilities.iter().enumerate().take((accepted + 1).min(proposal.len())) {
             let bucket = &mut calibration[((p * 10.0) as usize).min(9)];
             bucket.0 += 1;
@@ -265,10 +264,8 @@ fn difference(cpu: &[f32], gpu: &[f32]) -> (f32, f32) {
     (diff, cpu.iter().map(|v| v.abs()).fold(0.0, f32::max))
 }
 
-pub fn run(args: &Args) -> Result<()> {
-    if let Some(path) = &args.record {
-        crate::legacy::gpu::recorder::start(path)?;
-    }
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
+    let recorder = shim.recorder(args.record.as_deref())?;
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompt = args.prompt.tokens(&tokenizer)?;
@@ -279,7 +276,9 @@ pub fn run(args: &Args) -> Result<()> {
         Some(dir) => DraftConfig::read(dir)?.targets,
         None => Vec::new(),
     };
-    let mut engine = Engine::new(metal()?, &gguf, 1, args.context, taps.clone(), captures, |done, total| eprint!("\rweights {done}/{total}"))?;
+    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, 1, args.context, taps.clone(), captures, |done, total| {
+        eprint!("\rweights {done}/{total}")
+    })?;
     // The check compares with the exact CPU reference, and the verify test compares cycles of
     // 2 to 8 rows with cycles of one: in half precision, their kernels round differently and
     // can flip a near tie.
@@ -330,7 +329,7 @@ pub fn run(args: &Args) -> Result<()> {
         next = *tokens.last().context("a cycle returns a token per row")?;
         last_rows = rows.len();
     }
-    crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
+    engine.record_accept(0, || vec![next]);
     if let Some(profile) = profile.or_else(|| engine.profile(false)) {
         print_profile(profile, (prompt.len() / MAX_ROWS).saturating_sub(1).max(1));
     }
@@ -377,7 +376,7 @@ pub fn run(args: &Args) -> Result<()> {
         total.wait += time.wait;
         total.gpu += time.gpu;
         next = tokens[0];
-        crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
+        engine.record_accept(0, || vec![next]);
         out.push(next);
         print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
         drop(std::io::stdout().flush());

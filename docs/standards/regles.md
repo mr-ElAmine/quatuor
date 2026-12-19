@@ -161,7 +161,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 | `No.Server.Library` | `tiny_http` hors de l'adaptateur `tiny_http` | Utilisez `ServerServiceInterface` et `HttpExchangeInterface`. |
 | `No.Parallel.Library` | `rayon` et `std::sync::atomic` hors de l'adaptateur `rayon` | Utilisez `ParallelServiceInterface`. |
 | `No.Random.Library` | `rand` hors de l'adaptateur `rand` | Utilisez `RandomServiceInterface::fill_uniform`. |
-| `No.Json.Library` | `serde_json` hors des schémas de `validation/` et du service de journal | Écrivez un schéma dans `validation/` avec `from_json` et `to_json`. |
+| `No.Json.Library` | `serde_json` hors des schémas de `validation/`, du service de journal et de `gpu_recorder_service.rs` | Écrivez un schéma dans `validation/` avec `from_json` et `to_json`. L'enregistreur écrit lui-même ses lignes JSON, dont `domain/trace/` porte les types. |
 | `No.Serde.Derive` | Les dérivés et imports `Serialize`, `Deserialize` hors de `validation/`, `trace_types.rs` et `lab_types.rs` | Déclarez le type dans un dossier `validation/`. |
 | `No.Cli.Library` | `clap` hors de `src/entrypoints/cli/**` | Écrivez un schéma clap ; le use case reçoit ses réglages. |
 | `No.Half.Library` | `half` hors de `domain/quant/`, `domain/kernel/` et de l'adaptateur GPU | Utilisez les méthodes de `GgmlType` ou les types de l'ABI. |

@@ -8,9 +8,11 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::legacy::engine::{Engine, Heads, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -50,12 +52,12 @@ struct Tally {
     most: f64,
 }
 
-pub fn run(args: &Args) -> Result<()> {
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     ensure!((1..=VERIFY_ROWS).contains(&args.rows), "--rows runs from 1 to {VERIFY_ROWS}");
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let context = (args.tokens + args.rows).next_multiple_of(256);
-    let mut engine = Engine::new(metal()?, &gguf, 2, context, Vec::new(), Vec::new(), |_, _| ())?;
+    let mut engine = Engine::new(GpuService::new(metal()?, None), shim.clock(), &gguf, 2, context, Vec::new(), Vec::new(), |_, _| ())?;
     if let Some(rows) = args.tile_rows {
         engine.set_tile_rows(rows);
     }

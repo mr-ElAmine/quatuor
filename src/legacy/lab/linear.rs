@@ -1,16 +1,20 @@
 //! Cost of a linear map whose weights stay in their GGUF format, against the number of
 //! activation rows, checked against the exact CPU dequantization.
 
+use std::cell::RefCell;
+
 use anyhow::{Result, bail, ensure};
 use bytemuck::{Pod, Zeroable};
 use serde::Serialize;
 
 use super::{Timing, noise};
-use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::gpu::gpu_types::{Bind, GpuQueue, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::formats::quant::{GgmlType, dequantize};
-use crate::legacy::gpu::Gpu;
+use crate::legacy::gpu::KernelNames;
+use crate::legacy::legacy_shim::LegacyResult;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -63,7 +67,13 @@ fn shapes(rows: usize) -> Vec<(usize, usize)> {
 }
 
 /// Measures the map `tensor` of `gguf` at each row count of `rows`.
-pub fn measure<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, gguf: &Gguf, tensor: &str, rows: &[usize], repeats: usize) -> Result<Vec<LinearPoint>> {
+pub fn measure<A: GpuInfrastructureInterface>(
+    gpu: &RefCell<GpuService<A>>,
+    gguf: &Gguf,
+    tensor: &str,
+    rows: &[usize],
+    repeats: usize,
+) -> Result<Vec<LinearPoint>> {
     let info = gguf.tensor(tensor)?;
     ensure!(info.dims.len() == 2, "{tensor} is not a matrix");
     let (in_dim, out_dim) = (info.row_len(), info.rows());
@@ -72,34 +82,35 @@ pub fn measure<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, gguf: &Gguf, tensor:
     // Several copies of the weights, more than the 24 MB system cache holds, so every
     // dispatch reads its weights from memory as a real layer does.
     let copies = (96usize << 20).div_ceil(weight_bytes.len()).clamp(1, 16);
-    let weights: Vec<A::Buffer> = (0..copies).map(|_| gpu.buffer_from(weight_bytes)).collect::<Result<_>>()?;
+    let weights: Vec<A::Buffer> = (0..copies).map(|_| gpu.borrow().buffer_from(weight_bytes).legacy()).collect::<Result<_>>()?;
     let mut reference_weights = vec![0.0f32; in_dim * out_dim];
     dequantize(info.ty, weight_bytes, &mut reference_weights);
 
     let max_rows = rows.iter().copied().max().unwrap_or(1);
     let input = noise(0x5EED, max_rows * in_dim);
-    let x = gpu.buffer_from(&input)?;
-    let y = gpu.buffer(max_rows * out_dim * 4)?;
+    let x = gpu.borrow().buffer_from(&input).legacy()?;
+    let y = gpu.borrow().buffer(max_rows * out_dim * 4).legacy()?;
 
     let mut points = Vec::new();
     for &count in rows {
         for (nt, rt) in shapes(count) {
             let (kernel, launch) = plan(info.ty, count, out_dim, nt, rt)?;
-            let pipeline = gpu.lab_pipeline(&kernel)?;
+            let pipeline = KernelNames::default().lab_kernel(&kernel)?;
             let params =
                 LinearParams { in_dim: in_dim as u32, out_dim: out_dim as u32, rows: count as u32, in_stride: in_dim as u32, out_stride: out_dim as u32 };
             let dispatches = 2 * copies;
             let mut samples = Vec::with_capacity(repeats);
             for _ in 0..repeats {
-                let mut commands = gpu.commands()?;
+                let mut commands = gpu.borrow_mut().commands(GpuQueue::Main).legacy()?;
                 for i in 0..dispatches {
                     let binds = [Bind::from(&weights[i % copies]), Bind::from(&x), Bind::from(&y)];
-                    gpu.dispatch(&mut commands, "", pipeline, &binds, Some(&params), launch)?;
+                    gpu.borrow_mut().dispatch_lab(&mut commands, pipeline, &binds, &params, launch).legacy()?;
                 }
-                samples.push(gpu.finish(commands)?.seconds() / dispatches as f64);
+                samples.push(gpu.borrow_mut().finish(commands).legacy()?.1.seconds() / dispatches as f64);
             }
             let timing = Timing::of(samples);
-            let relative_error = check(&reference_weights, &input, gpu.view::<f32>(&y), in_dim, out_dim, count);
+            let settled = gpu.borrow_mut().settle(None).legacy()?;
+            let relative_error = check(&reference_weights, &input, gpu.borrow().read::<f32>(&y, &settled), in_dim, out_dim, count);
             points.push(LinearPoint {
                 tensor: tensor.to_owned(),
                 format: info.ty.name(),

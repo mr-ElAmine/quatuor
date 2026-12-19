@@ -47,6 +47,7 @@ Dépendances directes, avec leur licence :
 | dispatch2 | 0.3.1 | Zlib, Apache-2.0 ou MIT |
 | fancy-regex | 0.21.0 | MIT |
 | half | 2.7.1 | MIT ou Apache-2.0 |
+| hex | 0.4.3 | MIT ou Apache-2.0 |
 | memmap2 | 0.9.12 | MIT ou Apache-2.0 |
 | objc2 | 0.6.5 | MIT |
 | objc2-foundation | 0.3.2 | MIT |

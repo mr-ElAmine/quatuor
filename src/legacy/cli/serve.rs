@@ -7,11 +7,13 @@ use std::time::Instant;
 use anyhow::{Result, anyhow, ensure};
 
 use super::prompt::EffortArg;
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig};
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::metal;
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::serve::{Api, Scheduler};
 use crate::legacy::text::chat::{self, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -59,16 +61,16 @@ pub struct Args {
     record: Option<PathBuf>,
 }
 
-pub fn run(args: &Args) -> Result<()> {
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     ensure!((1..=VERIFY_ROWS / D_BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / D_BLOCK);
-    if let Some(path) = &args.record {
-        crate::legacy::gpu::recorder::start(path)?;
-    }
+    let recorder = shim.recorder(args.record.as_deref())?;
     let started = Instant::now();
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let captures = DraftConfig::read(&args.draft)?.targets;
-    let mut engine = Engine::new(metal()?, &gguf, args.slots, args.context, Vec::new(), captures, |done, total| eprint!("\rweights {done}/{total}"))?;
+    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, args.slots, args.context, Vec::new(), captures, |done, total| {
+        eprint!("\rweights {done}/{total}")
+    })?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     let mut draft = Draft::open(&args.draft, &engine, args.slots, args.context, args.draft_vocab, !args.draft_bf16)?;

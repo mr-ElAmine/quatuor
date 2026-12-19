@@ -5,6 +5,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::application::services::infrastructure::gpu::gpu_recorder_service::GpuRecorderService;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
@@ -67,7 +68,32 @@ impl LegacyShim {
     }
 
     /// An `AppError` that crosses V1 code: `convert` gives it back unchanged.
+    /// The clock, for the engine's profile.
+    pub fn clock(&self) -> Arc<dyn ClockServiceInterface> {
+        Arc::clone(&self.clock)
+    }
+
+    /// The recorder of `--record`, writing to `path`, when the option is given.
+    pub fn recorder(&self, path: Option<&Path>) -> anyhow::Result<Option<GpuRecorderService>> {
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        let writer = self.files.create_writer(&FilePath::new(path.to_path_buf())).map_err(Self::into_anyhow)?;
+        Ok(Some(GpuRecorderService::new(writer)))
+    }
+
     pub fn into_anyhow(error: AppError) -> anyhow::Error {
         anyhow::Error::new(LegacyFailure(error))
+    }
+}
+
+/// The `?` of V1's code on a result of the V1.5 foundation.
+pub trait LegacyResult<T> {
+    fn legacy(self) -> anyhow::Result<T>;
+}
+
+impl<T> LegacyResult<T> for Result<T, AppError> {
+    fn legacy(self) -> anyhow::Result<T> {
+        self.map_err(LegacyShim::into_anyhow)
     }
 }
