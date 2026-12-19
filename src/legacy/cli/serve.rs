@@ -52,10 +52,16 @@ pub struct Args {
     /// Run every kernel in float: exact and slower.
     #[arg(long)]
     exact: bool,
+    /// Record every GPU event into this file, one JSON line each.
+    #[arg(long)]
+    record: Option<PathBuf>,
 }
 
 pub fn run(args: &Args) -> Result<()> {
     ensure!((1..=VERIFY_ROWS / BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / BLOCK);
+    if let Some(path) = &args.record {
+        crate::legacy::gpu::recorder::start(path)?;
+    }
     let started = Instant::now();
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;

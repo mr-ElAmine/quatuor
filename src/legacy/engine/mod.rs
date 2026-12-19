@@ -785,6 +785,17 @@ impl<'a> Engine<'a> {
             "a cycle that verifies or gets the head on every row runs at most {VERIFY_ROWS} rows"
         );
         ensure!(self.verified.is_none(), "the last cycle verified a draft: commit it first");
+        crate::legacy::gpu::recorder::record(|| {
+            let slots: Vec<serde_json::Value> = rows
+                .chunk_by(|a, b| a.0 == b.0)
+                .map(|run| {
+                    let tokens: Vec<u32> = run.iter().map(|&(_, token)| token).collect();
+                    serde_json::json!({"pos": self.history.get(run[0].0).map_or(0, Vec::len), "slot": run[0].0, "tokens": tokens})
+                })
+                .collect();
+            let heads = if heads == Heads::Every { "every" } else { "last" };
+            serde_json::json!({"event": "cycle", "heads": heads, "slots": slots, "verify": verify})
+        });
         self.settle()?;
         let lengths: Vec<usize> = (0..self.slots).map(|slot| self.history[slot].len()).collect();
         let mut groups: Vec<Group> = Vec::new();
@@ -876,6 +887,7 @@ impl<'a> Engine<'a> {
         self.dispatch(&mut cmd, "argmax", &[(&self.a.logits).into(), (&self.a.tokens).into()], step, Launch::linear(headed, 1024))?;
         let encode = begun.elapsed().as_secs_f64() - inputs;
         let timing = self.finish(cmd)?;
+        crate::legacy::gpu::recorder::record(|| serde_json::json!({"event": "cycle_end", "tokens": &self.a.tokens.as_slice::<u32>()[..headed]}));
         let wait = begun.elapsed().as_secs_f64() - inputs - encode;
         let time = CycleTime { inputs, encode, wait, gpu: timing.seconds() };
         Ok((time, self.a.tokens.as_slice::<u32>()[..headed].to_vec()))

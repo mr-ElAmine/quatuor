@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
+use serde_json::json;
 
 use super::prompt::PromptArgs;
 use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
@@ -71,6 +72,9 @@ pub struct Args {
     /// Lengths of the drafts of the verify test, in turn.
     #[arg(long, value_delimiter = ',', default_value = "0,1,2,3,4,5,6,7")]
     verify_lengths: Vec<usize>,
+    /// Record every GPU event into this file, one JSON line each.
+    #[arg(long)]
+    record: Option<PathBuf>,
 }
 
 /// Greedy generation by speculative decoding: the draft proposes 7 tokens after the last
@@ -94,6 +98,7 @@ fn speculate(
         draft.ingest(engine, &[(0, 0, rows.len())])?;
         next = *tokens.last().context("a cycle returns a token per row")?;
     }
+    crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
     eprintln!("prompt: {} tokens in {:.2} s", prompt.len(), begun.elapsed().as_secs_f64());
     let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
     let mut out = vec![next];
@@ -119,6 +124,9 @@ fn speculate(
         verifying += at.elapsed().as_secs_f64();
         let at = Instant::now();
         let accepted = proposal.iter().zip(&target).take_while(|(d, t)| d == t).count();
+        crate::legacy::gpu::recorder::record(
+            || json!({"event": "accept", "slot": 0, "tokens": proposal[..accepted].iter().chain([&target[accepted]]).collect::<Vec<_>>()}),
+        );
         for (i, &p) in probabilities.iter().enumerate().take((accepted + 1).min(proposal.len())) {
             let bucket = &mut calibration[((p * 10.0) as usize).min(9)];
             bucket.0 += 1;
@@ -256,6 +264,9 @@ fn difference(cpu: &[f32], gpu: &[f32]) -> (f32, f32) {
 }
 
 pub fn run(args: &Args) -> Result<()> {
+    if let Some(path) = &args.record {
+        crate::legacy::gpu::recorder::start(path)?;
+    }
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompt = args.prompt.tokens(&tokenizer)?;
@@ -317,6 +328,7 @@ pub fn run(args: &Args) -> Result<()> {
         next = *tokens.last().context("a cycle returns a token per row")?;
         last_rows = rows.len();
     }
+    crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
     if let Some(profile) = profile.or_else(|| engine.profile(false)) {
         print_profile(profile, (prompt.len() / MAX_ROWS).saturating_sub(1).max(1));
     }
@@ -363,6 +375,7 @@ pub fn run(args: &Args) -> Result<()> {
         total.wait += time.wait;
         total.gpu += time.gpu;
         next = tokens[0];
+        crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
         out.push(next);
         print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
         drop(std::io::stdout().flush());

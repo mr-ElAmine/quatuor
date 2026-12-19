@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
+use serde_json::json;
 
 use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
@@ -80,6 +81,9 @@ pub struct Args {
     /// per cycle (128 otherwise).
     #[arg(long)]
     tile_rows: Option<usize>,
+    /// Record every GPU event into this file, one JSON line each.
+    #[arg(long)]
+    record: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -147,6 +151,7 @@ fn speculative(
             next[s] = *engine.cycle(&rows, false, Heads::Last)?.1.last().unwrap_or(&0);
             draft.ingest(engine, &[(s, 0, rows.len())])?;
         }
+        crate::legacy::gpu::recorder::record(|| json!({"event": "accept", "slot": s, "tokens": [next[s]]}));
     }
     engine.profile(profile);
     let mut produced = vec![1usize; streams];
@@ -178,6 +183,9 @@ fn speculative(
         for (&s, proposal) in active.iter().zip(&proposals) {
             let verdict = &target[first..first + proposal.len() + 1];
             let accepted = proposal.iter().zip(verdict).take_while(|(d, t)| d == t).count();
+            crate::legacy::gpu::recorder::record(
+                || json!({"event": "accept", "slot": s, "tokens": proposal[..accepted].iter().chain([&verdict[accepted]]).collect::<Vec<_>>()}),
+            );
             kept.push((s, accepted + 1));
             ingest.push((s, first, accepted + 1));
             next[s] = verdict[accepted];
@@ -226,6 +234,9 @@ struct Point {
 }
 
 pub fn run(args: &Args) -> Result<()> {
+    if let Some(path) = &args.record {
+        crate::legacy::gpu::recorder::start(path)?;
+    }
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let prompts: Vec<Vec<u32>> =

@@ -22,6 +22,8 @@ use objc2_metal::{
     MTLStorageMode,
 };
 
+pub mod recorder;
+
 static KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor.metallib"));
 
 fn describe(error: &NSError) -> String {
@@ -79,6 +81,7 @@ impl Gpu {
         let state =
             self.device.newComputePipelineStateWithFunction_error(&function).map_err(|e| anyhow!("cannot build the pipeline of {name}: {}", describe(&e)))?;
         let pipeline = Pipeline { state };
+        recorder::with(|recorder| recorder.kernel(&pipeline, name));
         self.pipelines.borrow_mut().insert(name.to_owned(), pipeline.clone());
         Ok(pipeline)
     }
@@ -102,13 +105,17 @@ impl Gpu {
     /// Starts a command buffer. Its dispatches run one after the other, except those that
     /// `Commands::overlap` lets run alongside the previous ones.
     pub fn commands(&self) -> Result<Commands> {
-        Self::start(&self.queue)
+        let commands = Self::start(&self.queue)?;
+        recorder::with(|recorder| recorder.begin(recorder::address(&*commands.buffer), "main"));
+        Ok(commands)
     }
 
     /// Starts a command buffer on the side queue: the GPU may run it alongside the command
     /// buffers of `commands`, so it must share no written buffer with those in flight.
     pub fn side_commands(&self) -> Result<Commands> {
-        Self::start(&self.side)
+        let commands = Self::start(&self.side)?;
+        recorder::with(|recorder| recorder.begin(recorder::address(&*commands.buffer), "side"));
+        Ok(commands)
     }
 
     fn start(queue: &ProtocolObject<dyn MTLCommandQueue>) -> Result<Commands> {
@@ -326,10 +333,12 @@ impl Commands {
     /// binds by copy to the next index.
     pub fn dispatch<P: Pod>(&mut self, pipeline: &Pipeline, buffers: &[Bind<'_>], params: Option<&P>, launch: Launch) {
         self.next_pass();
-        if self.dispatched && (self.wait || !self.overlap) {
+        let barrier = self.dispatched && (self.wait || !self.overlap);
+        if barrier {
             // The dispatches before this one finish, and their writes are visible to it.
             self.encoder.memoryBarrierWithScope(MTLBarrierScope::Buffers);
         }
+        recorder::with(|recorder| recorder.dispatch(pipeline, buffers, params.map_or(&[], bytemuck::bytes_of), barrier, launch));
         self.dispatched = true;
         self.overlap = false;
         self.wait = false;
@@ -356,6 +365,7 @@ impl Commands {
     pub fn commit(self) -> Pending {
         self.encoder.endEncoding();
         self.buffer.commit();
+        recorder::with(|recorder| recorder.event("commit", recorder::address(&*self.buffer)));
         Pending { sent: self.sent, buffer: self.buffer, timer: self.timer }
     }
 
@@ -372,6 +382,10 @@ impl Commands {
         self.buffer.commit();
         self.sent.push(std::mem::replace(&mut self.buffer, buffer));
         self.encoder = encoder;
+        recorder::with(|recorder| {
+            let sent = self.sent.last().map_or(0, |sent| recorder::address(&**sent));
+            recorder.send(sent, recorder::address(&*self.buffer));
+        });
         // A new command buffer starts after the previous one ends: no wait is needed.
         self.dispatched = false;
         self.wait = false;
@@ -406,6 +420,7 @@ impl GpuTiming {
 impl Pending {
     /// Blocks until the GPU finishes.
     pub fn wait(self) -> Result<GpuTiming> {
+        recorder::with(|recorder| recorder.wait(recorder::address(&*self.buffer))).transpose()?;
         self.buffer.waitUntilCompleted();
         for buffer in self.sent.iter().chain([&self.buffer]) {
             if buffer.status() == MTLCommandBufferStatus::Error {

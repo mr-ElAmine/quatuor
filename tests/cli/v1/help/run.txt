@@ -38,5 +38,7 @@ Options:
           Then generate again, verifying drafts of 7 tokens taken from the first generation, one of them made wrong in most cycles: the text must stay the same. Runs every kernel in float, as --exact
       --verify-lengths <VERIFY_LENGTHS>
           Lengths of the drafts of the verify test, in turn [default: 0,1,2,3,4,5,6,7]
+      --record <RECORD>
+          Record every GPU event into this file, one JSON line each
   -h, --help
           Print help

@@ -15,4 +15,5 @@ Options:
       --draft-bf16                 Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes)
       --threshold <THRESHOLD>      With a draft: verify only the leading drafted tokens whose probabilities, multiplied, stay at least each of these values (0 verifies all 7); by default, the one of `draft::default_threshold` for each stream count
       --tile-rows <TILE_ROWS>      An option under test: the half expert kernels run on matrix tiles from this many rows per cycle (128 otherwise)
+      --record <RECORD>            Record every GPU event into this file, one JSON line each
   -h, --help                       Print help

@@ -14,4 +14,5 @@ Options:
       --draft-vocab <DRAFT_VOCAB>  The draft's vocabulary head keeps the tokens below this id and the control tokens [default: 65536]
       --draft-bf16                 Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes)
       --exact                      Run every kernel in float: exact and slower
+      --record <RECORD>            Record every GPU event into this file, one JSON line each
   -h, --help                       Print help
