@@ -15,14 +15,12 @@ disallowed-methods = [
   { path = "std::mem::transmute", reason = "bytemuck casts" },
   { path = "std::panic::catch_unwind", reason = "no panic recovery" },
 ]
+# RefCell, Cell, Mutex and RwLock are refused by the ast-grep rule No.Interior.Mutability,
+# which allows them in test/ folders, where mockall doubles record their calls.
 disallowed-types = [
-  { path = "std::cell::RefCell", reason = "&mut ownership, no interior mutability" },
-  { path = "std::cell::Cell", reason = "&mut ownership" },
   { path = "std::cell::OnceCell", reason = "&mut ownership; lazy tables use Option" },
   { path = "std::sync::OnceLock", reason = "no global state" },
   { path = "std::sync::LazyLock", reason = "no global state" },
-  { path = "std::sync::Mutex", reason = "one GPU thread; channels between threads" },
-  { path = "std::sync::RwLock", reason = "one GPU thread; channels between threads" },
   { path = "std::rc::Rc", reason = "single owners" },
 ]
 disallowed-macros = [

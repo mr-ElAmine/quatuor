@@ -1,0 +1,30 @@
+id: No.Interior.Mutability
+language: Rust
+severity: error
+message: 'A `std::cell::RefCell`, `Cell`, `std::sync::Mutex` or `RwLock` path outside its owners (src/**/test/**).'
+note: 'Production code owns its state through &mut self, and threads talk through the job queue; only a test double may record its calls behind RefCell, Cell or Mutex, inside a test/ folder.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/test/**'
+rule:
+  any:
+    - any:
+        - kind: identifier
+        - kind: type_identifier
+      regex: '^(RefCell|Cell)$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^((::)?(std|core)::)?cell$'
+    - any:
+        - kind: identifier
+        - kind: type_identifier
+      regex: '^(Mutex|RwLock)$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^((::)?(std|core)::)?sync$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::(cell::\{[^}]*\b(RefCell|Cell)\b|sync::\{[^}]*\b(Mutex|RwLock)\b|\{[^}]*\b(cell::(RefCell|Cell)|sync::(Mutex|RwLock))\b)'

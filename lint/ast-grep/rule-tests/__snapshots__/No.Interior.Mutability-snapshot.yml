@@ -1,0 +1,112 @@
+id: No.Interior.Mutability
+snapshots:
+  "fn f() { let lock = std::sync::Mutex::new(0); }\n":
+    labels:
+    - source: Mutex
+      style: primary
+      start: 31
+      end: 36
+    - source: std::sync
+      style: secondary
+      start: 20
+      end: 29
+    - source: "::"
+      style: secondary
+      start: 29
+      end: 31
+  "static LOCK: ::std::sync::RwLock<u32> = ::std::sync::RwLock::new(0);\n":
+    labels:
+    - source: RwLock
+      style: primary
+      start: 26
+      end: 32
+    - source: "::std::sync"
+      style: secondary
+      start: 13
+      end: 24
+    - source: "::"
+      style: secondary
+      start: 24
+      end: 26
+  "struct Log { calls: std::cell::RefCell<Vec<u32>> }\n":
+    labels:
+    - source: RefCell
+      style: primary
+      start: 31
+      end: 38
+    - source: std::cell
+      style: secondary
+      start: 20
+      end: 29
+    - source: "::"
+      style: secondary
+      start: 29
+      end: 31
+  "use ::std::sync::RwLock;\n":
+    labels:
+    - source: RwLock
+      style: primary
+      start: 17
+      end: 23
+    - source: "::std::sync"
+      style: secondary
+      start: 4
+      end: 15
+    - source: "::"
+      style: secondary
+      start: 15
+      end: 17
+  "use core::cell::{Cell, OnceCell};\n":
+    labels:
+    - source: use core::cell::{Cell, OnceCell};
+      style: primary
+      start: 0
+      end: 33
+  "use std::cell::Cell;\n":
+    labels:
+    - source: Cell
+      style: primary
+      start: 15
+      end: 19
+    - source: std::cell
+      style: secondary
+      start: 4
+      end: 13
+    - source: "::"
+      style: secondary
+      start: 13
+      end: 15
+  "use std::cell::RefCell;\n":
+    labels:
+    - source: RefCell
+      style: primary
+      start: 15
+      end: 22
+    - source: std::cell
+      style: secondary
+      start: 4
+      end: 13
+    - source: "::"
+      style: secondary
+      start: 13
+      end: 15
+  "use std::sync::Mutex;\n":
+    labels:
+    - source: Mutex
+      style: primary
+      start: 15
+      end: 20
+    - source: std::sync
+      style: secondary
+      start: 4
+      end: 13
+    - source: "::"
+      style: secondary
+      start: 13
+      end: 15
+  "use std::sync::{Arc, Mutex};\n":
+    labels:
+    - source: use std::sync::{Arc, Mutex};
+      style: primary
+      start: 0
+      end: 28

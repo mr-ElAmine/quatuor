@@ -1,4 +1,5 @@
 # Clippy diagnostics left in src/legacy/. The strict_clippy check fails when the count grows; lower it as code leaves legacy/.
-# 3985 = 3983 + 2 for the recorder bridge of S2 (src/legacy/gpu/recorder.rs): the global recorder needs a `Mutex`,
-# which clippy.toml disallows (the type and `Mutex::new`). The bridge is temporary: S5d deletes it and lowers the count to 3983.
-legacy_diagnostics = 3985
+# 3976 = 3985 - 9: clippy.toml no longer bans RefCell, Cell, Mutex and RwLock; the ast-grep rule No.Interior.Mutability
+# refuses them outside test/ folders and skips src/legacy/ like the other rules. The 9 diagnostics were RefCell in
+# src/legacy/engine/mod.rs (5) and src/legacy/gpu/mod.rs (2), and the Mutex of the S2 recorder bridge (src/legacy/gpu/recorder.rs, 2).
+legacy_diagnostics = 3976

@@ -1,0 +1,31 @@
+id: No.Interior.Mutability
+valid:
+  - |
+    use std::cell::OnceCell;
+  - |
+    use std::sync::Arc;
+  - |
+    use std::sync::{Arc, OnceLock};
+  - |
+    struct Table { entries: Box<[Option<u32>]>, cell: u32, mutex: bool }
+  - |
+    fn f(state: &mut Vec<u32>) { state.push(1); }
+invalid:
+  - |
+    use std::cell::RefCell;
+  - |
+    use std::cell::Cell;
+  - |
+    use std::sync::Mutex;
+  - |
+    use ::std::sync::RwLock;
+  - |
+    use std::sync::{Arc, Mutex};
+  - |
+    use core::cell::{Cell, OnceCell};
+  - |
+    struct Log { calls: std::cell::RefCell<Vec<u32>> }
+  - |
+    fn f() { let lock = std::sync::Mutex::new(0); }
+  - |
+    static LOCK: ::std::sync::RwLock<u32> = ::std::sync::RwLock::new(0);
