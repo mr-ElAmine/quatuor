@@ -47,6 +47,12 @@ impl KernelsIrCommand {
     /// The folder of the lab library's sources, inside the kernel folder.
     const LAB_FOLDER: &str = "lab";
 
+    /// The `v0.1.0` sources whose kernels belong to the lab library (§9.1).
+    const LAB_SOURCES: [&str; 2] = ["lab.metal", "linear.metal"];
+
+    /// The prefix of the lab kernels that `v0.1.0` defines in `column.metal` (§9.1).
+    const LAB_PREFIX: &str = "column_mma_";
+
     /// The folder of the shared headers, inside the working tree's kernel folder; `v0.1.0` keeps its headers beside its
     /// sources.
     const INCLUDE_FOLDER: &str = "include";
@@ -168,7 +174,7 @@ impl KernelsIrCommand {
         Ok(())
     }
 
-    /// Every file under `folder`, relative to it, sorted; one level of subfolders.
+    /// Every file under `folder` and its subfolders, relative to it, sorted.
     fn sources(folder: &Path, extension: &str) -> Result<Vec<PathBuf>, CheckError> {
         let mut found = Vec::new();
         let mut pending = vec![PathBuf::new()];
@@ -215,26 +221,20 @@ impl KernelsIrCommand {
         fs::remove_file(&air).or_fail(|| format!("cannot remove {}", air.display()))
     }
 
-    /// The normalized kernels of a built tree. With `split`, the sources of the lab folder form the lab library; a kernel
-    /// a lab source defines again (a production file it includes) counts once, in the production library.
+    /// The normalized kernels of a built tree. With `split`, the sources of the lab folder form the lab library. A kernel
+    /// defined twice, in one library or across the two, is an error.
     fn tree(sources: &Path, folder: &Path, split: bool) -> Result<KernelTree, CheckError> {
-        let mut modules = Vec::new();
+        let mut tree = KernelTree::default();
         for source in Self::sources(sources, "metal")? {
             let file = Self::ir_file(folder, &source);
             let text = fs::read_to_string(&file).or_fail(|| format!("cannot read {}", file.display()))?;
-            let lab = split && source.starts_with(Self::LAB_FOLDER);
-            modules.push((source, IrModule::parse(&text)?, lab));
-        }
-        let mut tree = KernelTree::default();
-        for pass in [false, true] {
-            let production: Vec<String> = if pass { tree.production.keys().cloned().collect() } else { Vec::new() };
-            let library = if pass { &mut tree.lab } else { &mut tree.production };
-            for (source, module, _) in modules.iter().filter(|(_, _, lab)| *lab == pass) {
-                for kernel in module.kernels().filter(|kernel| !production.iter().any(|known| known == kernel)) {
-                    if let Some((first, _)) = library.insert(kernel.to_owned(), (source.clone(), module.canonical(kernel)?)) {
-                        return Err(CheckError::new(format!("{kernel} is defined by {} and by {}", first.display(), source.display())));
-                    }
+            let module = IrModule::parse(&text)?;
+            for kernel in module.kernels() {
+                if let Some((first, _)) = tree.production.get(kernel).or_else(|| tree.lab.get(kernel)) {
+                    return Err(CheckError::new(format!("{kernel} is defined by {} and by {}", first.display(), source.display())));
                 }
+                let library = if split && source.starts_with(Self::LAB_FOLDER) { &mut tree.lab } else { &mut tree.production };
+                library.insert(kernel.to_owned(), (source.clone(), module.canonical(kernel)?));
             }
         }
         Ok(tree)
@@ -247,10 +247,15 @@ impl KernelsIrCommand {
         let mut compared = 0;
         let mut absent = Vec::new();
         for (kernel, (source, expected)) in &reference.production {
-            let Some((place, actual)) = working.production.get(kernel).or_else(|| working.lab.get(kernel)) else {
-                match Self::DELETED.iter().find(|deleted| **deleted == kernel.as_str()) {
-                    Some(deleted) => absent.push(*deleted),
-                    None => findings.push(format!("{kernel} ({}): missing from {}", source.display(), self.kernels)),
+            let lab = Self::LAB_SOURCES.iter().any(|name| source.as_os_str() == *name) || kernel.starts_with(Self::LAB_PREFIX);
+            let (wanted, library, other) = if lab { ("lab", &working.lab, &working.production) } else { ("production", &working.production, &working.lab) };
+            let Some((place, actual)) = library.get(kernel) else {
+                if let Some((place, _)) = other.get(kernel) {
+                    findings.push(format!("{kernel} ({}): built into the wrong library; §9.1 puts it in the {wanted} library", place.display()));
+                } else if let Some(deleted) = Self::DELETED.iter().find(|deleted| **deleted == kernel.as_str()) {
+                    absent.push(*deleted);
+                } else {
+                    findings.push(format!("{kernel} ({}): missing from {}", source.display(), self.kernels));
                 }
                 continue;
             };
