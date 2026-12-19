@@ -1542,16 +1542,16 @@ struct Iq2XsT {
     }
 };
 
-// Output n of a pair of expert_stage or expert_thin: MODE 0 (gate) stores it; MODE 1 (up)
-// stores silu(gate) times it in half, divided by 64 to stay in the half range; MODE 2 (down)
+// Output n of a pair of expert_stage or expert_thin: PART 0 (gate) stores it; PART 1 (up)
+// stores silu(gate) times it in half, divided by 64 to stay in the half range; PART 2 (down)
 // stores it times the pair's route weight, and the 64 back.
-template <int MODE>
+template <int PART>
 COLUMN_INLINE void expert_store(device float *y, device const float *gate, device const uint *route, uint pair, uint n, float v,
                                 constant ColumnParams &p) {
     const ulong at = ulong(pair) * p.out_stride + n;
-    if (MODE == 0) {
+    if (PART == 0) {
         y[at] = v;
-    } else if (MODE == 1) {
+    } else if (PART == 1) {
         const float gs = gate[at];
         reinterpret_cast<device half *>(y)[at] = half(gs / (1.0f + exp(-gs)) * v / 64.0f);
     } else {
@@ -1595,7 +1595,7 @@ struct Thin<Iq2XsT> {
 // THIN_PAIRS. Each lane decodes the weights of its column as expert_stage_tile does and
 // multiplies them with the R rows of x itself, in half precision with sums in float: a
 // matrix tile of expert_stage would compute 8 pairs whatever R is.
-template <class E, int MODE, int R>
+template <class E, int PART, int R>
 COLUMN_INLINE void expert_thin_tile(threadgroup typename E::Shared &t, device const uint *codes, device const ushort *meta,
                                     device const half *x, device float *y, device const uint *pairs, device const uint *route,
                                     device const float *gate, constant ColumnParams &p, uint g, ushort lane) {
@@ -1604,7 +1604,7 @@ COLUMN_INLINE void expert_thin_tile(threadgroup typename E::Shared &t, device co
     float acc[R];
 #pragma unroll
     for (int r = 0; r < R; ++r) {
-        rows[r] = x + ulong(MODE == 2 ? pairs[r] : pairs[r] / p.used) * p.in_stride;
+        rows[r] = x + ulong(PART == 2 ? pairs[r] : pairs[r] / p.used) * p.in_stride;
         acc[r] = 0.0f;
     }
     device const uint *wq = codes + ulong(g) * blocks * E::WORDS * 32 + lane;
@@ -1635,7 +1635,7 @@ COLUMN_INLINE void expert_thin_tile(threadgroup typename E::Shared &t, device co
     if (n < p.out_dim) {
 #pragma unroll
         for (int r = 0; r < R; ++r) {
-            expert_store<MODE>(y, gate, route, pairs[r], n, acc[r], p);
+            expert_store<PART>(y, gate, route, pairs[r], n, acc[r], p);
         }
     }
 }
@@ -1645,11 +1645,11 @@ COLUMN_INLINE void expert_thin_tile(threadgroup typename E::Shared &t, device co
 // decodes the step's 32 weights of column c into the SIMD group's own stage, in the order of
 // the matrix tiles (input 8 j + c' of the stage is input 4 c' + j of the step, as in
 // column_stage); then the SIMD group multiplies them by its rows of x, read through the plan.
-// MODE 0: y[pair] = the sums (gate; x rows are the pairs' activation rows). MODE 1: half
-// y[pair] = silu(gate[pair]) times the sums, over 64 (up). MODE 2: y[pair] = the sums times
+// PART 0: y[pair] = the sums (gate; x rows are the pairs' activation rows). PART 1: half
+// y[pair] = silu(gate[pair]) times the sums, over 64 (up). PART 2: y[pair] = the sums times
 // the pair's route weight, times 64 (down; x rows are the pairs' rows that mode 1 wrote). The
 // 64 comes from the grids, in halves of value / 64.
-template <class E, int MODE, int FM>
+template <class E, int PART, int FM>
 COLUMN_INLINE void expert_stage_tile(threadgroup typename E::Shared &t, threadgroup half *stage, device const uint *codes,
                                      device const ushort *meta, device const half *x, device float *y, device const uint *pairs,
                                      uint live, device const uint *route, device const float *gate, constant ColumnParams &p,
@@ -1663,7 +1663,7 @@ COLUMN_INLINE void expert_stage_tile(threadgroup typename E::Shared &t, threadgr
 #pragma unroll
         for (int e = 0; e < 2; ++e) {
             const uint pair = pairs[min(uint(8 * r + fn + e), live - 1)];
-            rows[r][e] = (MODE == 2 ? pair : pair / p.used) * p.in_stride + 4 * fm;
+            rows[r][e] = (PART == 2 ? pair : pair / p.used) * p.in_stride + 4 * fm;
         }
     }
     float2 c[4][FM];
@@ -1729,7 +1729,7 @@ COLUMN_INLINE void expert_stage_tile(threadgroup typename E::Shared &t, threadgr
             for (int e = 0; e < 2; ++e) {
                 const uint row = 8 * r + fn + e;
                 if (row < live && n < p.out_dim) {
-                    expert_store<MODE>(y, gate, route, pairs[row], n, c[i][r][e], p);
+                    expert_store<PART>(y, gate, route, pairs[row], n, c[i][r][e], p);
                 }
             }
         }
@@ -1743,7 +1743,7 @@ COLUMN_INLINE void expert_stage_tile(threadgroup typename E::Shared &t, threadgr
 // expert_thin. Against decoding in registers for 16 pairs at a time, on the 1 024-row cycles
 // of the model: gate and up take 29 to 40 % less time. Grid (column groups / 4, tiles at
 // most); 128 threads.
-template <class E, int MODE>
+template <class E, int PART>
 kernel void expert_stage(device const uint *codes [[buffer(0)]],
                          device const ushort *meta [[buffer(1)]],
                          device const half *x [[buffer(2)]],
@@ -1779,16 +1779,16 @@ kernel void expert_stage(device const uint *codes [[buffer(0)]],
     threadgroup half *mine = stage + sg * 32 * STAGE_STRIDE;
     switch ((live + 7) / 8) {
     case 1:
-        expert_stage_tile<E, MODE, 1>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
+        expert_stage_tile<E, PART, 1>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
         break;
     case 2:
-        expert_stage_tile<E, MODE, 2>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
+        expert_stage_tile<E, PART, 2>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
         break;
     case 3:
-        expert_stage_tile<E, MODE, 3>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
+        expert_stage_tile<E, PART, 3>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
         break;
     default:
-        expert_stage_tile<E, MODE, 4>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
+        expert_stage_tile<E, PART, 4>(t, mine, codes, meta, x, y, pairs, live, route, gate, p, g, lane);
         break;
     }
 }
@@ -1798,7 +1798,7 @@ kernel void expert_stage(device const uint *codes [[buffer(0)]],
 // expert_stage, which leaves these tiles out. Most tiles of a verify cycle are thin: against
 // expert_stage on all tiles, the verify cycles of 8 and 16 streams take 14 to 17 % less GPU
 // time (the thin path inside expert_stage, with its stages, saved 4 %).
-template <class E, int MODE>
+template <class E, int PART>
 kernel void expert_thin(device const uint *codes [[buffer(0)]],
                         device const ushort *meta [[buffer(1)]],
                         device const half *x [[buffer(2)]],
@@ -1832,16 +1832,16 @@ kernel void expert_thin(device const uint *codes [[buffer(0)]],
     meta += ulong(expert) * p.expert_meta;
     switch (live) {
     case 1:
-        expert_thin_tile<E, MODE, 1>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
+        expert_thin_tile<E, PART, 1>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
         break;
     case 2:
-        expert_thin_tile<E, MODE, 2>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
+        expert_thin_tile<E, PART, 2>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
         break;
     case 3:
-        expert_thin_tile<E, MODE, 3>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
+        expert_thin_tile<E, PART, 3>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
         break;
     default:
-        expert_thin_tile<E, MODE, 4>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
+        expert_thin_tile<E, PART, 4>(t, codes, meta, x, y, pairs, route, gate, p, g, lane);
         break;
     }
 }
