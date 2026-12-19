@@ -105,30 +105,50 @@ Une seule macro lit l'invocation : `abi!`, dans `src/domain/kernel/abi_macro.rs`
 `src/domain/kernel/` nomme chaque noyau par une valeur d'énumération.
 
 ```rust
-#[derive(Clone, Copy, PartialEq, Eq, strum::EnumCount)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kernel {
-    Model(ModelKernel),        // 31
-    Draft(DraftKernel),        // 7
-    Column(ColumnKernel),      // 210
+    Model(ModelKernel),        // 31, model.metal
+    Draft(DraftKernel),        // 7, draft.metal
+    Column(ColumnKernel),      // 210, column.metal
 }
 impl Kernel {
-    pub const COUNT: usize = 248;
+    pub const COUNT: usize = ModelKernel::COUNT + DraftKernel::COUNT + ColumnKernel::COUNT; // 248
     pub const fn index(self) -> usize;
+    pub fn from_index(index: usize) -> Option<Self>;
 }
 impl Display for Kernel { /* writes the Metal function name, no allocation */ }
 ```
 
-- Un noyau qui n'existe pas ne peut pas se nommer. `ColumnKernel` a des constructeurs seulement pour les combinaisons instanciées. Un noyau absent est une erreur de compilation, pas un `Result`.
-- `index()` donne l'indice dense de la table des pipelines. `Display` écrit le nom de la fonction Metal sans allouer.
-- `LabKernel` est une énumération séparée, avec sa propre table.
-- `Label` (`label_types.rs`) est `Copy` : noyau, couche, partie. Il rend le texte du label seulement quand le profil ou le filtre le demande.
-- `kernel_format_types.rs` donne `ColumnFormat`, `ExpertFormat` et les variantes des noyaux de colonne.
+| Fichier | Contient |
+| --- | --- |
+| `kernel_types.rs` | `Kernel` ; `ModelKernel` et `DraftKernel`, des énumérations plates ; `ColumnKernel`, une variante par famille de `column.metal` (16 familles) |
+| `kernel_format_types.rs` | Les champs des familles de colonne : `ColumnFormat` (les 9 formats de `Matrix::kernel`), `FragFormat` (5), `FragHalfFormat` (3), `ExpertHalfFormat` (4), `ColumnRows`, `FragTile`, `FragHalfTile`, `ExpertBatch`, `ExpertPart` |
+| `lab_kernel_types.rs` | `LabKernel` : `Machine` (`lab.metal`, 10 noyaux), `Linear` (`linear.metal`, 10 formats × 8 tuiles), `ColumnMma` (`column_mma.metal`, 5 formats × 2 tuiles) |
+
+- Un noyau qui n'existe pas ne peut pas se nommer. Le type de chaque champ d'une famille contient exactement les valeurs que la bibliothèque instancie. Exemple : `ColumnKernel::FragHalf(FragHalfFormat, FragHalfTile)` ne peut pas nommer `column_frag_bf16_rb1_h`. Un noyau absent est une erreur de compilation, pas un `Result`.
+- `index()` donne l'indice dense de la table des pipelines : une bijection sur `0..COUNT`. Chaque famille occupe un bloc d'indices, le premier champ en poids fort.
+- `from_index` est l'inverse de `index`. La façade de V1 l'utilise pour construire sa table des noms.
+- `Display` écrit le nom de la fonction Metal sans allouer.
+- strum dérive, pour les énumérations sans champ, le nombre de variantes (`EnumCount`), `from_repr` (`FromRepr`) et le nom en `snake_case` (`Display`). Raison : ces dérivés remplacent une table de noms écrite à la main. `src/domain/kernel/` est le seul propriétaire de strum (`No.Strum.Library`).
+- `LabKernel` est une énumération séparée, avec sa propre table de 100 pipelines.
+- `Label<'a>` (`label_types.rs`) est `Copy` : une partie (`&'a str`) et un noyau. Son `Display` écrit le label de V1 : le noyau seul quand la partie est vide, sinon la partie, une espace et le noyau. Il rend le texte seulement quand le profil ou le filtre le demande. **Temporaire (migration).** `Label` arrive avec la partie B2 de S5. Les labels restent jusque-là des chaînes de V1.
+
+**Temporaire (migration).** La façade de V1 (`src/legacy/gpu/mod.rs`) range ses pipelines dans deux tables indexées par `Kernel::index` et `LabKernel::index`. Ses appelants nomment encore les noyaux par des chaînes. Deux tables nom → noyau, construites une fois dans `Gpu::new` par `from_index`, traduisent ces chaînes. Ces tables disparaissent avec `src/legacy/`.
+
+### Les listes de noyaux
+
+`tests/metal/kernels-production.txt` (248 noms) et `tests/metal/kernels-lab.txt` (100 noms) donnent les fonctions de chaque bibliothèque, triées, une par ligne.
+
+- Les tests unitaires comparent ces listes aux noms des types. `cargo xtask kernels-ir` les compare aux bibliothèques construites. Les types, les listes et les bibliothèques ne peuvent donc pas diverger, sans GPU dans `make check`.
+- Un noyau ajouté, supprimé, renommé ou déplacé change son type et sa liste dans le même commit.
 
 ### Les tests du catalogue
 
 | Test | Vérifie |
 | --- | --- |
-| `kernel_types_unit_test.rs` | `index` est une bijection sur `0..248`, et `Display` donne 248 noms distincts |
+| `kernel_types_unit_test.rs` | `index` est une bijection sur `0..248`, et `Display` donne 248 noms distincts, égaux à `kernels-production.txt` |
+| `lab_kernel_types_unit_test.rs` | `index` est une bijection sur `0..100`, et `Display` donne 100 noms distincts, égaux à `kernels-lab.txt` |
+| `cargo xtask kernels-ir` (G7) | Les noyaux de chaque bibliothèque construite égalent sa liste |
 | `kernel_catalog_live_test.rs` (GPU, `#[ignore]`) | Chaque fonction des bibliothèques a un `Kernel` ou un `LabKernel`, et chaque `Kernel` a une fonction. Il écrit aussi `tests/metal/kernel-limits.m2-pro.json`. |
 | Le rapport de couverture | Le rejeu calcule les noyaux de production qu'aucun scénario n'atteint, et les compare à `tests/recordings/v1/coverage.txt` |
 
@@ -160,8 +180,9 @@ Chaque commit Metal passe G7. Un changement qui modifie l'IR d'un noyau de produ
 
 1. Il construit l'IR par noyau de l'arbre de référence (`v0.1.0`, construit une fois dans `.cache/v1-ir/`) et de l'arbre de travail. Il compile chaque fichier `.metal` en `.air` avec le `metal` et les options du builder, puis désassemble le `.air` en texte avec `metal-opt -S`, l'outil voisin de `metal` dans la chaîne Metal.
 2. Il découpe le texte par noyau de `!air.kernel` et le normalise. Le texte d'un noyau contient son corps, les fonctions, les globales et les déclarations qu'il atteint, son entrée `!air.kernel`, les options de compilation du module, ses nœuds de métadonnées, ses groupes d'attributs et ses types nommés. Il retire les commentaires, l'identifiant de module, les chemins de source et les métadonnées de débogage. Il renumérote les métadonnées et les attributs, et renomme les globales, les fonctions d'aide et les types nommés dans l'ordre de leur premier usage. Les intrinsèques `air.*` et `llvm.*` gardent leur nom.
-3. Il compare chaque noyau présent dans les deux arbres. Chaque comparaison doit trouver les mêmes octets. Les seuls noyaux absents du nouvel arbre sont les variantes de diagnostic supprimées, et le nouvel arbre n'a aucun noyau que `v0.1.0` n'a pas.
-4. Il vérifie la bibliothèque de chaque noyau. Les noyaux de `lab.metal`, de `linear.metal` et les `column_mma_*` de `v0.1.0` sont dans la bibliothèque de labo, les autres dans celle de production. Un noyau défini deux fois, dans une bibliothèque ou dans les deux, est une erreur.
+3. Il vérifie que les noyaux de chaque bibliothèque de l'arbre de travail égalent sa liste de `tests/metal/`. Il nomme chaque noyau en trop et chaque noyau absent.
+4. Il compare chaque noyau présent dans les deux arbres. Chaque comparaison doit trouver les mêmes octets. Les seuls noyaux absents du nouvel arbre sont les variantes de diagnostic supprimées, et le nouvel arbre n'a aucun noyau que `v0.1.0` n'a pas.
+5. Il vérifie la bibliothèque de chaque noyau. Les noyaux de `lab.metal`, de `linear.metal` et les `column_mma_*` de `v0.1.0` sont dans la bibliothèque de labo, les autres dans celle de production. Un noyau défini deux fois, dans une bibliothèque ou dans les deux, est une erreur.
 
 - Raison du renommage : un nom de globale ou de type dépend des autres noyaux du fichier. Le paramètre de template d'une variable statique entre dans son nom, et clang numérote les copies d'une structure de template (`%struct.Dot.2`). Le contenu de chaque globale et de chaque type reste comparé.
 - Avant de construire la référence, la commande vérifie que chaque fichier de `.cache/v1-src/kernels` a l'empreinte git du fichier de `v0.1.0`. Elle reconstruit la référence quand la version du compilateur change.

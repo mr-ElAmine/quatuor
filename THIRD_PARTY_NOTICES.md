@@ -52,6 +52,7 @@ Dépendances directes, avec leur licence :
 | objc2-metal | 0.3.2 | Zlib, Apache-2.0 ou MIT |
 | serde | 1.0.230 | MIT ou Apache-2.0 |
 | serde_json | 1.0.157 | MIT ou Apache-2.0 |
+| strum | 0.28.0 | MIT |
 | tiny_http | 0.12.0 | MIT ou Apache-2.0 |
 
 Dépendances de test, compilées pour `cargo test` seulement et absentes du binaire :

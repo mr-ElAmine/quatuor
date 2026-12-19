@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -67,6 +68,9 @@ impl KernelsIrCommand {
     /// cache. The `v0.1.0` sources warn, and no warning option changes the IR.
     const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
 
+    /// Each library and its kernel list (§9.4), which the unit tests of `Kernel` and `LabKernel` compare with their names.
+    const LISTS: [(&str, &str); 2] = [("production", "tests/metal/kernels-production.txt"), ("lab", "tests/metal/kernels-lab.txt")];
+
     /// The diagnostic variants deleted by D4 (§9.2): the only V1 kernels the working tree may lack.
     const DELETED: [&str; 8] = [
         "column_stage_q4_k_nodecode",
@@ -92,6 +96,9 @@ impl KernelsIrCommand {
         let working = self.working(&toolchain)?;
         writeln!(out, "kernels-ir: {}: production library {} kernels, lab library {} kernels", self.kernels, working.production.len(), working.lab.len())
             .or_fail(|| String::from("cannot write to stdout"))?;
+        self.check_lists(&working)?;
+        let files: Vec<&str> = Self::LISTS.iter().map(|(_, file)| *file).collect();
+        writeln!(out, "kernels-ir: the kernels of each library equal its list: {}", files.join(", ")).or_fail(|| String::from("cannot write to stdout"))?;
         let (findings, compared, absent) = self.compare(&reference, &working)?;
         if !findings.is_empty() {
             return Err(CheckError::new(format!(
@@ -105,6 +112,29 @@ impl KernelsIrCommand {
             .or_fail(|| String::from("cannot write to stdout"))?;
         let absent = if absent.is_empty() { String::from("none") } else { absent.join(", ") };
         writeln!(out, "kernels-ir: deleted diagnostic kernels absent: {absent}").or_fail(|| String::from("cannot write to stdout"))
+    }
+
+    /// Each library's kernels must equal its list of `tests/metal/`, so that the types, the lists and the libraries
+    /// cannot drift apart.
+    fn check_lists(&self, working: &KernelTree) -> Result<(), CheckError> {
+        let mut findings = Vec::new();
+        for ((library, file), built) in Self::LISTS.iter().zip([&working.production, &working.lab]) {
+            let text = self.workspace.read(file)?;
+            let listed: BTreeSet<&str> = text.lines().collect();
+            for kernel in built.keys().filter(|kernel| !listed.contains(kernel.as_str())) {
+                findings.push(format!("{kernel}: built into the {library} library, absent from {file}"));
+            }
+            for kernel in listed.iter().filter(|kernel| !built.contains_key(**kernel)) {
+                findings.push(format!("{kernel}: listed in {file}, absent from the {library} library"));
+            }
+        }
+        if findings.is_empty() {
+            return Ok(());
+        }
+        Err(CheckError::new(format!(
+            "{}\nfix: a kernel added, removed, renamed or moved to the other library changes its type (`Kernel` or `LabKernel`, src/domain/kernel/) and its list in tests/metal/ in the same commit.",
+            findings.join("\n")
+        )))
     }
 
     /// The reference kernels, from `.cache/v1-ir`; built there first when missing or made by another compiler.

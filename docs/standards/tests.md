@@ -15,6 +15,7 @@ Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle 
 | fixture | `test/<sujet>_fixture.rs` | — | Les préparations partagées d'un dossier (fixtures `rstest`) |
 | factory | `test/<sujet>_factory.rs` | — | Les stratégies `proptest` et les constructeurs à graine |
 | enregistrement | `tests/**` (données seulement) | — | Les sorties et les traces de V1, suivies par git, jamais modifiées à la main |
+| liste de noyaux | `tests/metal/kernels-*.txt` (données seulement) | — | Les fonctions de chaque bibliothèque Metal, triées ; changées avec leur type dans le même commit ([noyaux.md](noyaux.md)) |
 
 - Chaque dossier `test/` est déclaré `#[cfg(test)] mod test;` dans le `mod.rs` de son parent. Le contrôle `structure` le vérifie.
 - Hors des dossiers `test/`, la règle `Test.Location` refuse `#[test]`, `#[rstest]`, `proptest!`, `mock!` et `automock`. La lint clippy `tests_outside_test_module` le refuse aussi.
@@ -92,7 +93,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | L'admission du scheduler | La règle d'entrée, la réutilisation d'un préfixe strict, le plus ancien slot libre, le meilleur entre Live, Mark, Head et Fresh |
 | `TensorName`, `Ple::rows`, `GgmlType` | Les tests de quantification de V1, et les allers-retours de la grammaire des noms |
 | `abi!` | Taille et décalages des structures égaux à ceux de l'en-tête C (`abi_layout.json`) |
-| `Kernel` | La bijection `index` ↔ `0..248` ; 248 noms distincts |
+| `Kernel`, `LabKernel` | La bijection `index` ↔ `0..248` (`0..100`) ; des noms distincts, égaux à `tests/metal/kernels-production.txt` (`kernels-lab.txt`) |
 | `AppError` | Les rapports de V1 ([erreurs.md](erreurs.md)) |
 | Les schémas JSON | Le test d'octets de l'ordre des clés ; les textes d'erreur d'analyse de V1 ([api.md](api.md)) |
 | Les schémas CLI | Les valeurs par défaut, les plages, les messages de plage de V1, les textes d'aide (`tests/cli/v1/help/<commande>.txt`) |
@@ -170,7 +171,7 @@ Une gate est une condition de passage mesurable. Un changement passe les gates d
 | G4 | stdout de chaque scénario et de chaque commande de diagnostic, tous les textes d'aide, les réponses de `serve` et les rapports d'erreur sur stderr égalent ceux de V1 |
 | G5 | Les transcriptions HTTP brutes sont égales après masquage de `Date`, `created`, `id` et `timings` |
 | G6 | `bench` en A/B sur le M2 Pro, V1 et le dépôt en alternance ABAB, après une exécution de chauffe par binaire, 5 exécutions chacun (9 quand les 5 premières sont à 1 % de la limite). Médiane du débit à 1, 4, 8 et 16 flux ≥ 0,99 × V1 ; lecture du prompt ≥ 0,99 × V1 ; temps d'encodage par cycle ≤ médiane de V1 + 2 % ; démarrage ≤ 1,03 × V1 |
-| G7 | L'IR de chaque noyau de production égale celui de `v0.1.0` |
+| G7 | L'IR de chaque noyau de production égale celui de `v0.1.0` ; les noyaux de chaque bibliothèque égalent sa liste de `tests/metal/` |
 | G8 | Le test de charge à 16 clients simultanés (`tools/load_test.py`) ≤ 71,57 s × 1,03, médiane de 3 |
 | G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
 

@@ -1,1 +1,4 @@
 mod kernel_abi_types_unit_test;
+mod kernel_fixture;
+mod kernel_types_unit_test;
+mod lab_kernel_types_unit_test;

@@ -25,7 +25,7 @@ Voir [Cargo.toml](../../Cargo.toml).
 | `builder/` | Le script de build : la directive Cargo, l'en-tête `abi.h`, la compilation des deux bibliothèques Metal ([noyaux.md](noyaux.md)) |
 | `kernels/` | Les sources Metal : `include/`, `production/`, `lab/` ([noyaux.md](noyaux.md)) |
 | `lint/ast-grep/` | Les règles ast-grep (`rules/`), leurs fixtures (`rule-tests/`) et les motifs partagés (`utils/`) |
-| `tests/` | Des données suivies seulement, sans code Rust : les enregistrements de V1, les manifestes, les limites des noyaux ([tests.md](tests.md)) |
+| `tests/` | Des données suivies seulement, sans code Rust : les enregistrements de V1, les manifestes, les listes et les limites des noyaux ([tests.md](tests.md)) |
 | `tools/` | Les scripts Python, dont `tools/parity/` pour les enregistrements |
 | `docs/` | La documentation en français : `experiences.md`, `recherche/` et `standards/` |
 | `mesures/journal.jsonl` | Le journal des mesures, une ligne JSON par mesure |

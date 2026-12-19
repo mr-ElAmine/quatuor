@@ -22,6 +22,9 @@ use objc2_metal::{
     MTLStorageMode,
 };
 
+use crate::domain::kernel::kernel_types::Kernel;
+use crate::domain::kernel::lab_kernel_types::LabKernel;
+
 pub mod recorder;
 
 static KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor.metallib"));
@@ -39,10 +42,16 @@ pub struct Gpu {
     /// A second queue, whose command buffers the GPU runs alongside those of `queue`.
     side: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     library: Retained<ProtocolObject<dyn MTLLibrary>>,
-    pipelines: RefCell<HashMap<String, Pipeline>>,
+    /// The pipelines, by `Kernel::index`, each compiled on its first use.
+    pipelines: RefCell<Box<[Option<Pipeline>]>>,
+    /// Each production kernel by its Metal name, built once: V1's callers name the kernels by strings.
+    kernels: HashMap<String, Kernel>,
     /// The lab library and its pipelines, apart from the production ones.
     lab: RefCell<Option<Retained<ProtocolObject<dyn MTLLibrary>>>>,
-    lab_pipelines: RefCell<HashMap<String, Pipeline>>,
+    /// The lab pipelines, by `LabKernel::index`.
+    lab_pipelines: RefCell<Box<[Option<Pipeline>]>>,
+    /// Each lab kernel by its Metal name, built once.
+    lab_kernels: HashMap<String, LabKernel>,
     /// The seconds of one tick of the timestamp counters, measured once.
     tick: OnceCell<f64>,
 }
@@ -69,9 +78,11 @@ impl Gpu {
             queue,
             side,
             library,
-            pipelines: RefCell::new(HashMap::new()),
+            pipelines: RefCell::new(vec![None; Kernel::COUNT].into_boxed_slice()),
+            kernels: (0..Kernel::COUNT).filter_map(Kernel::from_index).map(|kernel| (kernel.to_string(), kernel)).collect(),
             lab: RefCell::new(None),
-            lab_pipelines: RefCell::new(HashMap::new()),
+            lab_pipelines: RefCell::new(vec![None; LabKernel::COUNT].into_boxed_slice()),
+            lab_kernels: (0..LabKernel::COUNT).filter_map(LabKernel::from_index).map(|kernel| (kernel.to_string(), kernel)).collect(),
             tick: OnceCell::new(),
         })
     }
@@ -88,18 +99,20 @@ impl Gpu {
 
     /// The compute pipeline of the kernel `name`, compiled once.
     pub fn pipeline(&self, name: &str) -> Result<Pipeline> {
-        if let Some(found) = self.pipelines.borrow().get(name) {
+        let index = self.kernels.get(name).with_context(|| format!("no kernel named {name}"))?.index();
+        if let Some(found) = &self.pipelines.borrow()[index] {
             return Ok(found.clone());
         }
         let pipeline = self.build_pipeline(&self.library, name)?;
         recorder::with(|recorder| recorder.kernel(&pipeline, name));
-        self.pipelines.borrow_mut().insert(name.to_owned(), pipeline.clone());
+        self.pipelines.borrow_mut()[index] = Some(pipeline.clone());
         Ok(pipeline)
     }
 
     /// The compute pipeline of the lab kernel `name`, from the lab library, compiled once.
     pub fn lab_pipeline(&self, name: &str) -> Result<Pipeline> {
-        if let Some(found) = self.lab_pipelines.borrow().get(name) {
+        let index = self.lab_kernels.get(name).with_context(|| format!("no kernel named {name}"))?.index();
+        if let Some(found) = &self.lab_pipelines.borrow()[index] {
             return Ok(found.clone());
         }
         let mut lab = self.lab.borrow_mut();
@@ -112,7 +125,7 @@ impl Gpu {
         let pipeline = self.build_pipeline(&library, name);
         *lab = Some(library);
         let pipeline = pipeline?;
-        self.lab_pipelines.borrow_mut().insert(name.to_owned(), pipeline.clone());
+        self.lab_pipelines.borrow_mut()[index] = Some(pipeline.clone());
         Ok(pipeline)
     }
 
