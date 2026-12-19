@@ -16,15 +16,18 @@ use crate::parity::local_models_types::LocalModels;
 use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
-/// `cargo xtask bench-ab` (§11.8, G6): `bench` with V1's binary (A) and the release binary (B) in turn, ABAB, after one
-/// warm-up run each; the median throughput of B must reach 0.99 × A's at each stream count.
+/// `cargo xtask bench-ab` (§11.8, G6): `bench` with V1's binary (A) and the release binary (B) in turn, after one
+/// warm-up run each; the pairs alternate their order, AB then BA, so that neither binary always runs second. The median
+/// throughput of B must reach 0.99 × A's at each stream count.
 pub struct BenchAbCommand {
     workspace: Workspace,
-    /// The quick form: streams 1 and 8, 3 pairs; otherwise the full form.
+    /// The quick form: streams 1 and 8, 4 pairs; otherwise the full form.
     quick: bool,
+    /// The control: V1's binary on both sides, to measure the noise of the machine.
+    control: bool,
 }
 
-/// The stream counts and the number of ABAB pairs of one form of the protocol.
+/// The stream counts and the number of pairs of one form of the protocol: even, so that each order runs as often.
 struct BenchForm {
     name: &'static str,
     /// The `--streams` value: one process measures every count, and its journal gets one line per count.
@@ -42,6 +45,7 @@ struct BenchAbRecord<'a> {
     form: &'a str,
     a: &'a str,
     b: &'a str,
+    control: bool,
     pairs: usize,
     pass: bool,
     comparisons: &'a [BenchComparison],
@@ -56,18 +60,18 @@ impl BenchAbCommand {
 
     const RESULTS: &str = "results.jsonl";
 
-    /// Tokens each stream generates.
-    const TOKENS: &str = "64";
+    /// Tokens each stream generates: at 64, one stream ran about 16 cycles and single runs varied by 8 %.
+    const TOKENS: &str = "256";
 
     /// Hexadecimal digits of each binary's sha256 shown.
     const SHA_PREFIX: usize = 12;
 
-    const QUICK: BenchForm = BenchForm { name: "quick", streams: "1,8", counts: &[1, 8], pairs: 3, extended: 5 };
+    const QUICK: BenchForm = BenchForm { name: "quick", streams: "1,8", counts: &[1, 8], pairs: 4, extended: 6 };
 
-    const FULL: BenchForm = BenchForm { name: "full", streams: "1,4,8,16", counts: &[1, 4, 8, 16], pairs: 5, extended: 9 };
+    const FULL: BenchForm = BenchForm { name: "full", streams: "1,4,8,16", counts: &[1, 4, 8, 16], pairs: 6, extended: 10 };
 
-    pub fn new(workspace: Workspace, quick: bool) -> Self {
-        Self { workspace, quick }
+    pub fn new(workspace: Workspace, quick: bool, control: bool) -> Self {
+        Self { workspace, quick, control }
     }
 
     pub fn run(&self) -> Result<(), CheckError> {
@@ -75,8 +79,9 @@ impl BenchAbCommand {
         let models = LocalModels::read(&self.workspace)?;
         self.refuse_busy()?;
         let mut out = std::io::stdout();
+        let binaries = [Self::BINARY_A, if self.control { Self::BINARY_A } else { ParityLiveCommand::BINARY }];
         let mut prefixes = Vec::new();
-        for (label, binary) in [("A", Self::BINARY_A), ("B", ParityLiveCommand::BINARY)] {
+        for (label, binary) in ["A", "B"].into_iter().zip(binaries) {
             let bytes = fs::read(self.workspace.path(binary)).or_fail(|| format!("cannot read {binary}\nfix: run `make release` for B; A is built at S0."))?;
             let prefix: String = LogitsCommand::sha256(&bytes).chars().take(Self::SHA_PREFIX).collect();
             writeln!(out, "bench-ab: {label} = {binary}, sha256 {prefix}").or_fail(|| String::from("cannot write to stdout"))?;
@@ -86,8 +91,9 @@ impl BenchAbCommand {
         fs::create_dir_all(&folder).or_fail(|| format!("cannot create {}", folder.display()))?;
         writeln!(
             out,
-            "bench-ab: {} form, streams {}, {} tokens, {} ABAB pairs ({} when a ratio is within {} of {})",
+            "bench-ab: {} form{}, streams {}, {} tokens, {} pairs in alternating order ({} when a ratio is within {} of {})",
             form.name,
+            if self.control { " (control: A against A)" } else { "" },
             form.streams,
             Self::TOKENS,
             form.pairs,
@@ -96,18 +102,20 @@ impl BenchAbCommand {
             BenchComparison::LIMIT
         )
         .or_fail(|| String::from("cannot write to stdout"))?;
-        for binary in [Self::BINARY_A, ParityLiveCommand::BINARY] {
+        for binary in binaries {
             self.bench(binary, form, &models, &folder)?;
         }
         writeln!(out, "bench-ab: warm-up runs done").or_fail(|| String::from("cannot write to stdout"))?;
         let mut runs: [Vec<Vec<BenchPoint>>; 2] = [Vec::new(), Vec::new()];
         let comparisons = loop {
-            for (side, binary) in [Self::BINARY_A, ParityLiveCommand::BINARY].into_iter().enumerate() {
-                runs[side].push(self.bench(binary, form, &models, &folder)?);
+            let order = if runs[0].len().is_multiple_of(2) { [0, 1] } else { [1, 0] };
+            for side in order {
+                runs[side].push(self.bench(binaries[side], form, &models, &folder)?);
             }
             let pair: Vec<String> =
                 runs.iter().flat_map(|side| side.last().into_iter().flatten()).map(|point| format!("{:.2}", point.tokens_per_second())).collect();
-            writeln!(out, "bench-ab: pair {}: tok/s A then B at streams {}: {}", runs[0].len(), form.streams, pair.join(" "))
+            let ran = if order[0] == 0 { "AB" } else { "BA" };
+            writeln!(out, "bench-ab: pair {} ({ran}): tok/s A then B at streams {}: {}", runs[0].len(), form.streams, pair.join(" "))
                 .or_fail(|| String::from("cannot write to stdout"))?;
             if runs[0].len() < form.pairs {
                 continue;
@@ -134,14 +142,20 @@ impl BenchAbCommand {
                 form: form.name,
                 a: &prefixes[0],
                 b: &prefixes[1],
+                control: self.control,
                 pairs: runs[0].len(),
                 pass,
                 comparisons: &comparisons,
             },
         )?;
         if !pass {
+            let (what, fix) = if self.control {
+                ("the control fails, so the machine is too noisy for G6", "measure G6 when the machine is idle")
+            } else {
+                ("G6 fails", "find the change that slows the hot path")
+            };
             return Err(CheckError::new(format!(
-                "bench-ab: G6 fails: the median throughput of B is below {} × A's at {}\nfix: find the change that slows the hot path; the runs are in {}/{}/{}.",
+                "bench-ab: {what}: the median throughput of B is below {} × A's at {}\nfix: {fix}; the runs are in {}/{}/{}.",
                 BenchComparison::LIMIT,
                 failures.join(", "),
                 BUILD_DIRECTORY,
@@ -149,7 +163,8 @@ impl BenchAbCommand {
                 Self::RESULTS
             )));
         }
-        writeln!(out, "bench-ab: G6 {} form passes after {} pairs", form.name, runs[0].len()).or_fail(|| String::from("cannot write to stdout"))
+        let what = if self.control { "the control" } else { "G6" };
+        writeln!(out, "bench-ab: {what} {} form passes after {} pairs", form.name, runs[0].len()).or_fail(|| String::from("cannot write to stdout"))
     }
 
     /// GPU work is serialized: no other `quatuor` process may run during a measure.

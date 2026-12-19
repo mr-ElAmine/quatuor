@@ -115,8 +115,9 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
 - Le binaire A est celui de V1 (`.cache/v1-build/release/quatuor`). Le binaire B est celui du dépôt (`build/release/quatuor`). La commande affiche le début du sha256 de chaque binaire.
 - La commande refuse de démarrer quand un processus `quatuor` tourne. Elle refait ce contrôle avant chaque exécution.
-- Une exécution lance `bench --streams 1,8 --tokens 64` en forme rapide, `--streams 1,4,8,16` en forme complète. Un seul processus mesure chaque nombre de flux. Son journal reçoit une ligne par nombre de flux.
-- Chaque binaire fait d'abord une exécution de chauffe. Les exécutions alternent ensuite ABAB : 3 paires en forme rapide (`make bench-ab ARGS=--quick`), 5 en forme complète. Quand un rapport est à 0,01 de la limite, la commande ajoute des paires, jusqu'à 5 ou 9.
+- Une exécution lance `bench --streams 1,8 --tokens 256` en forme rapide, `--streams 1,4,8,16` en forme complète. Un seul processus mesure chaque nombre de flux. Son journal reçoit une ligne par nombre de flux. Avec 64 jetons, un flux ne faisait qu'environ 16 cycles, et une exécution variait de 8 %.
+- Chaque binaire fait d'abord une exécution de chauffe. Viennent ensuite les paires, dans un ordre alterné : AB, puis BA, puis AB. Ainsi, aucun binaire ne passe toujours en second. La forme rapide (`make bench-ab ARGS=--quick`) fait 4 paires, la forme complète 6. Quand un rapport est à 0,01 de la limite, la commande ajoute des paires, jusqu'à 6 ou 10.
+- `--control` met le binaire de V1 des deux côtés (`make bench-ab ARGS="--quick --control"`). Ce témoin mesure le bruit de la machine. Quand le témoin échoue, la machine est trop chargée pour juger G6.
 - La commande affiche un tableau : par nombre de flux, les médianes de A et de B (débit, temps de vérification, temps GPU, temps des entrées), le rapport B/A et le verdict. Elle ajoute une ligne JSON à `build/bench-ab/results.jsonl`.
 
 **Temporaire (migration).** La forme complète ne mesure pas encore la lecture du prompt ni le démarrage. Le test de charge de G8 n'existe pas encore. Ils arrivent avec S12, la première étape qui utilise la forme complète.

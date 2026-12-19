@@ -172,12 +172,12 @@ Une gate est une condition de passage mesurable. Un changement passe les gates d
 | G3 | Les dumps de logits sont identiques bit à bit : 3 textes × {défaut, `--float-dense`} |
 | G4 | stdout de chaque scénario et de chaque commande de diagnostic, tous les textes d'aide, les réponses de `serve` et les rapports d'erreur sur stderr égalent ceux de V1 |
 | G5 | Les transcriptions HTTP brutes sont égales après masquage de `Date`, `created`, `id` et `timings` |
-| G6 | `bench` en A/B sur le M2 Pro, V1 et le dépôt en alternance ABAB, après une exécution de chauffe par binaire, 5 exécutions chacun (9 quand les 5 premières sont à 1 % de la limite). Médiane du débit à 1, 4, 8 et 16 flux ≥ 0,99 × V1 ; lecture du prompt ≥ 0,99 × V1 ; temps d'encodage par cycle ≤ médiane de V1 + 2 % ; démarrage ≤ 1,03 × V1 |
+| G6 | `bench` en A/B sur le M2 Pro, V1 et le dépôt en paires d'ordre alterné (AB, puis BA), après une exécution de chauffe par binaire, 6 exécutions chacun (10 quand les 6 premières sont à 1 % de la limite). Médiane du débit à 1, 4, 8 et 16 flux ≥ 0,99 × V1 ; lecture du prompt ≥ 0,99 × V1 ; temps d'encodage par cycle ≤ médiane de V1 + 2 % ; démarrage ≤ 1,03 × V1 |
 | G7 | L'IR de chaque noyau de production égale celui de `v0.1.0` ; les noyaux de chaque bibliothèque égalent sa liste de `tests/metal/` |
 | G8 | Le test de charge à 16 clients simultanés (`tools/load_test.py`) ≤ 71,57 s × 1,03, médiane de 3 |
 | G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
 
 - Un commit Metal passe G7.
-- Un changement du chemin chaud passe G6. La forme rapide (`make bench-ab ARGS=--quick`) fait 3 paires ABAB à 1 et 8 flux, 5 quand un rapport est à 1 % de la limite.
+- Un changement du chemin chaud passe G6. La forme rapide (`make bench-ab ARGS=--quick`) fait 4 paires d'ordre alterné à 1 et 8 flux, 6 quand un rapport est à 1 % de la limite. Le témoin (`--control`, V1 contre V1) dit si la machine est assez calme pour juger G6.
 - Une gate live demande le GPU seul. Lancez-la quand le GPU est libre.
 - Un écart voulu avec V1 met à jour sa référence dans un commit à part, relu.

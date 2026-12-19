@@ -40,11 +40,15 @@ enum XtaskCommandSchema {
         #[arg(long, default_value = ParityLiveCommand::BINARY)]
         binary: String,
     },
-    /// Runs `bench` with V1's binary and the release binary in turn, ABAB, and compares their median throughputs (G6).
+    /// Runs `bench` with V1's binary and the release binary in turn, AB then BA, and compares their median throughputs
+    /// (G6).
     BenchAb {
-        /// The quick form: streams 1 and 8, 3 pairs (5 near the limit); otherwise streams 1, 4, 8 and 16, 5 pairs (9).
+        /// The quick form: streams 1 and 8, 4 pairs (6 near the limit); otherwise streams 1, 4, 8 and 16, 6 pairs (10).
         #[arg(long)]
         quick: bool,
+        /// Runs V1's binary on both sides, to measure the noise of the machine.
+        #[arg(long)]
+        control: bool,
     },
     /// Compares the normalized IR of every kernel with `v0.1.0`'s (G7).
     KernelsIr {
@@ -59,7 +63,7 @@ fn main() -> Result<(), CheckError> {
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::ParityLive { scenarios } => ParityLiveCommand::new(Workspace::locate()?, scenarios).run(),
         XtaskCommandSchema::Logits { binary } => LogitsCommand::new(Workspace::locate()?, binary).run(),
-        XtaskCommandSchema::BenchAb { quick } => BenchAbCommand::new(Workspace::locate()?, quick).run(),
+        XtaskCommandSchema::BenchAb { quick, control } => BenchAbCommand::new(Workspace::locate()?, quick, control).run(),
         XtaskCommandSchema::KernelsIr { kernels } => KernelsIrCommand::new(Workspace::locate()?, kernels).run(),
     }
 }
