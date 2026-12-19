@@ -131,15 +131,32 @@ pub enum Family {
     Stage,
 }
 
+/// A variant of a column kernel: the variants of a measure take turns.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Variant {
+    /// The kernel itself.
+    Base,
+    /// Its form on half inputs, the kernel name with `_h` (register kernels, `frag`).
+    H,
+}
+
+impl Variant {
+    fn kernel(self, base: &str) -> String {
+        match self {
+            Variant::Base => base.to_owned(),
+            Variant::H => format!("{base}_h"),
+        }
+    }
+}
+
 /// What a column measure runs: the tensor of the model, the SIMD groups per threadgroup, the
-/// kernel variants (each a suffix of the kernel name, "base" for none; they take turns) and
-/// the repeats.
+/// kernel variants (they take turns) and the repeats.
 pub struct Bench<'a> {
     pub gpu: &'a Gpu,
     pub gguf: &'a Gguf,
     pub tensor: &'a str,
     pub simd_groups: usize,
-    pub variants: &'a [String],
+    pub variants: &'a [Variant],
     pub repeats: usize,
 }
 
@@ -199,7 +216,7 @@ pub fn dense(bench: &Bench<'_>, rows: &[usize], family: Family, tiles: Option<us
             Family::Column => Launch { groups: [total_out / 32, 1, 1], threads: [32 * simd_groups, 1, 1], shared: simd_groups * count * 32 * 4 },
             Family::Stage => Launch { groups: [count.div_ceil(64), (total_out / 32).div_ceil(2), 1], threads: [128, 1, 1], shared: 0 },
         };
-        let kernels: Vec<String> = variants.iter().map(|v| if v == "base" { base.clone() } else { format!("{base}_{v}") }).collect();
+        let kernels: Vec<String> = variants.iter().map(|v| v.kernel(&base)).collect();
         let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (1, 0), params: &params, launch, lab: family == Family::Mma };
         let timings = setup.time(gpu, &kernels, repeats)?;
         for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
@@ -244,7 +261,7 @@ pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<Col
     let x = gpu.buffer_from(&input)?;
     let y = gpu.buffer(count * prepared.out_dim * 4)?;
     let pairs = gpu.buffer_from(&list)?;
-    let kernels: Vec<String> = variants.iter().map(|v| if v == "base" { format!("expert_{name}") } else { format!("expert_{name}_{v}") }).collect();
+    let kernels: Vec<String> = variants.iter().map(|v| v.kernel(&format!("expert_{name}"))).collect();
     let params = ColumnParams {
         in_dim: in_dim as u32,
         out_dim: per_expert as u32,

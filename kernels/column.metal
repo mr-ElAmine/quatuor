@@ -989,22 +989,20 @@ COLUMN_INLINE ushort2 tile_coord(ushort lane) {
 // 2 or less: 12 and 16 accumulator tiles per SIMD group are 3 to 10 times slower (measured).
 // One step of column_frag: inputs k .. k + 7 of sub-block e, decoded for the 4 output tiles,
 // times every row tile.
-template <class F, int RB, int MODE>
+template <class F, int RB>
 COLUMN_INLINE void frag_step(thread simdgroup_float8x8 (&c)[RB][4], device const uint *wq, device const float *x,
                              thread const uint2 *rows, thread const float2 *sc, uint k, ushort e, ushort s, ushort fn) {
     simdgroup_float8x8 a[4];
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
-        // MODE 1 measures the kernel without its weights (wrong values).
         reinterpret_cast<thread float2 &>(a[j].thread_elements()) =
-            MODE == 1 ? float2(sc[j].x, float(s)) : F::pair(wq + 8 * j, e, s, fn) * sc[j].x - sc[j].y;
+            F::pair(wq + 8 * j, e, s, fn) * sc[j].x - sc[j].y;
     }
 #pragma unroll
     for (int rb = 0; rb < RB; ++rb) {
         simdgroup_float8x8 xt;
-        // MODE 2 measures the kernel without its inputs (wrong values).
         reinterpret_cast<thread float2 &>(xt.thread_elements()) =
-            MODE == 2 ? float2(float(e), float(s)) : float2(x[ulong(rows[rb].x) + k], x[ulong(rows[rb].y) + k]);
+            float2(x[ulong(rows[rb].x) + k], x[ulong(rows[rb].y) + k]);
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
             simdgroup_multiply_accumulate(c[rb][j], a[j], xt, c[rb][j]);
@@ -1012,7 +1010,7 @@ COLUMN_INLINE void frag_step(thread simdgroup_float8x8 (&c)[RB][4], device const
     }
 }
 
-template <class F, int RB, int MODE = 0>
+template <class F, int RB>
 kernel void column_frag(device const uint *codes [[buffer(0)]],
                         device const ushort *meta [[buffer(1)]],
                         device const float *x [[buffer(2)]],
@@ -1056,7 +1054,7 @@ kernel void column_frag(device const uint *codes [[buffer(0)]],
                 sc[j] = F::scale(wq + 8 * j, e);
             }
             for (ushort s = 0; s < 4; ++s) {
-                frag_step<F, RB, MODE>(c, wq, x, rows, sc, b * 256 + 32 * e + 8 * s, e, s, fn);
+                frag_step<F, RB>(c, wq, x, rows, sc, b * 256 + 32 * e + 8 * s, e, s, fn);
             }
         }
     }
@@ -1300,7 +1298,7 @@ struct StageSink {
 // x alike: a lane reads 4 inputs of each of its rows at once. Each weight is decoded once
 // per 64 rows (once per 16 in column_frag_h). Grid (row tiles, pairs of column groups);
 // 128 threads.
-template <class F, int MODE = 0>
+template <class F>
 kernel void column_stage(device const uint *codes [[buffer(0)]],
                          device const ushort *meta [[buffer(1)]],
                          device const float *x [[buffer(2)]],
@@ -1344,7 +1342,7 @@ kernel void column_stage(device const uint *codes [[buffer(0)]],
     const uint steps = p.in_dim / 32;
     for (uint step = 0; step < steps; ++step) {
         threadgroup half *st = stage + (step & 1) * 64 * STAGE_STRIDE;
-        if (stages && MODE != 1) {
+        if (stages) {
             const uint b = step / 8, e = step % 8;
             StageSink sink{st + tid * STAGE_STRIDE, 32 * e};
             F::eighth(t, wq + ulong(b) * F::WORDS * 32, F::META ? mq[b * 32] : ushort(0), ushort(e), sink);
@@ -1356,7 +1354,7 @@ kernel void column_stage(device const uint *codes [[buffer(0)]],
             for (int r = 0; r < 4; ++r) {
 #pragma unroll
                 for (int e = 0; e < 2; ++e) {
-                    xv[r][e] = MODE == 2 ? float4(float(r + e)) : *reinterpret_cast<device const float4 *>(x + ulong(rows[r][e]) + 32 * step);
+                    xv[r][e] = *reinterpret_cast<device const float4 *>(x + ulong(rows[r][e]) + 32 * step);
                 }
             }
             threadgroup const half *mine = st + 32 * (sg & 1) * STAGE_STRIDE;
@@ -1399,8 +1397,6 @@ kernel void column_stage(device const uint *codes [[buffer(0)]],
     }
 }
 #define COLUMN_STAGE(F, NAME) template [[host_name("column_stage_" NAME)]] kernel decltype(column_stage<F>) column_stage<F>;
-template [[host_name("column_stage_q4_k_nodecode")]] kernel decltype(column_stage<Q4K, 1>) column_stage<Q4K, 1>;
-template [[host_name("column_stage_q4_k_nox")]] kernel decltype(column_stage<Q4K, 2>) column_stage<Q4K, 2>;
 COLUMN_STAGE(Q4K, "q4_k")
 COLUMN_STAGE(Q5K, "q5_k")
 COLUMN_STAGE(Q8_0, "q8_0")
@@ -1420,11 +1416,6 @@ COLUMN_FRAG_H(Q8_0H, "q8_0")
     template [[host_name("column_frag_" NAME "_rb1")]] kernel decltype(column_frag<F, 1>) column_frag<F, 1>; \
     template [[host_name("column_frag_" NAME "_rb2")]] kernel decltype(column_frag<F, 2>) column_frag<F, 2>;
 
-template [[host_name("column_frag_q4_k_rb1_noweights")]] kernel decltype(column_frag<Q4K, 1, 1>) column_frag<Q4K, 1, 1>;
-template [[host_name("column_frag_q4_k_rb1_nox")]] kernel decltype(column_frag<Q4K, 1, 2>) column_frag<Q4K, 1, 2>;
-template [[host_name("column_frag_q4_k_rb2_noweights")]] kernel decltype(column_frag<Q4K, 2, 1>) column_frag<Q4K, 2, 1>;
-template [[host_name("column_frag_q4_k_rb2_nox")]] kernel decltype(column_frag<Q4K, 2, 2>) column_frag<Q4K, 2, 2>;
-
 #define COLUMN_DENSE(F, NAME, R)                                                                          \
     template [[host_name("column_" NAME "_r" #R)]] kernel decltype(column<F, R, false>) column<F, R, false>; \
     template [[host_name("glu_" NAME "_r" #R)]] kernel decltype(column_glu<F, R, false>) column_glu<F, R, false>;
@@ -1440,11 +1431,6 @@ template [[host_name("column_frag_q4_k_rb2_nox")]] kernel decltype(column_frag<Q
     template [[host_name("expert_down_grouped_" NAME)]] kernel decltype(expert_down_grouped<F>) expert_down_grouped<F>; \
     template [[host_name("expert_glu_grouped_" NAME "_b8")]] kernel decltype(expert_glu_grouped<F, float, 8>) expert_glu_grouped<F, float, 8>; \
     template [[host_name("expert_down_grouped_" NAME "_b8")]] kernel decltype(expert_down_grouped<F, float, 8>) expert_down_grouped<F, float, 8>;
-
-// One matrix of experts on half inputs, for the lab: the table decoders (hx) against the
-// generic ones (hg).
-template [[host_name("expert_iq2_xxs_hx")]] kernel decltype(column<Iq2XxsH, 1, true, half>) column<Iq2XxsH, 1, true, half>;
-template [[host_name("expert_iq2_xxs_hg")]] kernel decltype(column<Iq2Xxs, 1, true, half>) column<Iq2Xxs, 1, true, half>;
 
 // The expert kernels on half inputs: products in half precision, sums in float; the
 // gate and up kernels write halves.

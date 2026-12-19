@@ -134,10 +134,9 @@ enum Experiment {
         /// SIMD groups per threadgroup, which split the super-blocks.
         #[arg(long, default_value_t = 4)]
         simd_groups: usize,
-        /// Variants of the expert kernel, measured in turns: suffixes of its name, "base"
-        /// for none.
-        #[arg(long, value_delimiter = ',', default_value = "base")]
-        variant: Vec<String>,
+        /// Variants of the kernel, measured in turns.
+        #[arg(long, value_enum, value_delimiter = ',', default_value = "base")]
+        variant: Vec<column::Variant>,
         /// The kernel family of a dense product.
         #[arg(long, value_enum, default_value = "column")]
         family: column::Family,

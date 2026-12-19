@@ -25,7 +25,11 @@ Options:
           [default: 4]
 
       --variant <VARIANT>
-          Variants of the expert kernel, measured in turns: suffixes of its name, "base" for none
+          Variants of the kernel, measured in turns
+
+          Possible values:
+          - base: The kernel itself
+          - h:    Its form on half inputs, the kernel name with `_h` (register kernels, `frag`)
           
           [default: base]
 
