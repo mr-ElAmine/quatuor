@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR := $(ROOT)build
 export PATH := $(ROOT).cache/tools/bin:$(PATH)
 CARGO := cargo
 
-.PHONY: build release test check fmt audit clean
+.PHONY: build release test check fmt audit parity-live clean
 build:
 	$(CARGO) build
 release:
@@ -19,5 +19,9 @@ fmt:
 	$(CARGO) fmt --all
 audit:
 	$(CARGO) deny --workspace check advisories
+# G2: the scenarios with --record on the release binary, compared with V1's recordings.
+# SCENARIOS names a few of them (default: all seven). The paths of the models come from local.toml.
+parity-live: release
+	$(CARGO) xtask parity-live $(SCENARIOS)
 clean:
 	rm -rf build

@@ -1,9 +1,9 @@
 pub mod check_command;
+pub mod check_constants;
+pub mod check_error_extension;
 pub mod check_error_types;
 pub mod workspace_types;
 
-mod check_constants;
-mod check_error_extension;
 mod check_interface;
 mod jscpd_check;
 mod links_check;

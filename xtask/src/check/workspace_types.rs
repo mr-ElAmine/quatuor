@@ -89,6 +89,14 @@ impl Workspace {
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
     }
+
+    /// Runs a program at the root with its output on the terminal, and tells whether it succeeded.
+    pub fn stream(&self, program: impl AsRef<OsStr>, args: &[&str]) -> Result<bool, CheckError> {
+        let program = program.as_ref();
+        let status =
+            Command::new(program).args(args).current_dir(&self.root).status().or_fail(|| format!("cannot run {} {}", program.display(), args.join(" ")))?;
+        Ok(status.success())
+    }
 }
 
 impl ToolOutput {

@@ -103,7 +103,9 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
-**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `parity-live` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+
+`make parity-live` compile le binaire release, puis lance `cargo xtask parity-live`. Elle lit les chemins des modèles dans `local.toml`. `make parity-live SCENARIOS="a-run-draft c-run-nodraft"` ne lance que les scénarios nommés. Les enregistrements et les journaux restent dans `build/parity-live/`. Aujourd'hui, elle compare les fichiers `.jsonl` et les réponses du scénario g. Elle ne compare pas encore stdout (G4).
 
 ## `make check`
 

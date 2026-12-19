@@ -144,7 +144,7 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 | Commande | Fait |
 | --- | --- |
 | `make live` | Chaque test `#[ignore]` : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, oracle de référence |
-| `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4) |
+| `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4 ; stdout pas encore, voir [espace-de-travail.md](espace-de-travail.md)) |
 | `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
 | `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |
 | `make bench-ab` | Le protocole A/B de G6 et le test de charge de G8 |
