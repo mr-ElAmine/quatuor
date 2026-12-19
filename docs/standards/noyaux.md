@@ -123,8 +123,12 @@ Chaque commit Metal passe G7. Un changement qui modifie l'IR d'un noyau de produ
 
 `cargo xtask kernels-ir` (`make kernels-ir`) compare l'IR de chaque noyau de production à celui de `v0.1.0`.
 
-1. Il construit l'IR par noyau de l'arbre de référence (`v0.1.0`, construit une fois dans `.cache/v1-ir/`) et de l'arbre de travail. Il utilise le même `metal` avec `-O3`, émet le `.air` et le désassemble en texte.
-2. Il découpe le texte par fonction et le normalise : il retire les métadonnées de débogage, les chemins de source, l'identifiant de module et la numérotation des métadonnées.
-3. Il compare chaque noyau de production présent dans les deux arbres. Chaque comparaison doit trouver les mêmes octets. Les seuls noyaux absents du nouvel arbre sont les variantes de diagnostic supprimées.
+1. Il construit l'IR par noyau de l'arbre de référence (`v0.1.0`, construit une fois dans `.cache/v1-ir/`) et de l'arbre de travail. Il compile chaque fichier `.metal` en `.air` avec le `metal` et les options du builder, puis désassemble le `.air` en texte avec `metal-opt -S`, l'outil voisin de `metal` dans la chaîne Metal.
+2. Il découpe le texte par noyau de `!air.kernel` et le normalise. Le texte d'un noyau contient son corps, les fonctions, les globales et les déclarations qu'il atteint, son entrée `!air.kernel`, les options de compilation du module, ses nœuds de métadonnées, ses groupes d'attributs et ses types nommés. Il retire les commentaires, l'identifiant de module, les chemins de source et les métadonnées de débogage. Il renumérote les métadonnées et les attributs, et renomme les globales, les fonctions d'aide et les types nommés dans l'ordre de leur premier usage. Les intrinsèques `air.*` et `llvm.*` gardent leur nom.
+3. Il compare chaque noyau présent dans les deux arbres. Chaque comparaison doit trouver les mêmes octets. Les seuls noyaux absents du nouvel arbre sont les variantes de diagnostic supprimées, et le nouvel arbre n'a aucun noyau que `v0.1.0` n'a pas.
+
+- Raison du renommage : un nom de globale ou de type dépend des autres noyaux du fichier. Le paramètre de template d'une variable statique entre dans son nom, et clang numérote les copies d'une structure de template (`%struct.Dot.2`). Le contenu de chaque globale et de chaque type reste comparé.
+- Avant de construire la référence, la commande vérifie que chaque fichier de `.cache/v1-src/kernels` a l'empreinte git du fichier de `v0.1.0`. Elle reconstruit la référence quand la version du compilateur change.
+- En cas d'écart, les deux textes normalisés du noyau sont dans `build/kernels-ir/differences/`.
 
 Si l'IR ne se normalise pas de façon fiable, aucune source Metal ne bouge. Les suppressions et l'inclusion de `abi.h` passent alors par G2 et G3 ([tests.md](tests.md)).

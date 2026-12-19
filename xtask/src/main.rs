@@ -1,6 +1,8 @@
-//! The project's own commands: `cargo xtask check` runs every step of `make check`, in order; `cargo xtask parity-live` is gate G2.
+//! The project's own commands: `cargo xtask check` runs every step of `make check`, in order; `cargo xtask parity-live` is gate G2,
+//! `cargo xtask logits` gate G3 and `cargo xtask kernels-ir` gate G7.
 
 mod check;
+mod kernels;
 mod parity;
 
 use clap::Parser;
@@ -9,6 +11,8 @@ use clap::Subcommand;
 use crate::check::check_command::CheckCommand;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
+use crate::kernels::kernels_ir_command::KernelsIrCommand;
+use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
 /// The project's own commands.
@@ -28,11 +32,25 @@ enum XtaskCommandSchema {
         /// The scenarios to run; all seven when none is named.
         scenarios: Vec<String>,
     },
+    /// Runs `lab top --dump` on the three V1 texts in both modes and compares the sha256 of each output with V1's (G3).
+    Logits {
+        /// The binary to run, from the root.
+        #[arg(long, default_value = ParityLiveCommand::BINARY)]
+        binary: String,
+    },
+    /// Compares the normalized IR of every kernel with `v0.1.0`'s (G7).
+    KernelsIr {
+        /// The kernel folder to check, from the root.
+        #[arg(long, default_value = "kernels")]
+        kernels: String,
+    },
 }
 
 fn main() -> Result<(), CheckError> {
     match XtaskSchema::parse().command {
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::ParityLive { scenarios } => ParityLiveCommand::new(Workspace::locate()?, scenarios).run(),
+        XtaskCommandSchema::Logits { binary } => LogitsCommand::new(Workspace::locate()?, binary).run(),
+        XtaskCommandSchema::KernelsIr { kernels } => KernelsIrCommand::new(Workspace::locate()?, kernels).run(),
     }
 }

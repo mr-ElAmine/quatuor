@@ -103,9 +103,13 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
-**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `parity-live` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `parity-live`, `logits`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
 
 `make parity-live` compile le binaire release, puis lance `cargo xtask parity-live`. Elle lit les chemins des modèles dans `local.toml`. `make parity-live SCENARIOS="a-run-draft c-run-nodraft"` ne lance que les scénarios nommés. Les enregistrements et les journaux restent dans `build/parity-live/`. Aujourd'hui, elle compare les fichiers `.jsonl` et les réponses du scénario g. Elle ne compare pas encore stdout (G4).
+
+`make logits` compile le binaire release, puis lance `cargo xtask logits`. Elle lit le dossier du modèle cible dans `local.toml`. Les dumps et les sorties de `lab top` restent dans `build/logits/`. Elle compare le sha256 de chaque dump et de chaque stdout à `tests/logits/v1/SHA256SUMS`. `cargo xtask logits --binary <chemin>` lance un autre binaire, par exemple celui de V1 dans `.cache/v1-build/release/quatuor`.
+
+`make kernels-ir` lance `cargo xtask kernels-ir` sans GPU ([noyaux.md](noyaux.md)). `cargo xtask kernels-ir --kernels <dossier>` vérifie une copie du dossier `kernels/`.
 
 ## `make check`
 

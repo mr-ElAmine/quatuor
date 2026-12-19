@@ -2,25 +2,16 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use serde::Deserialize;
-
 use crate::check::check_constants::BUILD_DIRECTORY;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
+use crate::parity::local_models_types::LocalModels;
 
 /// `cargo xtask parity-live` (§11.7, G2): records the scenarios with the release binary and compares each file with V1's.
 pub struct ParityLiveCommand {
     workspace: Workspace,
     scenarios: Vec<String>,
-}
-
-/// `local.toml`: the model folders of this machine, ignored by git.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct LocalModels {
-    target: String,
-    draft: String,
 }
 
 /// The first line where two files differ.
@@ -56,9 +47,7 @@ impl ParityLiveCommand {
 
     const RECORDER_SCRIPT: &str = "tools/parity/record.py";
 
-    const LOCAL_MODELS: &str = "local.toml";
-
-    const BINARY: &str = "build/release/quatuor";
+    pub const BINARY: &str = "build/release/quatuor";
 
     /// Longest line shown in a difference.
     const SHOWN_CHARACTERS: usize = 240;
@@ -121,16 +110,6 @@ impl ParityLiveCommand {
         files
     }
 
-    fn read_models(&self) -> Result<LocalModels, CheckError> {
-        if !self.workspace.path(Self::LOCAL_MODELS).is_file() {
-            return Err(CheckError::new(format!(
-                "{} is missing\nfix: create it at the root with the lines `target = \"<folder of the target GGUF shards>\"` and `draft = \"<folder of the draft>\"`; git ignores it.",
-                Self::LOCAL_MODELS
-            )));
-        }
-        self.workspace.toml(Self::LOCAL_MODELS)
-    }
-
     fn text(path: &Path) -> Result<&str, CheckError> {
         path.to_str().or_fail(|| format!("{} is not UTF-8", path.display()))
     }
@@ -151,7 +130,7 @@ impl ParityLiveCommand {
         }
         fs::create_dir_all(output).or_fail(|| format!("cannot create {}", output.display()))?;
         fs::create_dir_all(logs).or_fail(|| format!("cannot create {}", logs.display()))?;
-        let mut args = vec!["-I", Self::RECORDER_SCRIPT, "--binary", Self::text(&binary)?, "--target", &models.target, "--draft", &models.draft];
+        let mut args = vec!["-I", Self::RECORDER_SCRIPT, "--binary", Self::text(&binary)?, "--target", models.target(), "--draft", models.draft()];
         args.extend(["--out", Self::text(output)?, "--logs", Self::text(logs)?]);
         args.extend(scenarios);
         if self.workspace.stream("python3", &args)? {
@@ -184,7 +163,7 @@ impl ParityLiveCommand {
 
     pub fn run(&self) -> Result<(), CheckError> {
         let scenarios = self.selected()?;
-        let models = self.read_models()?;
+        let models = LocalModels::read(&self.workspace)?;
         let folder = self.workspace.path(BUILD_DIRECTORY).join("parity-live");
         let output = folder.join("recordings");
         self.record(&scenarios, &models, &output, &folder.join("logs"))?;

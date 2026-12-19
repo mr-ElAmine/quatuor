@@ -1,0 +1,244 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::path::PathBuf;
+
+use crate::check::check_constants::BUILD_DIRECTORY;
+use crate::check::check_error_extension::OrFail;
+use crate::check::check_error_types::CheckError;
+use crate::check::workspace_types::Workspace;
+use crate::kernels::ir_module_types::IrModule;
+use crate::kernels::metal_toolchain_types::MetalToolchain;
+use crate::parity::parity_live_command::ParityLiveCommand;
+
+/// `cargo xtask kernels-ir` (§9.6, G7): the normalized IR of every kernel of the working tree, compared with `v0.1.0`'s.
+pub struct KernelsIrCommand {
+    workspace: Workspace,
+    /// The kernel folder to check, from the root: `kernels`, or a scratch copy.
+    kernels: String,
+}
+
+/// The kernels of one tree, each with its source file and normalized IR, per library.
+#[derive(Default)]
+struct KernelTree {
+    production: BTreeMap<String, (PathBuf, String)>,
+    lab: BTreeMap<String, (PathBuf, String)>,
+}
+
+impl KernelsIrCommand {
+    const REFERENCE_TAG: &str = "v0.1.0";
+
+    /// The pristine V1 sources (S0).
+    const REFERENCE_SOURCES: &str = ".cache/v1-src/kernels";
+
+    /// The reference IR, built once.
+    const REFERENCE_IR: &str = ".cache/v1-ir";
+
+    /// The compiler that built the reference IR.
+    const REFERENCE_STAMP: &str = "compiler.txt";
+
+    /// The working tree's IR, under the build folder.
+    const WORKING_IR: &str = "kernels-ir";
+
+    /// The folder of the lab library's sources, inside the kernel folder.
+    const LAB_FOLDER: &str = "lab";
+
+    /// The builder's compiler options (`builder/main.rs`), without its include folder and module cache.
+    const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
+
+    /// The diagnostic variants deleted by D4 (§9.2): the only V1 kernels the working tree may lack.
+    const DELETED: [&str; 8] = [
+        "column_stage_q4_k_nodecode",
+        "column_stage_q4_k_nox",
+        "column_frag_q4_k_rb1_noweights",
+        "column_frag_q4_k_rb1_nox",
+        "column_frag_q4_k_rb2_noweights",
+        "column_frag_q4_k_rb2_nox",
+        "expert_iq2_xxs_hx",
+        "expert_iq2_xxs_hg",
+    ];
+
+    pub fn new(workspace: Workspace, kernels: String) -> Self {
+        Self { workspace, kernels }
+    }
+
+    pub fn run(&self) -> Result<(), CheckError> {
+        let toolchain = MetalToolchain::locate()?;
+        let version = toolchain.version()?;
+        let mut out = std::io::stdout();
+        let reference = self.reference(&toolchain, &version)?;
+        writeln!(out, "kernels-ir: {} IR in {} ({version})", Self::REFERENCE_TAG, Self::REFERENCE_IR).or_fail(|| String::from("cannot write to stdout"))?;
+        let working = self.working(&toolchain)?;
+        writeln!(out, "kernels-ir: {}: production library {} kernels, lab library {} kernels", self.kernels, working.production.len(), working.lab.len())
+            .or_fail(|| String::from("cannot write to stdout"))?;
+        let (findings, compared, absent) = self.compare(&reference, &working)?;
+        if !findings.is_empty() {
+            return Err(CheckError::new(format!(
+                "{}\nfix: a Metal change of V1.5 must leave every production kernel's IR unchanged (§9.5); the two normalized texts of each kernel are in {}/{}/differences.",
+                findings.join("\n"),
+                BUILD_DIRECTORY,
+                Self::WORKING_IR
+            )));
+        }
+        writeln!(out, "kernels-ir: {compared} kernels compared with {}: identical IR", Self::REFERENCE_TAG)
+            .or_fail(|| String::from("cannot write to stdout"))?;
+        let absent = if absent.is_empty() { String::from("none") } else { absent.join(", ") };
+        writeln!(out, "kernels-ir: deleted diagnostic kernels absent: {absent}").or_fail(|| String::from("cannot write to stdout"))
+    }
+
+    /// The reference kernels, from `.cache/v1-ir`; built there first when missing or made by another compiler.
+    fn reference(&self, toolchain: &MetalToolchain, version: &str) -> Result<KernelTree, CheckError> {
+        let folder = self.workspace.path(Self::REFERENCE_IR);
+        let sources = self.workspace.path(Self::REFERENCE_SOURCES);
+        let stamp = folder.join(Self::REFERENCE_STAMP);
+        if fs::read_to_string(&stamp).ok().as_deref() != Some(version) {
+            self.check_reference_sources(&sources)?;
+            self.rebuild(toolchain, &sources, &folder)?;
+            fs::write(&stamp, version).or_fail(|| format!("cannot write {}", stamp.display()))?;
+        }
+        Self::tree(&sources, &folder, false)
+    }
+
+    /// The working tree's kernels, built into `build/kernels-ir`.
+    fn working(&self, toolchain: &MetalToolchain) -> Result<KernelTree, CheckError> {
+        let sources = self.workspace.path(&self.kernels);
+        let folder = self.workspace.path(BUILD_DIRECTORY).join(Self::WORKING_IR);
+        self.rebuild(toolchain, &sources, &folder)?;
+        Self::tree(&sources, &folder, true)
+    }
+
+    /// The reference sources must be `v0.1.0`'s, byte for byte.
+    fn check_reference_sources(&self, sources: &Path) -> Result<(), CheckError> {
+        let listed = self.workspace.run("git", &["ls-tree", "--name-only", Self::REFERENCE_TAG, "kernels/"])?;
+        if !listed.success() {
+            return Err(CheckError::new(format!("git cannot list the kernels of {}:\n{}", Self::REFERENCE_TAG, listed.printed())));
+        }
+        let names: Vec<&str> = listed.stdout().lines().filter_map(|line| line.strip_prefix("kernels/")).collect();
+        let present = Self::sources(sources, "")?;
+        if present.len() != names.len() {
+            return Err(CheckError::new(format!("{} does not hold the {} files of {}:kernels", Self::REFERENCE_SOURCES, names.len(), Self::REFERENCE_TAG)));
+        }
+        for name in names {
+            let object = format!("{}:kernels/{name}", Self::REFERENCE_TAG);
+            let expected = self.workspace.run("git", &["rev-parse", &object])?;
+            let path = sources.join(name);
+            let path = path.to_str().or_fail(|| format!("{} is not UTF-8", path.display()))?;
+            let actual = self.workspace.run("git", &["hash-object", path])?;
+            if !expected.success() || !actual.success() || expected.stdout() != actual.stdout() {
+                return Err(CheckError::new(format!(
+                    "{}/{name} differs from {object}\nfix: restore {} from the tag (`git archive {} kernels`).",
+                    Self::REFERENCE_SOURCES,
+                    Self::REFERENCE_SOURCES,
+                    Self::REFERENCE_TAG
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Every file under `folder`, relative to it, sorted; one level of subfolders.
+    fn sources(folder: &Path, extension: &str) -> Result<Vec<PathBuf>, CheckError> {
+        let mut found = Vec::new();
+        let mut pending = vec![PathBuf::new()];
+        while let Some(relative) = pending.pop() {
+            let entries = fs::read_dir(folder.join(&relative)).or_fail(|| format!("cannot list {}", folder.join(&relative).display()))?;
+            for entry in entries {
+                let entry = entry.or_fail(|| format!("cannot list {}", folder.display()))?;
+                let path = relative.join(entry.file_name());
+                if entry.file_type().or_fail(|| format!("cannot read {}", path.display()))?.is_dir() {
+                    pending.push(path);
+                } else if extension.is_empty() || path.extension().is_some_and(|found| found == extension) {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
+    /// The IR file of one source: its relative path with `/` replaced, so that every source keeps its own file.
+    fn ir_file(folder: &Path, source: &Path) -> PathBuf {
+        let flat: Vec<String> = source.iter().map(|part| part.to_string_lossy().into_owned()).collect();
+        folder.join(format!("{}.ll", flat.join(".")))
+    }
+
+    /// Compiles every `.metal` file of `sources` to `.air`, then to IR text in `folder`, emptied first.
+    fn rebuild(&self, toolchain: &MetalToolchain, sources: &Path, folder: &Path) -> Result<(), CheckError> {
+        if folder.exists() {
+            fs::remove_dir_all(folder).or_fail(|| format!("cannot remove {}", folder.display()))?;
+        }
+        fs::create_dir_all(folder).or_fail(|| format!("cannot create {}", folder.display()))?;
+        let mut flags: Vec<String> = Self::FLAGS.iter().map(|flag| (*flag).to_owned()).collect();
+        flags.extend([String::from("-I"), sources.to_string_lossy().into_owned()]);
+        let cache = self.workspace.path(BUILD_DIRECTORY).join("kernels-ir-modules");
+        flags.push(format!("-fmodules-cache-path={}", cache.display()));
+        let air = folder.join("current.air");
+        for source in Self::sources(sources, "metal")? {
+            toolchain.disassembled(&sources.join(&source), &flags, &air, &Self::ir_file(folder, &source))?;
+        }
+        fs::remove_file(&air).or_fail(|| format!("cannot remove {}", air.display()))
+    }
+
+    /// The normalized kernels of a built tree. With `split`, the sources of the lab folder form the lab library; a kernel
+    /// a lab source defines again (a production file it includes) counts once, in the production library.
+    fn tree(sources: &Path, folder: &Path, split: bool) -> Result<KernelTree, CheckError> {
+        let mut modules = Vec::new();
+        for source in Self::sources(sources, "metal")? {
+            let file = Self::ir_file(folder, &source);
+            let text = fs::read_to_string(&file).or_fail(|| format!("cannot read {}", file.display()))?;
+            let lab = split && source.starts_with(Self::LAB_FOLDER);
+            modules.push((source, IrModule::parse(&text)?, lab));
+        }
+        let mut tree = KernelTree::default();
+        for pass in [false, true] {
+            let production: Vec<String> = if pass { tree.production.keys().cloned().collect() } else { Vec::new() };
+            let library = if pass { &mut tree.lab } else { &mut tree.production };
+            for (source, module, _) in modules.iter().filter(|(_, _, lab)| *lab == pass) {
+                for kernel in module.kernels().filter(|kernel| !production.iter().any(|known| known == kernel)) {
+                    if let Some((first, _)) = library.insert(kernel.to_owned(), (source.clone(), module.canonical(kernel)?)) {
+                        return Err(CheckError::new(format!("{kernel} is defined by {} and by {}", first.display(), source.display())));
+                    }
+                }
+            }
+        }
+        Ok(tree)
+    }
+
+    /// The differences, the number of kernels compared, and the deleted kernels found absent.
+    fn compare(&self, reference: &KernelTree, working: &KernelTree) -> Result<(Vec<String>, usize, Vec<&'static str>), CheckError> {
+        let differences = self.workspace.path(BUILD_DIRECTORY).join(Self::WORKING_IR).join("differences");
+        let mut findings = Vec::new();
+        let mut compared = 0;
+        let mut absent = Vec::new();
+        for (kernel, (source, expected)) in &reference.production {
+            let Some((place, actual)) = working.production.get(kernel).or_else(|| working.lab.get(kernel)) else {
+                match Self::DELETED.iter().find(|deleted| **deleted == kernel.as_str()) {
+                    Some(deleted) => absent.push(*deleted),
+                    None => findings.push(format!("{kernel} ({}): missing from {}", source.display(), self.kernels)),
+                }
+                continue;
+            };
+            compared += 1;
+            if let Some(difference) = ParityLiveCommand::first_difference(expected.as_bytes(), actual.as_bytes()) {
+                fs::create_dir_all(&differences).or_fail(|| format!("cannot create {}", differences.display()))?;
+                fs::write(differences.join(format!("{kernel}.v1.ll")), expected).or_fail(|| format!("cannot write the IR of {kernel}"))?;
+                fs::write(differences.join(format!("{kernel}.v1.5.ll")), actual).or_fail(|| format!("cannot write the IR of {kernel}"))?;
+                findings.push(format!(
+                    "{kernel} ({}): IR differs from {} at line {}\n  V1:   {}\n  V1.5: {}",
+                    place.display(),
+                    Self::REFERENCE_TAG,
+                    difference.line(),
+                    difference.expected(),
+                    difference.actual()
+                ));
+            }
+        }
+        for (kernel, (place, _)) in working.production.iter().chain(&working.lab) {
+            if !reference.production.contains_key(kernel) {
+                findings.push(format!("{kernel} ({}): a kernel {} does not have", place.display(), Self::REFERENCE_TAG));
+            }
+        }
+        Ok((findings, compared, absent))
+    }
+}
