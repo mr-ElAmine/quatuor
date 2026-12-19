@@ -54,6 +54,14 @@ Dépendances directes, avec leur licence :
 | serde_json | 1.0.157 | MIT ou Apache-2.0 |
 | tiny_http | 0.12.0 | MIT ou Apache-2.0 |
 
+Dépendances de test, compilées pour `cargo test` seulement et absentes du binaire :
+
+| Crate | Version | Licence |
+| --- | --- | --- |
+| mockall | 0.15.0 | MIT ou Apache-2.0 |
+| rstest | 0.29.1 | MIT ou Apache-2.0 |
+| tempfile | 3.27.0 | MIT ou Apache-2.0 |
+
 Leurs dépendances (voir `Cargo.lock`) sont sous licence MIT, Apache-2.0, Zlib, Unlicense, BSD-2-Clause ou Unicode-3.0.
 
 ## Références consultées, sans code repris

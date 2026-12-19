@@ -14,7 +14,7 @@ multiple-versions = "deny"
 wildcards = "deny"
 deny = [{ crate = "tokio" }, { crate = "onig_sys" }, { crate = "openssl-sys" }]   # async runtime, C regex, C TLS: none belongs in this graph
 skip = [
-  { crate = "syn@2.0.119", reason = "zerocopy-derive 0.8.66, reached through half 2.7.1, still builds on syn 2; every other proc-macro uses syn 3" },
+  { crate = "syn@2.0.119", reason = "zerocopy-derive 0.8.66, reached through half 2.7.1, and mockall_derive 0.15.0, a test dependency, still build on syn 2; every other proc-macro uses syn 3" },
 ]
 
 [[bans.features]]

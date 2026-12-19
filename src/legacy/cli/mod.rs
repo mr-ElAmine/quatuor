@@ -14,6 +14,8 @@ mod tokenize;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+use crate::legacy::legacy_shim::LegacyShim;
+
 #[derive(Parser)]
 #[command(name = "quatuor", version, about = "Local inference engine for Qwen4-35B-A3B with DFlash2")]
 struct Cli {
@@ -43,15 +45,15 @@ enum Command {
     Serve(serve::Args),
 }
 
-pub fn run() -> Result<()> {
+pub fn run(shim: &LegacyShim) -> Result<()> {
     match Cli::parse().command {
         Command::Inspect(args) => inspect::run(&args),
-        Command::Lab(args) => lab::run(&args),
+        Command::Lab(args) => lab::run(&args, shim),
         Command::Tokenize(args) => tokenize::run(&args),
         Command::Reference(args) => reference::run(&args),
         Command::Check(args) => check::run(&args),
         Command::Run(args) => run::run(&args),
-        Command::Bench(args) => bench::run(&args),
+        Command::Bench(args) => bench::run(&args, shim),
         Command::Agree(args) => agree::run(&args),
         Command::Serve(args) => serve::run(&args),
     }

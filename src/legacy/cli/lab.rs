@@ -8,6 +8,7 @@ use crate::legacy::engine::{Engine, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::gpu::Gpu;
 use crate::legacy::lab::{column, journal, linear, machine, snapshot};
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -147,7 +148,7 @@ enum Experiment {
     },
 }
 
-pub fn run(args: &Args) -> Result<()> {
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gpu = Gpu::new()?;
     match &args.experiment {
         Experiment::Device => {
@@ -171,24 +172,24 @@ pub fn run(args: &Args) -> Result<()> {
                     p.timing.median * 1e3
                 );
             }
-            journal::record(&args.journal, "bandwidth", &points)?;
+            journal::record(shim, &args.journal, "bandwidth", &points)?;
         }
         Experiment::Dispatch { count } => {
             let cost = machine::dispatch_cost(&gpu, *count, args.repeats)?;
             println!("{cost:#?}");
-            journal::record(&args.journal, "dispatch", &cost)?;
+            journal::record(shim, &args.journal, "dispatch", &cost)?;
         }
         Experiment::Fluidity { seconds, interval } => {
             let result = machine::fluidity(&gpu, *seconds, std::time::Duration::from_secs_f64(interval / 1e3))?;
             println!("{result:#?}");
-            journal::record(&args.journal, "fluidity", &result)?;
+            journal::record(shim, &args.journal, "fluidity", &result)?;
         }
         Experiment::Peak => {
             let peaks = machine::arithmetic_peak(&gpu, args.repeats)?;
             for p in &peaks {
                 println!("{:<14} {:.3e} multiply-adds/s  (best {:.2} ms)", p.kernel, p.multiply_adds_per_second, p.timing.best * 1e3);
             }
-            journal::record(&args.journal, "peak", &peaks)?;
+            journal::record(shim, &args.journal, "peak", &peaks)?;
         }
         Experiment::Snapshot { target, text, head, tail } => {
             let gguf = Gguf::open_dir(target)?;
@@ -200,7 +201,7 @@ pub fn run(args: &Args) -> Result<()> {
             engine.set_half_dense(true);
             let point = snapshot::snapshot(&mut engine, &tokens[..*head], &tokens[*head..head + tail])?;
             println!("{point:#?}");
-            journal::record(&args.journal, "snapshot", &point)?;
+            journal::record(shim, &args.journal, "snapshot", &point)?;
         }
         Experiment::Indexer { target, text, tokens, rows } => {
             let gguf = Gguf::open_dir(target)?;
@@ -218,7 +219,7 @@ pub fn run(args: &Args) -> Result<()> {
             }
             let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>())?;
             println!("{check:#?}");
-            journal::record(&args.journal, "indexer", &check)?;
+            journal::record(shim, &args.journal, "indexer", &check)?;
         }
         Experiment::Top { target, text, rows, count, dump, float_dense } => {
             let gguf = Gguf::open_dir(target)?;
@@ -260,7 +261,7 @@ pub fn run(args: &Args) -> Result<()> {
                     p.kernel, p.rows, p.microseconds, p.weight_gigabytes_per_second, p.giga_multiply_adds_per_second, p.relative_error
                 );
             }
-            journal::record(&args.journal, "linear", &points)?;
+            journal::record(shim, &args.journal, "linear", &points)?;
         }
         Experiment::Column { target, tensor, rows, expert_rows, simd_groups, variant, family, tiles } => {
             let gguf = Gguf::open_dir(target)?;
@@ -275,7 +276,7 @@ pub fn run(args: &Args) -> Result<()> {
                     p.kernel, p.weight_megabytes, p.rows, p.microseconds, p.weight_gigabytes_per_second, p.giga_multiply_adds_per_second, p.relative_error
                 );
             }
-            journal::record(&args.journal, "column", &points)?;
+            journal::record(shim, &args.journal, "column", &points)?;
         }
     }
     Ok(())

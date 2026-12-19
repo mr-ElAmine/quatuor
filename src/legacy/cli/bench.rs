@@ -11,6 +11,7 @@ use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold}
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::lab::journal;
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -233,7 +234,7 @@ struct Point {
     inputs_milliseconds: f64,
 }
 
-pub fn run(args: &Args) -> Result<()> {
+pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     if let Some(path) = &args.record {
         crate::legacy::gpu::recorder::start(path)?;
     }
@@ -270,7 +271,7 @@ pub fn run(args: &Args) -> Result<()> {
                     point.verify_inputs_milliseconds,
                     point.commit_milliseconds
                 );
-                journal::record(&args.journal, "bench-speculative", &point)?;
+                journal::record(shim, &args.journal, "bench-speculative", &point)?;
                 if args.profile > 0 {
                     let point = speculative(&mut engine, &mut draft, &prompts, streams.clamp(1, slots), args.profile, threshold, true)?;
                     super::run::print_profile(engine.profile(false).context("the profile was on")?, point.cycles);
@@ -331,7 +332,7 @@ pub fn run(args: &Args) -> Result<()> {
             "{streams} streams: {:6.1} tok/s in all, {:5.1} per stream; cycle {:6.2} ms, GPU {:6.2} ms, inputs {:5.2} ms",
             point.total_tokens_per_second, point.stream_tokens_per_second, point.cycle_milliseconds, point.gpu_milliseconds, point.inputs_milliseconds
         );
-        journal::record(&args.journal, "bench", &point)?;
+        journal::record(shim, &args.journal, "bench", &point)?;
         if args.profile > 0 {
             engine.profile(true);
             for _ in 0..args.profile {
