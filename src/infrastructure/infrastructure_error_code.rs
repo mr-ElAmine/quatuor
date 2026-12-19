@@ -1,6 +1,7 @@
 use crate::domain::app_error::error_code_types::ErrorCode;
 use crate::infrastructure::console::console_error_code;
 use crate::infrastructure::files::files_error_code;
+use crate::infrastructure::gpu::gpu_error_code;
 
 /// The codes of every owner of this layer.
-pub const OWNERS: &[&[ErrorCode]] = &[console_error_code::ALL, files_error_code::ALL];
+pub const OWNERS: &[&[ErrorCode]] = &[console_error_code::ALL, files_error_code::ALL, gpu_error_code::ALL];

@@ -11,10 +11,12 @@ use std::thread;
 
 use anyhow::{Context, Result};
 
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::{GgmlType, dequantize};
 use crate::legacy::formats::repack;
-use crate::legacy::gpu::{Buffer, Gpu};
+use crate::legacy::gpu::Gpu;
 
 /// Byte alignment of every matrix and vector inside its arena.
 const ALIGN: usize = 256;
@@ -39,10 +41,10 @@ pub struct Matrix {
     pub scales: usize,
 }
 
-pub struct Weights {
-    pub codes: Buffer,
-    pub meta: Buffer,
-    pub vectors: Buffer,
+pub struct Weights<A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
+    pub codes: A::Buffer,
+    pub meta: A::Buffer,
+    pub vectors: A::Buffer,
     matrices: HashMap<String, Matrix>,
     /// Byte offset and length in floats of each vector.
     vectors_at: HashMap<String, (usize, usize)>,
@@ -73,10 +75,10 @@ fn is_matrix(info: &TensorInfo) -> bool {
     info.dims.len() >= 2 && info.row_len().is_multiple_of(256) && repack::shape(info.ty).is_ok()
 }
 
-impl Weights {
+impl<A: GpuInfrastructureInterface> Weights<A> {
     /// Loads the weights of the `layers` trunk layers and of the head, re-laying the
     /// matrices on all cores. `progress` gets the matrices done and their total.
-    pub fn load(gpu: &Gpu, gguf: &Gguf, layers: usize, progress: impl FnMut(usize, usize)) -> Result<Self> {
+    pub fn load(gpu: &Gpu<A>, gguf: &Gguf, layers: usize, progress: impl FnMut(usize, usize)) -> Result<Self> {
         let sources: Vec<Source<'_>> = gguf
             .tensors()
             .filter(|info| wanted(&info.name, layers))
@@ -92,7 +94,7 @@ impl Weights {
     }
 
     /// Puts `sources` on the GPU, re-laying the matrices on all cores.
-    pub fn from_sources(gpu: &Gpu, sources: &[Source<'_>], mut progress: impl FnMut(usize, usize)) -> Result<Self> {
+    pub fn from_sources(gpu: &Gpu<A>, sources: &[Source<'_>], mut progress: impl FnMut(usize, usize)) -> Result<Self> {
         let mut matrices = HashMap::new();
         let mut jobs: Vec<(&Source<'_>, Matrix)> = Vec::new();
         let mut vectors_at = HashMap::new();
@@ -125,7 +127,7 @@ impl Weights {
         let mut meta = gpu.buffer(meta_end.max(ALIGN))?;
         let mut vectors = gpu.buffer(vectors_end.max(ALIGN))?;
         {
-            let out = vectors.as_mut_slice::<f32>();
+            let out = gpu.view_mut::<f32>(&mut vectors);
             for &(info, at, count) in &vector_jobs {
                 dequantize(info.ty, info.bytes, &mut out[at / 4..at / 4 + count]);
             }
@@ -154,8 +156,8 @@ impl Weights {
                 });
             }
             drop(tx);
-            let codes_out = codes.as_mut_slice::<u32>();
-            let meta_out = meta.as_mut_slice::<u16>();
+            let codes_out = gpu.view_mut::<u32>(&mut codes);
+            let meta_out = gpu.view_mut::<u16>(&mut meta);
             let mut done = 0;
             for message in rx {
                 let (i, e, laid) = message?;
@@ -185,7 +187,7 @@ impl Weights {
         self.vectors_at.get(name).map(|&(at, _)| at).with_context(|| format!("no vector {name} on the GPU"))
     }
 
-    pub fn bytes(&self) -> usize {
-        self.codes.len_bytes() + self.meta.len_bytes() + self.vectors.len_bytes()
+    pub fn bytes(&self, gpu: &Gpu<A>) -> usize {
+        gpu.len_bytes(&self.codes) + gpu.len_bytes(&self.meta) + gpu.len_bytes(&self.vectors)
     }
 }

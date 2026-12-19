@@ -13,6 +13,7 @@ use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
 use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::gpu::metal;
 use crate::legacy::model::config::Config;
 use crate::legacy::reference::{Reference, argmax};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -278,7 +279,7 @@ pub fn run(args: &Args) -> Result<()> {
         Some(dir) => DraftConfig::read(dir)?.targets,
         None => Vec::new(),
     };
-    let mut engine = Engine::new(&gguf, 1, args.context, taps.clone(), captures, |done, total| eprint!("\rweights {done}/{total}"))?;
+    let mut engine = Engine::new(metal()?, &gguf, 1, args.context, taps.clone(), captures, |done, total| eprint!("\rweights {done}/{total}"))?;
     // The check compares with the exact CPU reference, and the verify test compares cycles of
     // 2 to 8 rows with cycles of one: in half precision, their kernels round differently and
     // can flip a near tie.
@@ -290,7 +291,7 @@ pub fn run(args: &Args) -> Result<()> {
     if let Some(dir) = &args.draft {
         let started = Instant::now();
         let mut draft = Draft::open(dir, &engine, 1, args.context, args.draft_vocab, !args.draft_bf16)?;
-        eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes() as f64 / 1e9, started.elapsed().as_secs_f64());
+        eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, started.elapsed().as_secs_f64());
         let threshold = args.threshold.unwrap_or_else(|| default_threshold(1));
         speculate(&mut engine, &mut draft, &tokenizer, &prompt, args.max_tokens, threshold, false)?;
         if args.profile > 0 {

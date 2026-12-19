@@ -7,7 +7,9 @@ use bytemuck::{Pod, Zeroable};
 use serde::Serialize;
 
 use super::Timing;
-use crate::legacy::gpu::{Bind, Gpu, Launch};
+use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::legacy::gpu::Gpu;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -31,12 +33,12 @@ pub struct BandwidthPoint {
 }
 
 /// Read bandwidth of the GPU over a buffer of `buffer_bytes`, for several thread grains.
-pub fn bandwidth(gpu: &Gpu, buffer_bytes: usize, repeats: usize) -> Result<Vec<BandwidthPoint>> {
+pub fn bandwidth<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, buffer_bytes: usize, repeats: usize) -> Result<Vec<BandwidthPoint>> {
     let pipeline = gpu.lab_pipeline("lab_read_stream")?;
     let mut source = gpu.buffer(buffer_bytes)?;
     // Real pages: an untouched zero-filled buffer would not exercise the memory.
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
-    for word in source.as_mut_slice::<u64>() {
+    for word in gpu.view_mut::<u64>(&mut source) {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         *word = state;
     }
@@ -48,11 +50,12 @@ pub fn bandwidth(gpu: &Gpu, buffer_bytes: usize, repeats: usize) -> Result<Vec<B
         }
         let sums = gpu.buffer(threads * 4)?;
         let params = StreamParams { vectors_per_thread: (bytes_per_thread / 16) as u32 };
+        let binds = [Bind::from(&source), Bind::from(&sums)];
         let mut samples = Vec::with_capacity(repeats);
         for _ in 0..repeats {
             let mut commands = gpu.commands()?;
-            commands.dispatch(&pipeline, &[Bind::from(&source), Bind::from(&sums)], Some(&params), Launch::linear(threads / 32, 32));
-            samples.push(commands.commit().wait()?.seconds());
+            gpu.dispatch(&mut commands, "", pipeline, &binds, Some(&params), Launch::linear(threads / 32, 32))?;
+            samples.push(gpu.finish(commands)?.seconds());
         }
         let timing = Timing::of(samples);
         points.push(BandwidthPoint { buffer_bytes, bytes_per_thread, threads, gigabytes_per_second: buffer_bytes as f64 / timing.best / 1e9, timing });
@@ -69,16 +72,16 @@ pub struct DispatchCost {
 }
 
 /// Fixed cost of a dispatch inside a command buffer, and of a whole command buffer round trip.
-pub fn dispatch_cost(gpu: &Gpu, dispatches: usize, repeats: usize) -> Result<DispatchCost> {
+pub fn dispatch_cost<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, dispatches: usize, repeats: usize) -> Result<DispatchCost> {
     let pipeline = gpu.lab_pipeline("lab_noop")?;
     let target = gpu.buffer(32 * 4)?;
     let run = |count: usize| -> Result<(f64, f64)> {
         let started = Instant::now();
         let mut commands = gpu.commands()?;
         for _ in 0..count {
-            commands.dispatch::<u32>(&pipeline, &[Bind::from(&target)], None, Launch::linear(1, 32));
+            gpu.dispatch::<u32>(&mut commands, "", pipeline, &[Bind::from(&target)], None, Launch::linear(1, 32))?;
         }
-        let timing = commands.commit().wait()?;
+        let timing = gpu.finish(commands)?;
         Ok((timing.seconds(), started.elapsed().as_secs_f64()))
     };
     let mut gpu_many = Vec::new();
@@ -116,7 +119,7 @@ pub struct Fluidity {
 /// timed on the host clock from its commit to its completion. Another application's GPU
 /// work waits about as long behind the work already queued, so this is a proxy of how fluid
 /// the display and the other applications stay. Prints the worst waits every 5 seconds.
-pub fn fluidity(gpu: &Gpu, seconds: f64, interval: Duration) -> Result<Fluidity> {
+pub fn fluidity<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, seconds: f64, interval: Duration) -> Result<Fluidity> {
     let pipeline = gpu.lab_pipeline("lab_noop")?;
     let target = gpu.buffer(32 * 4)?;
     let summary = |waits: &[f64], seconds: f64| {
@@ -144,8 +147,8 @@ pub fn fluidity(gpu: &Gpu, seconds: f64, interval: Duration) -> Result<Fluidity>
         }
         let sent = Instant::now();
         let mut commands = gpu.commands()?;
-        commands.dispatch::<u32>(&pipeline, &[Bind::from(&target)], None, Launch::linear(1, 32));
-        commands.commit().wait()?;
+        gpu.dispatch::<u32>(&mut commands, "", pipeline, &[Bind::from(&target)], None, Launch::linear(1, 32))?;
+        gpu.finish(commands)?;
         let wait = sent.elapsed().as_secs_f64();
         waits.push(wait);
         window.push(wait);
@@ -177,7 +180,7 @@ pub struct ArithmeticPeak {
 }
 
 /// Multiply-adds per second with every operand in registers: plain FMA, then the 8x8 matrix form.
-pub fn arithmetic_peak(gpu: &Gpu, repeats: usize) -> Result<Vec<ArithmeticPeak>> {
+pub fn arithmetic_peak<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, repeats: usize) -> Result<Vec<ArithmeticPeak>> {
     let threads = 1 << 18;
     let iterations = 1 << 14;
     let output = gpu.buffer(threads * 4)?;
@@ -197,8 +200,8 @@ pub fn arithmetic_peak(gpu: &Gpu, repeats: usize) -> Result<Vec<ArithmeticPeak>>
         let mut samples = Vec::with_capacity(repeats);
         for _ in 0..repeats {
             let mut commands = gpu.commands()?;
-            commands.dispatch(&pipeline, &[Bind::from(&output)], Some(&params), Launch::linear(threads / 256, 256));
-            samples.push(commands.commit().wait()?.seconds());
+            gpu.dispatch(&mut commands, "", pipeline, &[Bind::from(&output)], Some(&params), Launch::linear(threads / 256, 256))?;
+            samples.push(gpu.finish(commands)?.seconds());
         }
         let timing = Timing::of(samples);
         peaks.push(ArithmeticPeak {
@@ -212,13 +215,13 @@ pub fn arithmetic_peak(gpu: &Gpu, repeats: usize) -> Result<Vec<ArithmeticPeak>>
 }
 
 /// For each lane of a SIMD group, the (row, column) of the first of its two matrix elements.
-pub fn lane_map(gpu: &Gpu) -> Result<Vec<(usize, usize)>> {
+pub fn lane_map<A: GpuInfrastructureInterface>(gpu: &Gpu<A>) -> Result<Vec<(usize, usize)>> {
     let pipeline = gpu.lab_pipeline("lab_lane_probe")?;
     let output = gpu.buffer(64 * 4)?;
     let mut commands = gpu.commands()?;
-    commands.dispatch::<u32>(&pipeline, &[Bind::from(&output)], None, Launch::linear(1, 32));
-    commands.commit().wait()?;
-    let stored = output.as_slice::<f32>();
+    gpu.dispatch::<u32>(&mut commands, "", pipeline, &[Bind::from(&output)], None, Launch::linear(1, 32))?;
+    gpu.finish(commands)?;
+    let stored = gpu.view::<f32>(&output);
     let mut map = vec![(usize::MAX, usize::MAX); 32];
     for (index, value) in stored.iter().enumerate().take(64) {
         let value = *value as usize;

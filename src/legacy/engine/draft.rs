@@ -10,10 +10,13 @@ use anyhow::{Context, Result, ensure};
 
 use super::weights::{Source, Weights};
 use super::{Engine, MAX_ROWS, VERIFY_ROWS};
+use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::{D_BLOCK, D_EMBD, D_GROUPS, D_HEAD, D_KV, D_Q_PER_KV, D_TAPS, D_TOP, DraftRow, DraftStep, Step};
+use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::quant::{GgmlType, dequantize, quantize_q8_0};
 use crate::legacy::formats::safetensors::Safetensors;
-use crate::legacy::gpu::{Bind, Buffer, Commands, Launch};
+use crate::legacy::gpu::Commands;
 
 /// The name of the draft's vocabulary head among its weights.
 const HEAD: &str = "head.weight";
@@ -111,9 +114,9 @@ impl DraftConfig {
     }
 }
 
-pub struct Draft {
+pub struct Draft<A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
     pub config: DraftConfig,
-    weights: Weights,
+    weights: Weights<A>,
     /// The tokens of the draft's vocabulary head, in the order of its rows.
     head_ids: Vec<u32>,
     file: Safetensors,
@@ -122,51 +125,51 @@ pub struct Draft {
     filled: Vec<usize>,
     mask_row: Vec<f32>,
     /// `[slot][layer][position][256]`
-    keys: Buffer,
-    values: Buffer,
-    rope: Buffer,
-    h: Buffer,
-    hn: Buffer,
-    dynamic: Buffer,
-    xa: Buffer,
-    q: Buffer,
-    kb: Buffer,
-    vb: Buffer,
-    att: Buffer,
-    ao: Buffer,
-    gate: Buffer,
-    up: Buffer,
-    logits: Buffer,
-    top_index: Buffer,
-    top_value: Buffer,
-    log_sum: Buffer,
-    select: Buffer,
+    keys: A::Buffer,
+    values: A::Buffer,
+    rope: A::Buffer,
+    h: A::Buffer,
+    hn: A::Buffer,
+    dynamic: A::Buffer,
+    xa: A::Buffer,
+    q: A::Buffer,
+    kb: A::Buffer,
+    vb: A::Buffer,
+    att: A::Buffer,
+    ao: A::Buffer,
+    gate: A::Buffer,
+    up: A::Buffer,
+    logits: A::Buffer,
+    top_index: A::Buffer,
+    top_value: A::Buffer,
+    log_sum: A::Buffer,
+    select: A::Buffer,
     /// The selector's codebooks (bf16) for the head's tokens, in the order of its rows.
-    predecessor: Buffer,
-    successor: Buffer,
+    predecessor: A::Buffer,
+    successor: A::Buffer,
     /// Per block, the predecessor row (bf16) of its anchor, which may lie outside the head.
-    anchor_rows: Buffer,
+    anchor_rows: A::Buffer,
     /// Per block, the head rows of the chosen path and their probabilities.
-    chosen: Buffer,
-    chosen_probability: Buffer,
-    rows: Buffer,
-    ctx: Buffer,
-    ctx_n: Buffer,
-    kx: Buffer,
-    vx: Buffer,
-    ctx_rows: Buffer,
+    chosen: A::Buffer,
+    chosen_probability: A::Buffer,
+    rows: A::Buffer,
+    ctx: A::Buffer,
+    ctx_n: A::Buffer,
+    kx: A::Buffer,
+    vx: A::Buffer,
+    ctx_rows: A::Buffer,
 }
 
-fn floats(engine: &Engine<'_>, count: usize) -> Result<Buffer> {
+fn floats<A: GpuInfrastructureInterface>(engine: &Engine<'_, A>, count: usize) -> Result<A::Buffer> {
     engine.gpu().buffer(count.max(1) * 4)
 }
 
-impl Draft {
+impl<A: GpuInfrastructureInterface> Draft<A> {
     /// Loads the draft of `dir` for the `slots` streams of `engine`, with `context`
     /// positions each. Its vocabulary head keeps the target's rows of the tokens below
     /// `vocab` (all for 0) and of the control and user-defined tokens: tokens rank roughly by
     /// frequency.
-    pub fn open(dir: &Path, engine: &Engine<'_>, slots: usize, context: usize, vocab: usize, quantize: bool) -> Result<Self> {
+    pub fn open(dir: &Path, engine: &Engine<'_, A>, slots: usize, context: usize, vocab: usize, quantize: bool) -> Result<Self> {
         let config = DraftConfig::read(dir)?;
         ensure!(config.embd == engine.config.embd, "the draft's rows are {} wide, the target's {}", config.embd, engine.config.embd);
         let file = Safetensors::open(&dir.join("model.safetensors"))?;
@@ -267,8 +270,8 @@ impl Draft {
         })
     }
 
-    pub fn weight_bytes(&self) -> usize {
-        self.weights.bytes()
+    pub fn weight_bytes(&self, engine: &Engine<'_, A>) -> usize {
+        self.weights.bytes(engine.gpu())
     }
 
     /// Forgets the stream of `slot`.
@@ -278,37 +281,37 @@ impl Draft {
 
     /// The positions of `slot`'s stream, and with `kv` their keys and values: what `restore`
     /// needs to resume the stream there (`Engine::snapshot`).
-    pub fn snapshot(&self, slot: usize, kv: bool) -> DraftSnapshot {
+    pub fn snapshot(&self, engine: &Engine<'_, A>, slot: usize, kv: bool) -> DraftSnapshot {
         let filled = self.filled[slot];
         let (mut keys, mut values) = (Vec::new(), Vec::new());
         if kv {
             let row = self.config.kv_heads * self.config.head;
             for layer in 0..self.config.layers {
                 let at = (slot * self.config.layers + layer) * self.context * row;
-                keys.extend_from_slice(&self.keys.as_slice::<f32>()[at..at + filled * row]);
-                values.extend_from_slice(&self.values.as_slice::<f32>()[at..at + filled * row]);
+                keys.extend_from_slice(&engine.gpu().view::<f32>(&self.keys)[at..at + filled * row]);
+                values.extend_from_slice(&engine.gpu().view::<f32>(&self.values)[at..at + filled * row]);
             }
         }
         DraftSnapshot { filled, keys, values }
     }
 
     /// Resumes in `slot` the stream that `snapshot` closes (`Engine::restore`).
-    pub fn restore(&mut self, slot: usize, snapshot: &DraftSnapshot) {
+    pub fn restore(&mut self, engine: &Engine<'_, A>, slot: usize, snapshot: &DraftSnapshot) {
         if !snapshot.keys.is_empty() {
             let row = self.config.kv_heads * self.config.head;
             let len = snapshot.filled * row;
             for layer in 0..self.config.layers {
                 let at = (slot * self.config.layers + layer) * self.context * row;
                 let from = layer * len..(layer + 1) * len;
-                self.keys.as_mut_slice::<f32>()[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
-                self.values.as_mut_slice::<f32>()[at..at + len].copy_from_slice(&snapshot.values[from]);
+                engine.gpu().view_mut::<f32>(&mut self.keys)[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
+                engine.gpu().view_mut::<f32>(&mut self.values)[at..at + len].copy_from_slice(&snapshot.values[from]);
             }
         }
         self.filled[slot] = snapshot.filled;
     }
 
-    fn vector(&self, name: &str) -> Result<Bind<'_>> {
-        Ok(self.weights.vectors.at(self.weights.vector(name)?))
+    fn vector(&self, name: &str) -> Result<Bind<'_, A::Buffer>> {
+        Ok(Bind::new(&self.weights.vectors, self.weights.vector(name)?))
     }
 
     fn step(&self) -> DraftStep {
@@ -324,7 +327,7 @@ impl Draft {
 
     /// Adds to the KV cache of each `(slot, first, count)` the rows `first .. first + count`
     /// of the target's last cycle: the next `count` tokens of the slot's stream.
-    pub fn ingest(&mut self, engine: &Engine<'_>, entries: &[(usize, usize, usize)]) -> Result<()> {
+    pub fn ingest(&mut self, engine: &Engine<'_, A>, entries: &[(usize, usize, usize)]) -> Result<()> {
         let total: usize = entries.iter().map(|e| e.2).sum();
         ensure!(total <= MAX_ROWS, "a draft ingests up to {MAX_ROWS} rows at once");
         if total == 0 {
@@ -336,12 +339,19 @@ impl Draft {
             rows.extend((0..count).map(|i| DraftRow { slot: slot as u32, pos: (self.filled[slot] + i) as u32, first: 0, unused: 0 }));
             self.filled[slot] += count;
         }
-        self.ctx_rows.as_mut_slice::<DraftRow>()[..total].copy_from_slice(&rows);
+        engine.gpu().view_mut::<DraftRow>(&mut self.ctx_rows)[..total].copy_from_slice(&rows);
         let (e, width) = (self.config.embd, self.config.targets.len() * self.config.embd);
         let mut cmd = engine.commands()?;
         let mut at = 0;
         for &(_, first, count) in entries {
-            engine.linear_with(&mut cmd, &self.weights, "fc.weight", engine.captures().at(first * width * 4), self.ctx.at(at * e * 4), count)?;
+            engine.linear_with(
+                &mut cmd,
+                &self.weights,
+                "fc.weight",
+                Bind::new(engine.captures(), first * width * 4),
+                Bind::new(&self.ctx, at * e * 4),
+                count,
+            )?;
             at += count;
         }
         let step = self.step();
@@ -366,7 +376,7 @@ impl Draft {
                 (&self.values).into(),
             ];
             let step = DraftStep { layer: l as u32, ..step };
-            engine.dispatch(&mut cmd, "kv_store", &binds, step, Launch { groups: [total, self.config.kv_heads, 1], threads: [32, 1, 1], shared: 0 })?;
+            engine.dispatch(&mut cmd, "kv_store", &binds, step, Launch::new([total, self.config.kv_heads, 1], [32, 1, 1], 0))?;
         }
         engine.finish(cmd)?;
         Ok(())
@@ -375,13 +385,13 @@ impl Draft {
     /// Proposes the 7 tokens after the `anchor` of each `(slot, anchor)`: the anchor is the
     /// token after the last one ingested for the slot. Each proposal comes with the draft's
     /// probability of each of its tokens.
-    pub fn propose(&mut self, engine: &Engine<'_>, requests: &[(usize, u32)]) -> Result<Vec<Proposal>> {
+    pub fn propose(&mut self, engine: &Engine<'_, A>, requests: &[(usize, u32)]) -> Result<Vec<Proposal>> {
         let n = requests.len() * D_BLOCK;
         ensure!(n <= VERIFY_ROWS, "a draft runs up to {} blocks at once", VERIFY_ROWS / D_BLOCK);
         let e = self.config.embd;
         {
-            let h = self.h.as_mut_slice::<f32>();
-            let rows = self.rows.as_mut_slice::<DraftRow>();
+            let h = engine.gpu().view_mut::<f32>(&mut self.h);
+            let rows = engine.gpu().view_mut::<DraftRow>(&mut self.rows);
             for (b, &(slot, anchor)) in requests.iter().enumerate() {
                 ensure!(self.filled[slot] + D_BLOCK <= self.context, "the draft's cache of slot {slot} is full");
                 engine.embedding(anchor, &mut h[b * D_BLOCK * e..(b * D_BLOCK + 1) * e])?;
@@ -396,7 +406,7 @@ impl Draft {
         {
             let table = self.file.bytes(self.file.tensor("candidate_selector.predecessor_codebook")?);
             let width = self.config.rank * 2;
-            let anchors = self.anchor_rows.as_mut_slice::<u8>();
+            let anchors = engine.gpu().view_mut::<u8>(&mut self.anchor_rows);
             for (b, &(_, anchor)) in requests.iter().enumerate() {
                 anchors[b * width..(b + 1) * width].copy_from_slice(&table[anchor as usize * width..(anchor as usize + 1) * width]);
             }
@@ -427,8 +437,8 @@ impl Draft {
         let step = DraftStep { stride: self.config.rank as u32, ..step };
         engine.dispatch(&mut cmd, "draft_select", &binds, step, Launch::linear(requests.len(), 32))?;
         engine.finish(cmd)?;
-        let chosen = self.chosen.as_slice::<u32>();
-        let probability = self.chosen_probability.as_slice::<f32>();
+        let chosen = engine.gpu().view::<u32>(&self.chosen);
+        let probability = engine.gpu().view::<f32>(&self.chosen_probability);
         Ok((0..requests.len())
             .map(|b| {
                 let mut path = Proposal::default();
@@ -442,12 +452,12 @@ impl Draft {
     }
 
     /// One draft layer on the `n` block rows of `h`.
-    fn layer(&self, engine: &Engine<'_>, cmd: &mut Commands, l: usize, n: usize) -> Result<()> {
+    fn layer(&self, engine: &Engine<'_, A>, cmd: &mut Commands<A>, l: usize, n: usize) -> Result<()> {
         let c = &self.config;
         let p = format!("layers.{l}.");
         let step = DraftStep { layer: l as u32, ..self.step() };
         let w = &self.weights;
-        let conv = Launch { groups: [c.embd / 256, n, 1], threads: [256, 1, 1], shared: 0 };
+        let conv = Launch::new([c.embd / 256, n, 1], [256, 1, 1], 0);
         // Attention, between the two sides of its convolution.
         engine.dispatch(
             cmd,
@@ -463,16 +473,16 @@ impl Draft {
         engine.linear_with(cmd, w, &format!("{a}q_proj.weight"), &self.xa, &self.q, n)?;
         engine.linear_with(cmd, w, &format!("{a}k_proj.weight"), &self.xa, &self.kb, n)?;
         engine.linear_with(cmd, w, &format!("{a}v_proj.weight"), &self.xa, &self.vb, n)?;
-        let mut heads = |x: &Buffer, norm: &str, heads: usize, stride: usize| -> Result<()> {
+        let mut heads = |x: &A::Buffer, norm: &str, heads: usize, stride: usize| -> Result<()> {
             let step = DraftStep { heads: heads as u32, stride: stride as u32, ..step };
             let binds = [x.into(), self.vector(norm)?, (&self.rope).into(), (&self.rows).into()];
-            engine.dispatch(cmd, "head_norm_rope", &binds, step, Launch { groups: [n, heads, 1], threads: [32, 1, 1], shared: 0 })
+            engine.dispatch(cmd, "head_norm_rope", &binds, step, Launch::new([n, heads, 1], [32, 1, 1], 0))
         };
         heads(&self.q, &format!("{a}q_norm.weight"), c.heads, c.heads * c.head)?;
         heads(&self.kb, &format!("{a}k_norm.weight"), c.kv_heads, c.kv_heads * c.head)?;
         let binds =
             [(&self.q).into(), (&self.kb).into(), (&self.vb).into(), (&self.keys).into(), (&self.values).into(), (&self.rows).into(), (&self.att).into()];
-        engine.dispatch(cmd, "draft_attend", &binds, step, Launch { groups: [n, c.kv_heads, 1], threads: [32 * c.heads / c.kv_heads, 1, 1], shared: 0 })?;
+        engine.dispatch(cmd, "draft_attend", &binds, step, Launch::new([n, c.kv_heads, 1], [32 * c.heads / c.kv_heads, 1, 1], 0))?;
         engine.linear_with(cmd, w, &format!("{a}o_proj.weight"), &self.att, &self.ao, n)?;
         let finish = DraftStep { side: 1, accumulate: 1, ..step };
         engine.dispatch(cmd, "dyn_conv", &[(&self.ao).into(), (&self.dynamic).into(), base, (&self.h).into()], finish, conv)?;

@@ -11,6 +11,7 @@ use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::gpu::metal;
 use crate::legacy::lab::journal;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
@@ -247,7 +248,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let context = (prompts.iter().map(Vec::len).max().unwrap_or(0) + args.tokens + 2 * D_BLOCK).next_multiple_of(256);
     if let Some(dir) = &args.draft {
         let slots = slots.min(VERIFY_ROWS / D_BLOCK);
-        let mut engine = Engine::new(&gguf, slots, context, Vec::new(), DraftConfig::read(dir)?.targets, |_, _| ())?;
+        let mut engine = Engine::new(metal()?, &gguf, slots, context, Vec::new(), DraftConfig::read(dir)?.targets, |_, _| ())?;
         engine.set_half_experts(!args.exact);
         engine.set_half_dense(!args.exact);
         if let Some(rows) = args.tile_rows {
@@ -281,7 +282,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         return Ok(());
     }
-    let mut engine = Engine::new(&gguf, slots, context, Vec::new(), Vec::new(), |_, _| ())?;
+    let mut engine = Engine::new(metal()?, &gguf, slots, context, Vec::new(), Vec::new(), |_, _| ())?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     if let Some(rows) = args.tile_rows {

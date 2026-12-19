@@ -13,12 +13,15 @@ use std::time::Instant;
 use anyhow::{Context, Result, ensure};
 use bytemuck::Pod;
 
+use crate::domain::gpu::gpu_types::{Bind, GpuTiming, Launch};
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::{
     ATT_CHUNKS, ColumnParams, GROUP_SLICE, Group, IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, PLAN_PAIRS, Row, Step, TILE_PAIRS,
 };
+use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::formats::quant::dequantize;
-use crate::legacy::gpu::{Bind, Buffer, Commands, Gpu, GpuTiming, Launch, Pending};
+use crate::legacy::gpu::{Commands, Gpu, Pending};
 use crate::legacy::model::config::Config;
 use crate::legacy::reference::ple_rows;
 use weights::{Matrix, Weights};
@@ -98,98 +101,98 @@ fn stage_rows(n: usize, out_dim: usize) -> bool {
 const GDN_THREADS: usize = 512;
 
 /// The recurrent states and KV caches of every slot.
-struct State {
+struct State<A: GpuInfrastructureInterface> {
     /// `[slot][GDN layer][3][conv channels]`
-    conv: Buffer,
+    conv: A::Buffer,
     /// `[slot][GDN layer][value head][column][row]`
-    ssm: Buffer,
+    ssm: A::Buffer,
     /// `[slot][QSA layer][position][kv heads × head]`, half precision.
-    keys: Buffer,
-    values: Buffer,
+    keys: A::Buffer,
+    values: A::Buffer,
     /// `[slot][QSA layer][position][128]`, bf16: the indexer's raw keys.
-    index_keys: Buffer,
+    index_keys: A::Buffer,
     /// `[slot][QSA layer][block][128]`, bf16: the indexer's key of each complete block.
-    index_blocks: Buffer,
+    index_blocks: A::Buffer,
     /// `[slot][9][streams × embd]`
-    ple: Buffer,
+    ple: A::Buffer,
 }
 
 /// The activations of a cycle, sized for `MAX_ROWS` rows (the logits for `VERIFY_ROWS`).
-struct Activations {
-    res: Buffer,
-    xn: Buffer,
-    lo: Buffer,
-    act: Buffer,
-    gate: Buffer,
-    mixed: Buffer,
+struct Activations<A: GpuInfrastructureInterface> {
+    res: A::Buffer,
+    xn: A::Buffer,
+    lo: A::Buffer,
+    act: A::Buffer,
+    gate: A::Buffer,
+    mixed: A::Buffer,
     /// `mixed` in half precision, the input of the half-precision expert kernels.
-    mixed_h: Buffer,
-    out: Buffer,
+    mixed_h: A::Buffer,
+    out: A::Buffer,
     /// `qkvz`, `ba` and `co` keep each GDN layer's rows (`VERIFY_ROWS` per layer) in a
     /// verify cycle, from which a commit replays the accepted rows; the other cycles share
     /// one place for all layers.
-    qkvz: Buffer,
-    ba: Buffer,
-    co: Buffer,
+    qkvz: A::Buffer,
+    ba: A::Buffer,
+    co: A::Buffer,
     /// Per row of a cycle, from `gdn_prep`: (beta, decay) of each value head, and k.q of each
     /// key head.
-    gdn_gd: Buffer,
-    gdn_qk: Buffer,
-    gdn_y: Buffer,
+    gdn_gd: A::Buffer,
+    gdn_qk: A::Buffer,
+    gdn_y: A::Buffer,
     /// The normalized PLE rows of the cycle.
-    ple_stash: Buffer,
+    ple_stash: A::Buffer,
     /// `[row][capture][embd]`: the block inputs the draft reads.
-    captures: Buffer,
-    qg: Buffer,
-    kx: Buffer,
-    vx: Buffer,
-    queries: Buffer,
-    attn: Buffer,
+    captures: A::Buffer,
+    qg: A::Buffer,
+    kx: A::Buffer,
+    vx: A::Buffer,
+    queries: A::Buffer,
+    attn: A::Buffer,
     /// `[row][head][chunk][head dims]` and `[row][head][chunk]` (max, sum): the attention of
     /// each chunk of the positions a row attends, before `qsa_combine`.
-    attn_part: Buffer,
-    attn_ml: Buffer,
+    attn_part: A::Buffer,
+    attn_ml: A::Buffer,
     /// The indexer's projections, then its queries (bf16), the scores of each row's complete
     /// blocks and the list of the blocks it attends.
-    index_qraw: Buffer,
-    index_kraw: Buffer,
-    index_q: Buffer,
-    index_scores: Buffer,
-    index_lists: Buffer,
-    router: Buffer,
-    route: Buffer,
+    index_qraw: A::Buffer,
+    index_kraw: A::Buffer,
+    index_q: A::Buffer,
+    index_scores: A::Buffer,
+    index_lists: A::Buffer,
+    router: A::Buffer,
+    route: A::Buffer,
     /// The rows that get the head, and their final mixed rows side by side.
-    head_rows: Buffer,
-    head_in: Buffer,
-    shared_gate: Buffer,
-    experts: Buffer,
+    head_rows: A::Buffer,
+    head_in: A::Buffer,
+    shared_gate: A::Buffer,
+    experts: A::Buffer,
     /// `experts` in half precision, for the half-precision expert kernels.
-    experts_h: Buffer,
-    moe: Buffer,
-    shared_h: Buffer,
-    shared_u: Buffer,
+    experts_h: A::Buffer,
+    moe: A::Buffer,
+    shared_h: A::Buffer,
+    shared_u: A::Buffer,
     /// The plan of the grouped expert kernels (kernels/model.metal, moe_count).
-    plan: Buffer,
+    plan: A::Buffer,
     /// The steps of the plan: the pairs of each expert in each slice of the route, where they
     /// start in the plan, and the rank of each pair in its slice.
-    group_counts: Buffer,
-    group_base: Buffer,
-    group_ranks: Buffer,
+    group_counts: A::Buffer,
+    group_base: A::Buffer,
+    group_ranks: A::Buffer,
     /// The tiles of `expert_stage_*`: their count, then each as its expert's place in the plan
     /// and its rank among the expert's tiles.
-    group_tiles: Buffer,
+    group_tiles: A::Buffer,
     /// `[row][used][embd]`: each expert's weighted output, before their sum.
-    parts: Buffer,
-    shared: Buffer,
-    emb: Buffer,
-    ple_key: Buffer,
-    ple_value: Buffer,
-    logits: Buffer,
-    tokens: Buffer,
-    rows: Buffer,
-    groups: Buffer,
-    taps: Buffer,
-    none: Buffer,
+    parts: A::Buffer,
+    shared: A::Buffer,
+    emb: A::Buffer,
+    ple_key: A::Buffer,
+    ple_value: A::Buffer,
+    logits: A::Buffer,
+    tokens: A::Buffer,
+    rows: A::Buffer,
+    groups: A::Buffer,
+    taps: A::Buffer,
+    none: A::Buffer,
 }
 
 /// Where the time of a cycle went, in seconds.
@@ -205,11 +208,11 @@ pub struct CycleTime {
     pub gpu: f64,
 }
 
-pub struct Engine<'a> {
-    gpu: Gpu,
+pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
+    gpu: Gpu<A>,
     gguf: &'a Gguf,
     pub config: Config,
-    weights: Weights,
+    weights: Weights<A>,
     slots: usize,
     context: usize,
     /// The tokens of each slot's stream so far.
@@ -220,12 +223,12 @@ pub struct Engine<'a> {
     kind_index: Vec<usize>,
     /// For each GDN layer: the offsets, in floats, of its `ssm_dt.bias` and `ssm_a` among
     /// the vectors on the GPU.
-    gdn_vectors: Buffer,
+    gdn_vectors: A::Buffer,
     gdn_layers: usize,
     qsa_layers: usize,
-    state: State,
-    a: Activations,
-    rope: Buffer,
+    state: State<A>,
+    a: Activations<A>,
+    rope: A::Buffer,
     /// Layers after which the mean of the streams is kept.
     taps: Vec<usize>,
     /// Layers whose next layer's block input is kept for the draft.
@@ -235,7 +238,7 @@ pub struct Engine<'a> {
     verified: Option<Vec<(Group, usize)>>,
     /// The last `commit`, which the GPU may still run alongside the draft: `settle` waits
     /// for it before the CPU touches the state or the cycle buffers again.
-    committing: RefCell<Option<Pending>>,
+    committing: RefCell<Option<Pending<A>>>,
     /// When set, each dispatch runs in its own command buffer and its GPU time is added
     /// to its label: count and seconds.
     profile: RefCell<Option<BTreeMap<String, (usize, f64)>>>,
@@ -303,16 +306,24 @@ fn kind(name: &str) -> &str {
     }
 }
 
-fn floats(gpu: &Gpu, count: usize) -> Result<Buffer> {
+fn floats<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, count: usize) -> Result<A::Buffer> {
     gpu.buffer(count * 4)
 }
 
-impl<'a> Engine<'a> {
+impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// Loads the weights and allocates `slots` streams of `context` positions each.
     /// An engine of `slots` streams of `context` positions each. `taps`: layers whose stream
     /// mean `taps` returns; `captures`: layers whose next layer's block input `captures`
     /// returns, for the draft.
-    pub fn new(gguf: &'a Gguf, slots: usize, context: usize, taps: Vec<usize>, captures: Vec<usize>, progress: impl FnMut(usize, usize)) -> Result<Self> {
+    pub fn new(
+        adapter: A,
+        gguf: &'a Gguf,
+        slots: usize,
+        context: usize,
+        taps: Vec<usize>,
+        captures: Vec<usize>,
+        progress: impl FnMut(usize, usize),
+    ) -> Result<Self> {
         let config = Config::from_gguf(gguf)?;
         // Past the indexer's top_k tokens, QSA attends sparsely (kernels/model.metal, IDX_*).
         let indexer = context > config.attn.indexer_top_k;
@@ -324,7 +335,7 @@ impl<'a> Engine<'a> {
             );
             ensure!(context.is_multiple_of(IDX_BLOCK), "a context past {} positions is a multiple of {IDX_BLOCK}", at.indexer_top_k);
         }
-        let gpu = Gpu::new()?;
+        let gpu = Gpu::new(adapter);
         for (kernel, threads) in [("gdn_step", GDN_THREADS), ("qsa_prep", 576), ("argmax", 1024)] {
             let max = gpu.pipeline(kernel)?.max_threads_per_group();
             ensure!(max >= threads, "{kernel} runs {threads} threads per group, the GPU allows {max}");
@@ -462,7 +473,7 @@ impl<'a> Engine<'a> {
     }
 
     pub fn weight_bytes(&self) -> usize {
-        self.weights.bytes()
+        self.weights.bytes(&self.gpu)
     }
 
     /// The tokens of `slot`'s stream so far.
@@ -476,11 +487,11 @@ impl<'a> Engine<'a> {
         self.history[slot].clear();
         let g = &self.config.gdn;
         let conv = self.gdn_layers * (g.conv_kernel - 1) * g.conv_dim();
-        self.state.conv.as_mut_slice::<f32>()[slot * conv..(slot + 1) * conv].fill(0.0);
+        self.gpu.view_mut::<f32>(&mut self.state.conv)[slot * conv..(slot + 1) * conv].fill(0.0);
         let ssm = self.gdn_layers * g.value_heads * g.head * g.head;
-        self.state.ssm.as_mut_slice::<u16>()[slot * ssm..(slot + 1) * ssm].fill(0);
+        self.gpu.view_mut::<u16>(&mut self.state.ssm)[slot * ssm..(slot + 1) * ssm].fill(0);
         let ple = (self.config.ple.conv_kernel - 1) * self.config.ple.ngram * self.config.streams * self.config.embd;
-        self.state.ple.as_mut_slice::<f32>()[slot * ple..(slot + 1) * ple].fill(0.0);
+        self.gpu.view_mut::<f32>(&mut self.state.ple)[slot * ple..(slot + 1) * ple].fill(0.0);
         Ok(())
     }
 
@@ -499,7 +510,7 @@ impl<'a> Engine<'a> {
     pub fn snapshot(&self, slot: usize, kv: bool) -> Result<Snapshot> {
         self.settle()?;
         let (conv, ssm, ple) = self.state_sizes();
-        let part = |buffer: &Buffer, n: usize| buffer.as_slice::<f32>()[slot * n..(slot + 1) * n].to_vec();
+        let part = |buffer: &A::Buffer, n: usize| self.gpu.view::<f32>(&buffer)[slot * n..(slot + 1) * n].to_vec();
         let (mut keys, mut values, mut index_keys, mut index_blocks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         if kv {
             let row = self.config.attn.kv_heads * self.config.attn.head;
@@ -507,20 +518,20 @@ impl<'a> Engine<'a> {
             let len = positions * row;
             for layer in 0..self.qsa_layers {
                 let at = (slot * self.qsa_layers + layer) * self.context * row;
-                keys.extend_from_slice(&self.state.keys.as_slice::<u16>()[at..at + len]);
-                values.extend_from_slice(&self.state.values.as_slice::<u16>()[at..at + len]);
+                keys.extend_from_slice(&self.gpu.view::<u16>(&self.state.keys)[at..at + len]);
+                values.extend_from_slice(&self.gpu.view::<u16>(&self.state.values)[at..at + len]);
                 if self.indexer {
                     let at = (slot * self.qsa_layers + layer) * self.context * IDX_DIM;
-                    index_keys.extend_from_slice(&self.state.index_keys.as_slice::<u16>()[at..at + positions * IDX_DIM]);
+                    index_keys.extend_from_slice(&self.gpu.view::<u16>(&self.state.index_keys)[at..at + positions * IDX_DIM]);
                     let at = at / IDX_BLOCK;
-                    index_blocks.extend_from_slice(&self.state.index_blocks.as_slice::<u16>()[at..at + positions / IDX_BLOCK * IDX_DIM]);
+                    index_blocks.extend_from_slice(&self.gpu.view::<u16>(&self.state.index_blocks)[at..at + positions / IDX_BLOCK * IDX_DIM]);
                 }
             }
         }
         Ok(Snapshot {
             tokens: self.history[slot].clone(),
             conv: part(&self.state.conv, conv),
-            ssm: self.state.ssm.as_slice::<u16>()[slot * ssm..(slot + 1) * ssm].to_vec(),
+            ssm: self.gpu.view::<u16>(&self.state.ssm)[slot * ssm..(slot + 1) * ssm].to_vec(),
             ple: part(&self.state.ple, ple),
             keys,
             values,
@@ -536,9 +547,9 @@ impl<'a> Engine<'a> {
     pub fn restore(&mut self, slot: usize, snapshot: &Snapshot) -> Result<()> {
         self.settle()?;
         let (conv, ssm, ple) = self.state_sizes();
-        self.state.conv.as_mut_slice::<f32>()[slot * conv..(slot + 1) * conv].copy_from_slice(&snapshot.conv);
-        self.state.ssm.as_mut_slice::<u16>()[slot * ssm..(slot + 1) * ssm].copy_from_slice(&snapshot.ssm);
-        self.state.ple.as_mut_slice::<f32>()[slot * ple..(slot + 1) * ple].copy_from_slice(&snapshot.ple);
+        self.gpu.view_mut::<f32>(&mut self.state.conv)[slot * conv..(slot + 1) * conv].copy_from_slice(&snapshot.conv);
+        self.gpu.view_mut::<u16>(&mut self.state.ssm)[slot * ssm..(slot + 1) * ssm].copy_from_slice(&snapshot.ssm);
+        self.gpu.view_mut::<f32>(&mut self.state.ple)[slot * ple..(slot + 1) * ple].copy_from_slice(&snapshot.ple);
         if !snapshot.keys.is_empty() {
             let row = self.config.attn.kv_heads * self.config.attn.head;
             let positions = snapshot.tokens.len();
@@ -546,13 +557,14 @@ impl<'a> Engine<'a> {
             for layer in 0..self.qsa_layers {
                 let at = (slot * self.qsa_layers + layer) * self.context * row;
                 let from = layer * len..(layer + 1) * len;
-                self.state.keys.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
-                self.state.values.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.values[from]);
+                self.gpu.view_mut::<u16>(&mut self.state.keys)[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
+                self.gpu.view_mut::<u16>(&mut self.state.values)[at..at + len].copy_from_slice(&snapshot.values[from]);
                 if self.indexer {
                     let (len, at) = (positions * IDX_DIM, (slot * self.qsa_layers + layer) * self.context * IDX_DIM);
-                    self.state.index_keys.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.index_keys[layer * len..(layer + 1) * len]);
+                    self.gpu.view_mut::<u16>(&mut self.state.index_keys)[at..at + len].copy_from_slice(&snapshot.index_keys[layer * len..(layer + 1) * len]);
                     let (len, at) = (positions / IDX_BLOCK * IDX_DIM, at / IDX_BLOCK);
-                    self.state.index_blocks.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.index_blocks[layer * len..(layer + 1) * len]);
+                    self.gpu.view_mut::<u16>(&mut self.state.index_blocks)[at..at + len]
+                        .copy_from_slice(&snapshot.index_blocks[layer * len..(layer + 1) * len]);
                 }
             }
         }
@@ -568,13 +580,13 @@ impl<'a> Engine<'a> {
         ensure!(self.indexer, "the indexer runs past {} positions", self.config.attn.indexer_top_k);
         let (dim, heads, layer) = (IDX_DIM, IDX_HEADS, self.qsa_layers - 1);
         let il = (0..self.config.layers).filter(|&il| !self.config.recurrent[il]).last().context("a QSA layer")?;
-        let vectors = self.weights.vectors.as_slice::<f32>();
+        let vectors = self.gpu.view::<f32>(&self.weights.vectors);
         let vector = |name: &str| -> Result<&[f32]> {
             let at = self.weights.vector(&format!("blk.{il}.indexer.{name}.weight"))? / 4;
             Ok(&vectors[at..at + dim])
         };
         let (q_norm, k_norm) = (vector("q_norm")?, vector("k_norm")?);
-        let rope = self.rope.as_slice::<f32>();
+        let rope = self.gpu.view::<f32>(&self.rope);
         let bf = |x: f32| half::bf16::from_f32(x).to_bits();
         let widen = |h: u16| half::bf16::from_bits(h).to_f32();
         // RMS norm, scale and rotation of one head at `pos`, as the kernels do it.
@@ -592,9 +604,9 @@ impl<'a> Engine<'a> {
         };
         let near = |a: u16, b: u16| a.abs_diff(b) <= 1;
         let mut check = IndexerCheck::default();
-        let qraw = self.a.index_qraw.as_slice::<f32>();
-        let gpu_q = self.a.index_q.as_slice::<u16>();
-        let infos = self.a.rows.as_slice::<Row>();
+        let qraw = self.gpu.view::<f32>(&self.a.index_qraw);
+        let gpu_q = self.gpu.view::<u16>(&self.a.index_q);
+        let infos = self.gpu.view::<Row>(&self.a.rows);
         for &t in rows {
             for h in 0..heads {
                 let mut v = qraw[(t * heads + h) * dim..(t * heads + h + 1) * dim].to_vec();
@@ -607,8 +619,8 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let keys = &self.state.index_keys.as_slice::<u16>()[(slot * self.qsa_layers + layer) * self.context * dim..];
-        let blocks = &self.state.index_blocks.as_slice::<u16>()[(slot * self.qsa_layers + layer) * self.context / IDX_BLOCK * dim..];
+        let keys = &self.gpu.view::<u16>(&self.state.index_keys)[(slot * self.qsa_layers + layer) * self.context * dim..];
+        let blocks = &self.gpu.view::<u16>(&self.state.index_blocks)[(slot * self.qsa_layers + layer) * self.context / IDX_BLOCK * dim..];
         for b in 0..positions / IDX_BLOCK {
             let mut v: Vec<f32> =
                 (0..dim).map(|d| (0..IDX_BLOCK).map(|j| widen(keys[(b * IDX_BLOCK + j) * dim + d])).fold(0.0, |s, k| s + k) / IDX_BLOCK as f32).collect();
@@ -619,8 +631,8 @@ impl<'a> Engine<'a> {
                 check.block_far += usize::from(!near(blocks[b * dim + d], bf(x)));
             }
         }
-        let scores = self.a.index_scores.as_slice::<f32>();
-        let lists = self.a.index_lists.as_slice::<u32>();
+        let scores = self.gpu.view::<f32>(&self.a.index_scores);
+        let lists = self.gpu.view::<u32>(&self.a.index_lists);
         let width = self.context / IDX_BLOCK;
         for &t in rows {
             let complete = (infos[t].pos as usize + 1) / IDX_BLOCK;
@@ -648,13 +660,13 @@ impl<'a> Engine<'a> {
         // tail past IDX_TOP complete blocks, else over every position up to its own.
         let at = &self.config.attn;
         let (q_heads, head, kv_width) = (at.heads, at.head, at.kv_heads * at.head);
-        let queries = self.a.queries.as_slice::<f32>();
-        let qg = self.a.qg.as_slice::<f32>();
-        let attn = self.a.attn.as_slice::<f32>();
+        let queries = self.gpu.view::<f32>(&self.a.queries);
+        let qg = self.gpu.view::<f32>(&self.a.qg);
+        let attn = self.gpu.view::<f32>(&self.a.attn);
         let cache = (slot * self.qsa_layers + layer) * self.context * kv_width;
         let half = |h: &u16| half::f16::from_bits(*h).to_f32();
-        let kc: Vec<f32> = self.state.keys.as_slice::<u16>()[cache..cache + positions * kv_width].iter().map(half).collect();
-        let vc: Vec<f32> = self.state.values.as_slice::<u16>()[cache..cache + positions * kv_width].iter().map(half).collect();
+        let kc: Vec<f32> = self.gpu.view::<u16>(&self.state.keys)[cache..cache + positions * kv_width].iter().map(half).collect();
+        let vc: Vec<f32> = self.gpu.view::<u16>(&self.state.values)[cache..cache + positions * kv_width].iter().map(half).collect();
         for &t in rows.iter().step_by(8) {
             let pos = infos[t].pos as usize;
             let complete = (pos + 1) / IDX_BLOCK;
@@ -688,24 +700,24 @@ impl<'a> Engine<'a> {
     /// The final hidden state of row `t` of the last cycle, before the LM head.
     pub fn hidden(&self, t: usize) -> &[f32] {
         let e = self.config.embd;
-        &self.a.mixed.as_slice::<f32>()[t * e..(t + 1) * e]
+        &self.gpu.view::<f32>(&self.a.mixed)[t * e..(t + 1) * e]
     }
 
     /// The logits of row `t` of the last cycle.
     pub fn logits(&self, t: usize) -> &[f32] {
         let v = self.config.vocab;
-        &self.a.logits.as_slice::<f32>()[t * v..(t + 1) * v]
+        &self.gpu.view::<f32>(&self.a.logits)[t * v..(t + 1) * v]
     }
 
     /// The draft's inputs of the last cycle: `[row][capture][embd]`.
-    pub fn captures(&self) -> &Buffer {
+    pub fn captures(&self) -> &A::Buffer {
         &self.a.captures
     }
 
     /// The experts chosen for row `t` of the last cycle at layer `il`.
     pub fn routes(&self, il: usize, t: usize) -> Vec<u32> {
         let used = self.config.moe.used;
-        let all = self.a.route.as_slice::<u32>();
+        let all = self.gpu.view::<u32>(&self.a.route);
         let at = (il * MAX_ROWS + t) * used * 2;
         all[at..at + 2 * used].iter().step_by(2).copied().collect()
     }
@@ -713,7 +725,7 @@ impl<'a> Engine<'a> {
     /// The taps of row `t` of the last cycle: `[tap][embd]`.
     pub fn taps(&self, t: usize) -> &[f32] {
         let n = self.taps.len().max(1) * self.config.embd;
-        &self.a.taps.as_slice::<f32>()[t * n..(t + 1) * n]
+        &self.gpu.view::<f32>(&self.a.taps)[t * n..(t + 1) * n]
     }
 
     /// Runs one cycle on `rows` (slot, token): the rows of a slot must be consecutive, and
@@ -772,7 +784,7 @@ impl<'a> Engine<'a> {
         for il in 0..self.config.layers {
             if matches!(il, 1 | 4 | 10 | 20) {
                 // The GPU starts on the first layers while the next ones are encoded.
-                cmd.send()?;
+                self.gpu.send(&mut cmd)?;
             }
             if il == self.config.ple.layer {
                 self.ple(&mut cmd, il, n, groups.len(), verify)?;
@@ -787,7 +799,7 @@ impl<'a> Engine<'a> {
                     "capture",
                     &[(&self.a.mixed).into(), (&self.a.captures).into()],
                     step,
-                    Launch { groups: [self.config.embd / 256, n, 1], threads: [256, 1, 1], shared: 0 },
+                    Launch::new([self.config.embd / 256, n, 1], [256, 1, 1], 0),
                 )?;
             }
             if self.config.recurrent[il] {
@@ -807,7 +819,7 @@ impl<'a> Engine<'a> {
                     "hc_tap",
                     &[(&self.a.res).into(), (&self.a.taps).into()],
                     step,
-                    Launch { groups: [self.config.embd / 256, n, 1], threads: [256, 1, 1], shared: 0 },
+                    Launch::new([self.config.embd / 256, n, 1], [256, 1, 1], 0),
                 )?;
             }
         }
@@ -819,9 +831,9 @@ impl<'a> Engine<'a> {
             }
             Heads::Last => {
                 let last: Vec<u32> = groups.iter().map(|g| g.first + g.count - 1).collect();
-                self.a.head_rows.as_mut_slice::<u32>()[..last.len()].copy_from_slice(&last);
+                self.gpu.view_mut::<u32>(&mut self.a.head_rows)[..last.len()].copy_from_slice(&last);
                 let binds = [(&self.a.mixed).into(), (&self.a.head_in).into(), (&self.a.head_rows).into()];
-                let launch = Launch { groups: [self.config.embd / 256, last.len(), 1], threads: [256, 1, 1], shared: 0 };
+                let launch = Launch::new([self.config.embd / 256, last.len(), 1], [256, 1, 1], 0);
                 self.dispatch(&mut cmd, "gather_rows", &binds, Step::default(), launch)?;
                 self.linear(&mut cmd, "output.weight", &self.a.head_in, &self.a.logits, last.len())?;
                 last.len()
@@ -831,10 +843,10 @@ impl<'a> Engine<'a> {
         self.dispatch(&mut cmd, "argmax", &[(&self.a.logits).into(), (&self.a.tokens).into()], step, Launch::linear(headed, 1024))?;
         let encode = begun.elapsed().as_secs_f64() - inputs;
         let timing = self.finish(cmd)?;
-        crate::legacy::gpu::recorder::record(|| serde_json::json!({"event": "cycle_end", "tokens": &self.a.tokens.as_slice::<u32>()[..headed]}));
+        crate::legacy::gpu::recorder::record(|| serde_json::json!({"event": "cycle_end", "tokens": &self.gpu.view::<u32>(&self.a.tokens)[..headed]}));
         let wait = begun.elapsed().as_secs_f64() - inputs - encode;
         let time = CycleTime { inputs, encode, wait, gpu: timing.seconds() };
-        Ok((time, self.a.tokens.as_slice::<u32>()[..headed].to_vec()))
+        Ok((time, self.gpu.view::<u32>(&self.a.tokens)[..headed].to_vec()))
     }
 
     /// Writes the CPU-side inputs: the embedding of each row into its streams, the PLE table
@@ -848,7 +860,7 @@ impl<'a> Engine<'a> {
         for (&(_, token), table_rows) in rows.iter().zip(&ple) {
             self.ask_rows(token, table_rows)?;
         }
-        let res = self.a.res.as_mut_slice::<f32>();
+        let res = self.gpu.view_mut::<f32>(&mut self.a.res);
         let mut row = vec![0f32; e];
         for (t, &(_, token)) in rows.iter().enumerate() {
             dequantize(embd.ty, self.gguf.row_bytes(embd, token as usize, 1), &mut row);
@@ -857,14 +869,14 @@ impl<'a> Engine<'a> {
             }
         }
         let head = self.config.ple.head;
-        let emb = self.a.emb.as_mut_slice::<f32>();
+        let emb = self.gpu.view_mut::<f32>(&mut self.a.emb);
         for (t, table_rows) in ple.iter().enumerate() {
             for (h, &table_row) in table_rows.iter().enumerate() {
                 dequantize(table.ty, self.gguf.row_bytes(table, table_row, 1), &mut emb[t * e + h * head..][..head]);
             }
         }
-        self.a.rows.as_mut_slice::<Row>()[..infos.len()].copy_from_slice(infos);
-        self.a.groups.as_mut_slice::<Group>()[..groups.len()].copy_from_slice(groups);
+        self.gpu.view_mut::<Row>(&mut self.a.rows)[..infos.len()].copy_from_slice(infos);
+        self.gpu.view_mut::<Group>(&mut self.a.groups)[..groups.len()].copy_from_slice(groups);
         Ok(())
     }
 
@@ -890,7 +902,7 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    pub(crate) fn dispatch<P: Pod>(&self, cmd: &mut Commands, kernel: &str, binds: &[Bind<'_>], params: P, launch: Launch) -> Result<()> {
+    pub(crate) fn dispatch<P: Pod>(&self, cmd: &mut Commands<A>, kernel: &str, binds: &[Bind<'_, A::Buffer>], params: P, launch: Launch) -> Result<()> {
         self.labelled(cmd, kernel, kernel, binds, params, launch)
     }
 
@@ -925,21 +937,19 @@ impl<'a> Engine<'a> {
         self.skipped = labels;
     }
 
-    fn labelled<P: Pod>(&self, cmd: &mut Commands, label: &str, kernel: &str, binds: &[Bind<'_>], params: P, launch: Launch) -> Result<()> {
+    fn labelled<P: Pod>(&self, cmd: &mut Commands<A>, label: &str, kernel: &str, binds: &[Bind<'_, A::Buffer>], params: P, launch: Launch) -> Result<()> {
         if self.skipped.iter().any(|s| label.contains(s.as_str())) {
             cmd.skip();
             return Ok(());
         }
         let pipeline = self.gpu.pipeline(kernel)?;
-        let threads: usize = launch.threads.iter().product();
+        let threads: usize = launch.threads().iter().product();
         ensure!(threads <= pipeline.max_threads_per_group(), "{kernel}: {threads} threads per group, at most {}", pipeline.max_threads_per_group());
-        cmd.label(label);
-        cmd.dispatch(&pipeline, binds, Some(&params), launch);
-        Ok(())
+        self.gpu.dispatch(cmd, label, pipeline, binds, Some(&params), launch)
     }
 
     /// A command buffer, timed dispatch by dispatch in profile mode.
-    pub(crate) fn commands(&self) -> Result<Commands> {
+    pub(crate) fn commands(&self) -> Result<Commands<A>> {
         match self.profile.borrow().is_some() {
             true => self.gpu.timed_commands(PROFILED_DISPATCHES),
             false => self.gpu.commands(),
@@ -949,16 +959,16 @@ impl<'a> Engine<'a> {
     /// Waits for the GPU to finish the last `commit`.
     fn settle(&self) -> Result<()> {
         match self.committing.borrow_mut().take() {
-            Some(pending) => pending.wait().map(|_| ()),
+            Some(pending) => self.gpu.wait(pending).map(|_| ()),
             None => Ok(()),
         }
     }
 
     /// Runs `cmd` and waits for it; in profile mode, adds its dispatches to the profile.
-    pub(crate) fn finish(&self, cmd: Commands) -> Result<GpuTiming> {
-        let timing = cmd.commit().wait()?;
+    pub(crate) fn finish(&self, cmd: Commands<A>) -> Result<GpuTiming> {
+        let timing = self.gpu.finish(cmd)?;
         if let Some(profile) = self.profile.borrow_mut().as_mut() {
-            for (label, seconds) in &timing.dispatches {
+            for (label, seconds) in timing.dispatches().unwrap_or_default() {
                 let entry = profile.entry(label.clone()).or_insert((0, 0.0));
                 entry.0 += 1;
                 entry.1 += seconds;
@@ -967,11 +977,11 @@ impl<'a> Engine<'a> {
         Ok(timing)
     }
 
-    fn vector(&self, name: &str) -> Result<Bind<'_>> {
-        Ok(self.weights.vectors.at(self.weights.vector(name)?))
+    fn vector(&self, name: &str) -> Result<Bind<'_, A::Buffer>> {
+        Ok(Bind::new(&self.weights.vectors, self.weights.vector(name)?))
     }
 
-    pub(crate) fn gpu(&self) -> &Gpu {
+    pub(crate) fn gpu(&self) -> &Gpu<A> {
         &self.gpu
     }
 
@@ -979,8 +989,8 @@ impl<'a> Engine<'a> {
         self.gguf
     }
 
-    fn codes(&self, m: &Matrix) -> (Bind<'_>, Bind<'_>) {
-        (self.weights.codes.at(m.codes), self.weights.meta.at(m.meta))
+    fn codes(&self, m: &Matrix) -> (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) {
+        (Bind::new(&self.weights.codes, m.codes), Bind::new(&self.weights.meta, m.meta))
     }
 
     /// The token embedding row of `token`, in f32.
@@ -991,7 +1001,10 @@ impl<'a> Engine<'a> {
     }
 
     /// `y = x W^T` for the `n` rows of `x`, `W` the trunk's or the head's matrix `name`.
-    fn linear<'b>(&self, cmd: &mut Commands, name: &str, x: impl Into<Bind<'b>>, y: impl Into<Bind<'b>>, n: usize) -> Result<()> {
+    fn linear<'b>(&self, cmd: &mut Commands<A>, name: &str, x: impl Into<Bind<'b, A::Buffer>>, y: impl Into<Bind<'b, A::Buffer>>, n: usize) -> Result<()>
+    where
+        A::Buffer: 'b,
+    {
         self.linear_with(cmd, &self.weights, name, x, y, n)
     }
 
@@ -999,18 +1012,21 @@ impl<'a> Engine<'a> {
     /// rows, on matrix tiles when the format has them, else by column kernels of up to 8 rows.
     pub(crate) fn linear_with<'b>(
         &self,
-        cmd: &mut Commands,
-        weights: &Weights,
+        cmd: &mut Commands<A>,
+        weights: &Weights<A>,
         name: &str,
-        x: impl Into<Bind<'b>>,
-        y: impl Into<Bind<'b>>,
+        x: impl Into<Bind<'b, A::Buffer>>,
+        y: impl Into<Bind<'b, A::Buffer>>,
         n: usize,
-    ) -> Result<()> {
-        let (x, y): (Bind<'_>, Bind<'_>) = (x.into(), y.into());
+    ) -> Result<()>
+    where
+        A::Buffer: 'b,
+    {
+        let (x, y): (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) = (x.into(), y.into());
         let m = weights.matrix(name)?;
         let groups = m.out_pad / 32;
         let blocks = m.in_dim / 256;
-        let (codes, meta) = (weights.codes.at(m.codes), weights.meta.at(m.meta));
+        let (codes, meta) = (Bind::new(&weights.codes, m.codes), Bind::new(&weights.meta, m.meta));
         let params = |rows: usize| ColumnParams {
             in_dim: m.in_dim as u32,
             out_dim: m.out_dim as u32,
@@ -1022,7 +1038,7 @@ impl<'a> Engine<'a> {
             used: 1,
         };
         // Rows `first..first + count`, by groups of up to 8 rows of the column kernel.
-        let columns = |cmd: &mut Commands, first: usize, count: usize| -> Result<()> {
+        let columns = |cmd: &mut Commands<A>, first: usize, count: usize| -> Result<()> {
             let mut done = 0;
             while done < count {
                 let part = (count - done).min(8);
@@ -1030,7 +1046,7 @@ impl<'a> Engine<'a> {
                 let kernel = format!("column_{}_r{r}", m.kernel);
                 let most = self.gpu.pipeline(&kernel)?.max_threads_per_group() / 32;
                 let sgs = (512 / groups).clamp(4, 32).min(blocks).min(16384 / (r * 128)).min(most).max(1);
-                let launch = Launch { groups: [groups, 1, 1], threads: [32 * sgs, 1, 1], shared: sgs * r * 32 * 4 };
+                let launch = Launch::new([groups, 1, 1], [32 * sgs, 1, 1], sgs * r * 32 * 4);
                 let label = format!("{} {kernel}", kind(name));
                 let at = first + done;
                 let (xs, ys) = (x.at(at * m.in_dim * 4), y.at(at * m.out_dim * 4));
@@ -1048,14 +1064,14 @@ impl<'a> Engine<'a> {
         if half && stage_rows(n, m.out_dim) && m.out_dim >= 256 && m.in_dim <= 4096 {
             let kernel = format!("column_stage_{}", m.kernel);
             let label = format!("{} {kernel}", kind(name));
-            let launch = Launch { groups: [n.div_ceil(64), groups.div_ceil(2), 1], threads: [128, 1, 1], shared: 0 };
+            let launch = Launch::new([n.div_ceil(64), groups.div_ceil(2), 1], [128, 1, 1], 0);
             return self.labelled(cmd, &label, &kernel, &[codes, meta, x, y, (&self.a.none).into()], params(n), launch);
         }
-        let tiles = |cmd: &mut Commands, first: usize, count: usize| -> Result<()> {
+        let tiles = |cmd: &mut Commands<A>, first: usize, count: usize| -> Result<()> {
             let tiles = if count <= 8 { 1 } else { 2 };
             let sgs = if groups < 128 { 8 } else { 4 }.min(blocks);
             let shared = if sgs > 1 { sgs * tiles * 4 * 64 * 4 } else { 0 };
-            let launch = Launch { groups: [count.div_ceil(8 * tiles), groups, 1], threads: [32 * sgs, 1, 1], shared };
+            let launch = Launch::new([count.div_ceil(8 * tiles), groups, 1], [32 * sgs, 1, 1], shared);
             let kernel = format!("column_frag_{}_rb{tiles}{}", m.kernel, if half { "_h" } else { "" });
             let label = format!("{} {kernel}", kind(name));
             let (xs, ys) = (x.at(first * m.in_dim * 4), y.at(first * m.out_dim * 4));
@@ -1078,17 +1094,11 @@ impl<'a> Engine<'a> {
     }
 
     /// The hyper-connection mixer: the block input `mixed` and, in `lo`, the inject weights.
-    fn hc_mix(&self, cmd: &mut Commands, norm: &str, down: &str, up: &str, n: usize) -> Result<()> {
+    fn hc_mix(&self, cmd: &mut Commands<A>, norm: &str, down: &str, up: &str, n: usize) -> Result<()> {
         let a = &self.a;
         let c = &self.config;
         let step = Step { eps: c.eps, ..Step::default() };
-        self.dispatch(
-            cmd,
-            "hc_norm",
-            &[(&a.res).into(), self.vector(norm)?, (&a.xn).into()],
-            step,
-            Launch { groups: [c.streams, n, 1], threads: [256, 1, 1], shared: 0 },
-        )?;
+        self.dispatch(cmd, "hc_norm", &[(&a.res).into(), self.vector(norm)?, (&a.xn).into()], step, Launch::new([c.streams, n, 1], [256, 1, 1], 0))?;
         self.linear(cmd, down, &a.xn, &a.lo, n)?;
         let d = self.weights.matrix(down)?;
         let scale = 1.0 / c.streams as f32;
@@ -1096,18 +1106,18 @@ impl<'a> Engine<'a> {
         self.dispatch(cmd, "hc_act", &[(&a.lo).into(), (&a.act).into()], step, Launch::linear(n, c.hc_rank))?;
         self.linear(cmd, up, &a.act, &a.gate, n)?;
         let binds = [(&a.xn).into(), (&a.gate).into(), (&a.mixed).into(), (&a.mixed_h).into()];
-        self.dispatch(cmd, "hc_mix", &binds, step, Launch { groups: [c.embd / 256, n, 1], threads: [256, 1, 1], shared: 0 })
+        self.dispatch(cmd, "hc_mix", &binds, step, Launch::new([c.embd / 256, n, 1], [256, 1, 1], 0))
     }
 
     /// Adds the block output to the streams, with the inject weights of the mixer `down`.
-    fn combine(&self, cmd: &mut Commands, down: &str, ffn: bool, n: usize) -> Result<()> {
+    fn combine(&self, cmd: &mut Commands<A>, down: &str, ffn: bool, n: usize) -> Result<()> {
         let a = &self.a;
         let c = &self.config;
         let d = self.weights.matrix(down)?;
         let step = Step { width: d.out_dim as u32, rank: c.hc_rank as u32, scale: 1.0 / c.streams as f32, ..Step::default() };
         let (kernel, out) = if ffn { ("hc_combine_shared", &a.moe) } else { ("hc_combine", &a.out) };
         let binds = [(&a.res).into(), out.into(), (&a.lo).into(), (&a.shared).into(), (&a.shared_gate).into()];
-        self.dispatch(cmd, kernel, &binds, step, Launch { groups: [c.embd / 256, n, 1], threads: [256, 1, 1], shared: 0 })
+        self.dispatch(cmd, kernel, &binds, step, Launch::new([c.embd / 256, n, 1], [256, 1, 1], 0))
     }
 
     /// The byte offsets of GDN layer `k`'s rows in `qkvz`, `ba` and `co`.
@@ -1119,12 +1129,12 @@ impl<'a> Engine<'a> {
         (rows * (g.conv_dim() + g.value_dim()), rows * 2 * g.value_heads, rows * g.conv_dim())
     }
 
-    fn gdn(&self, cmd: &mut Commands, il: usize, n: usize, groups: usize, verify: u32) -> Result<()> {
+    fn gdn(&self, cmd: &mut Commands<A>, il: usize, n: usize, groups: usize, verify: u32) -> Result<()> {
         let a = &self.a;
         let p = format!("blk.{il}.");
         let k = self.kind_index[il];
         let (at_qkvz, at_ba, at_co) = self.gdn_rows(k, verify);
-        let (qkvz, ba, co) = (a.qkvz.at(at_qkvz), a.ba.at(at_ba), a.co.at(at_co));
+        let (qkvz, ba, co) = (Bind::new(&a.qkvz, at_qkvz), Bind::new(&a.ba, at_ba), Bind::new(&a.co, at_co));
         self.linear(cmd, &format!("{p}attn_qkv_gate.weight"), &a.mixed, qkvz, n)?;
         cmd.overlap();
         self.linear(cmd, &format!("{p}ssm_beta_alpha.weight"), &a.mixed, ba, n)?;
@@ -1132,14 +1142,14 @@ impl<'a> Engine<'a> {
         let step =
             Step { layer: k as u32, layers: self.gdn_layers as u32, eps: self.config.eps, scale: 1.0 / (g.head as f32).sqrt(), verify, ..Step::default() };
         let binds = [qkvz, self.vector(&format!("{p}ssm_conv1d.weight"))?, (&self.state.conv).into(), co, (&a.groups).into()];
-        self.dispatch(cmd, "gdn_conv", &binds, step, Launch { groups: [g.conv_dim() / 256, groups, 1], threads: [256, 1, 1], shared: 0 })?;
+        self.dispatch(cmd, "gdn_conv", &binds, step, Launch::new([g.conv_dim() / 256, groups, 1], [256, 1, 1], 0))?;
         let (gd, qk) = ((&a.gdn_gd).into(), (&a.gdn_qk).into());
         let binds = [co, ba, self.vector(&format!("{p}ssm_dt.bias"))?, self.vector(&format!("{p}ssm_a"))?, gd, qk];
         self.dispatch(cmd, "gdn_prep", &binds, step, Launch::linear(n, 32 * g.key_heads))?;
         let binds = [co, gd, qk, (&self.state.ssm).into(), (&a.gdn_y).into(), (&a.groups).into()];
-        self.dispatch(cmd, "gdn_step", &binds, step, Launch { groups: [g.value_heads, groups, 1], threads: [GDN_THREADS, 1, 1], shared: 0 })?;
+        self.dispatch(cmd, "gdn_step", &binds, step, Launch::new([g.value_heads, groups, 1], [GDN_THREADS, 1, 1], 0))?;
         let binds = [qkvz, self.vector(&format!("{p}ssm_norm.weight"))?, (&a.gdn_y).into()];
-        self.dispatch(cmd, "gdn_gate", &binds, step, Launch { groups: [n, g.value_heads, 1], threads: [32, 1, 1], shared: 0 })?;
+        self.dispatch(cmd, "gdn_gate", &binds, step, Launch::new([n, g.value_heads, 1], [32, 1, 1], 0))?;
         self.linear(cmd, &format!("{p}ssm_out.weight"), &a.gdn_y, &a.out, n)
     }
 
@@ -1162,7 +1172,7 @@ impl<'a> Engine<'a> {
         if groups.is_empty() {
             return Ok(());
         }
-        self.a.groups.as_mut_slice::<Group>()[..groups.len()].copy_from_slice(&groups);
+        self.gpu.view_mut::<Group>(&mut self.a.groups)[..groups.len()].copy_from_slice(&groups);
         let (a, c) = (&self.a, &self.config);
         let g = &c.gdn;
         // A profile times each dispatch on the main queue.
@@ -1170,31 +1180,25 @@ impl<'a> Engine<'a> {
         let mut cmd = if side { self.gpu.side_commands()? } else { self.commands()? };
         let step = Step { width: VERIFY_ROWS as u32, layers: self.gdn_layers as u32, eps: c.eps, ..Step::default() };
         let binds = [(&a.qkvz).into(), (&self.state.conv).into(), (&a.groups).into()];
-        self.dispatch(
-            &mut cmd,
-            "gdn_conv_commit",
-            &binds,
-            step,
-            Launch { groups: [g.conv_dim() / 256, groups.len(), self.gdn_layers], threads: [256, 1, 1], shared: 0 },
-        )?;
+        self.dispatch(&mut cmd, "gdn_conv_commit", &binds, step, Launch::new([g.conv_dim() / 256, groups.len(), self.gdn_layers], [256, 1, 1], 0))?;
         let binds = [(&a.co).into(), (&a.ba).into(), (&self.weights.vectors).into(), (&self.gdn_vectors).into(), (&self.state.ssm).into(), (&a.groups).into()];
-        let launch = Launch { groups: [g.value_heads, groups.len(), self.gdn_layers], threads: [GDN_THREADS, 1, 1], shared: 0 };
+        let launch = Launch::new([g.value_heads, groups.len(), self.gdn_layers], [GDN_THREADS, 1, 1], 0);
         self.dispatch(&mut cmd, "gdn_replay", &binds, step, launch)?;
         let binds = [(&self.state.ple).into(), (&a.ple_stash).into(), (&a.groups).into()];
         let width = c.streams * c.embd;
-        self.dispatch(&mut cmd, "ple_commit", &binds, Step::default(), Launch { groups: [width / 256, groups.len(), 1], threads: [256, 1, 1], shared: 0 })?;
+        self.dispatch(&mut cmd, "ple_commit", &binds, Step::default(), Launch::new([width / 256, groups.len(), 1], [256, 1, 1], 0))?;
         // The next use of the state waits for the replay: on the side queue, the GPU runs it
         // while the draft ingests the rows and proposes the next blocks. A profile waits.
         if self.profile.borrow().is_some() {
             self.finish(cmd)?;
         } else {
-            *self.committing.borrow_mut() = Some(cmd.commit());
+            *self.committing.borrow_mut() = Some(self.gpu.commit(cmd));
         }
         Ok(())
     }
 
     /// A QSA layer on `n` rows, whose rows have at most `blocks` complete blocks.
-    fn qsa(&self, cmd: &mut Commands, il: usize, n: usize, blocks: usize) -> Result<()> {
+    fn qsa(&self, cmd: &mut Commands<A>, il: usize, n: usize, blocks: usize) -> Result<()> {
         let a = &self.a;
         let p = format!("blk.{il}.");
         self.linear(cmd, &format!("{p}attn_q.weight"), &a.mixed, &a.qg, n)?;
@@ -1251,7 +1255,7 @@ impl<'a> Engine<'a> {
             self.dispatch(cmd, "qsa_index_pool", &binds, step, Launch::linear(n, 32))?;
             if blocks > IDX_TOP {
                 let binds = [(&a.index_q).into(), (&self.state.index_blocks).into(), (&a.index_scores).into(), (&a.rows).into()];
-                let launch = Launch { groups: [blocks.div_ceil(128), n, 1], threads: [128, 1, 1], shared: 0 };
+                let launch = Launch::new([blocks.div_ceil(128), n, 1], [128, 1, 1], 0);
                 self.dispatch(cmd, "qsa_index_score", &binds, step, launch)?;
                 let binds = [(&a.index_scores).into(), (&a.index_lists).into(), (&a.rows).into()];
                 self.dispatch(cmd, "qsa_index_select", &binds, step, Launch::linear(n, 256))?;
@@ -1273,15 +1277,15 @@ impl<'a> Engine<'a> {
             (&a.qg).into(),
             (&a.attn).into(),
         ];
-        self.dispatch(cmd, "qsa_attend", &binds, step, Launch { groups: [at.kv_heads, n, chunks], threads: [32, 1, 1], shared: 0 })?;
+        self.dispatch(cmd, "qsa_attend", &binds, step, Launch::new([at.kv_heads, n, chunks], [32, 1, 1], 0))?;
         if chunks > 1 {
             let binds = [(&a.attn_part).into(), (&a.attn_ml).into(), (&a.qg).into(), (&a.attn).into()];
-            self.dispatch(cmd, "qsa_combine", &binds, step, Launch { groups: [at.heads, n, 1], threads: [32, 1, 1], shared: 0 })?;
+            self.dispatch(cmd, "qsa_combine", &binds, step, Launch::new([at.heads, n, 1], [32, 1, 1], 0))?;
         }
         self.linear(cmd, &format!("{p}attn_output.weight"), &a.attn, &a.out, n)
     }
 
-    fn ffn(&self, cmd: &mut Commands, il: usize, n: usize) -> Result<()> {
+    fn ffn(&self, cmd: &mut Commands<A>, il: usize, n: usize) -> Result<()> {
         let a = &self.a;
         let p = format!("blk.{il}.");
         let used = self.config.moe.used;
@@ -1289,7 +1293,7 @@ impl<'a> Engine<'a> {
         // The shared expert depends on `mixed` alone: it runs alongside the routed experts.
         let activate = self.shared_gate_up(cmd, &p, n)?;
         // Each layer keeps its routes for the cycle: `routes` reads them afterwards.
-        let route = a.route.at(il * MAX_ROWS * used * 2 * 4);
+        let route = Bind::new(&a.route, il * MAX_ROWS * used * 2 * 4);
         let binds = [(&a.router).into(), (&a.mixed).into(), self.vector(&format!("{p}ffn_gate_inp_shexp.weight"))?, route, (&a.shared_gate).into()];
         self.dispatch(cmd, "moe_route", &binds, Step::default(), Launch::linear(n, 256))?;
         if let Some(total) = activate {
@@ -1313,7 +1317,7 @@ impl<'a> Engine<'a> {
         };
         let ((gc, gm), (uc, um), (dc, dm)) = (self.codes(&gate), self.codes(&up), self.codes(&down));
         let (h, x, mid) = if self.half_experts { ("h_", &a.mixed_h, &a.experts_h) } else { ("", &a.mixed, &a.experts) };
-        let shared_down = |cmd: &mut Commands| {
+        let shared_down = |cmd: &mut Commands<A>| {
             cmd.overlap();
             self.linear(cmd, &format!("{p}ffn_down_shexp.weight"), &a.shared_h, &a.shared, n)
         };
@@ -1321,7 +1325,7 @@ impl<'a> Engine<'a> {
             // Rows that share an expert share the decoding of its weights.
             let pairs = n * used;
             let step = Step { width: pairs as u32, ..Step::default() };
-            let slices = Launch { groups: [pairs.div_ceil(GROUP_SLICE), 1, 1], threads: [GROUP_SLICE, 1, 1], shared: 0 };
+            let slices = Launch::new([pairs.div_ceil(GROUP_SLICE), 1, 1], [GROUP_SLICE, 1, 1], 0);
             let (counts, base, ranks) = ((&a.group_counts).into(), (&a.group_base).into(), (&a.group_ranks).into());
             self.dispatch(cmd, "moe_count", &[route, counts, ranks], step, slices)?;
             let tiles = (&a.group_tiles).into();
@@ -1332,8 +1336,13 @@ impl<'a> Engine<'a> {
             // Several pairs per expert: tiles of pairs of one expert multiply them.
             let staged = |m: &Matrix| self.half_experts && n >= self.tile_rows && STAGE_EXPERT_FORMATS.contains(&m.kernel) && m.out_pad.is_multiple_of(128);
             // The tiles of a few pairs multiply them one by one (`expert_thin_*`), alongside.
-            let stage = |cmd: &mut Commands, m: &Matrix, (codes, meta): (Bind<'_>, Bind<'_>), mode: &str, x: Bind<'_>, out: Bind<'_>| {
-                let launch = Launch { groups: [m.out_pad / 128, pairs / TILE_PAIRS + most, 1], threads: [128, 1, 1], shared: 0 };
+            let stage = |cmd: &mut Commands<A>,
+                         m: &Matrix,
+                         (codes, meta): (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>),
+                         mode: &str,
+                         x: Bind<'_, A::Buffer>,
+                         out: Bind<'_, A::Buffer>| {
+                let launch = Launch::new([m.out_pad / 128, pairs / TILE_PAIRS + most, 1], [128, 1, 1], 0);
                 let binds = [codes, meta, x, out, (&a.plan).into(), route, (&a.experts).into(), tiles];
                 let kernel = format!("expert_stage_{mode}_{}", m.kernel);
                 self.labelled(cmd, &format!("experts {mode} {kernel}"), &kernel, &binds, params(m), launch)?;
@@ -1348,7 +1357,7 @@ impl<'a> Engine<'a> {
             } else {
                 let sgs = (gate.in_dim / 256).min(4);
                 let binds = [gc, gm, uc, um, x.into(), mid.into(), (&a.plan).into()];
-                let launch = Launch { groups: [gate.out_pad / 32, most, 1], threads: [32 * sgs, 1, 1], shared: sgs * batch * 2 * 32 * 4 };
+                let launch = Launch::new([gate.out_pad / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 2 * 32 * 4);
                 let kernel = format!("expert_glu_grouped_{h}{}{wide}", gate.kernel);
                 self.labelled(cmd, &format!("experts gate+up {kernel}"), &kernel, &binds, params(&gate), launch)?;
             }
@@ -1357,21 +1366,21 @@ impl<'a> Engine<'a> {
             } else {
                 let sgs = (down.in_dim / 256).min(4);
                 let binds = [dc, dm, mid.into(), (&a.parts).into(), route, (&a.plan).into()];
-                let launch = Launch { groups: [down.out_pad / 32, most, 1], threads: [32 * sgs, 1, 1], shared: sgs * batch * 32 * 4 };
+                let launch = Launch::new([down.out_pad / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 32 * 4);
                 let kernel = format!("expert_down_grouped_{h}{}{wide}", down.kernel);
                 self.labelled(cmd, &format!("experts down {kernel}"), &kernel, &binds, params(&down), launch)?;
             }
-            let launch = Launch { groups: [self.config.embd / 256, n, 1], threads: [256, 1, 1], shared: 0 };
+            let launch = Launch::new([self.config.embd / 256, n, 1], [256, 1, 1], 0);
             self.dispatch(cmd, "moe_sum", &[(&a.parts).into(), (&a.moe).into()], Step::default(), launch)
         } else {
             let sgs = (gate.in_dim / 256).min(4);
             let binds = [gc, gm, uc, um, x.into(), mid.into(), route];
-            let launch = Launch { groups: [gate.out_pad / 32, n * used, 1], threads: [32 * sgs, 1, 1], shared: sgs * 2 * 32 * 4 };
+            let launch = Launch::new([gate.out_pad / 32, n * used, 1], [32 * sgs, 1, 1], sgs * 2 * 32 * 4);
             let kernel = format!("expert_glu_{h}{}", gate.kernel);
             self.labelled(cmd, &format!("experts gate+up {kernel}"), &kernel, &binds, params(&gate), launch)?;
             shared_down(cmd)?;
             let binds = [dc, dm, mid.into(), (&a.moe).into(), route];
-            let launch = Launch { groups: [down.out_pad / 32, n, 1], threads: [32 * used, 1, 1], shared: used * 32 * 4 };
+            let launch = Launch::new([down.out_pad / 32, n, 1], [32 * used, 1, 1], used * 32 * 4);
             let kernel = format!("expert_down_{h}{}", down.kernel);
             self.labelled(cmd, &format!("experts down {kernel}"), &kernel, &binds, params(&down), launch)
         }
@@ -1380,7 +1389,7 @@ impl<'a> Engine<'a> {
     /// The shared expert's gate and up projections, encoded to run alongside the dispatch
     /// before them. The fused kernel applies silu(gate) * up itself; the tiled path returns
     /// the number of values that `silu_mul` must still combine.
-    fn shared_gate_up(&self, cmd: &mut Commands, p: &str, n: usize) -> Result<Option<usize>> {
+    fn shared_gate_up(&self, cmd: &mut Commands<A>, p: &str, n: usize) -> Result<Option<usize>> {
         let a = &self.a;
         let sg = self.weights.matrix(&format!("{p}ffn_gate_shexp.weight"))?;
         let su = self.weights.matrix(&format!("{p}ffn_up_shexp.weight"))?;
@@ -1407,13 +1416,13 @@ impl<'a> Engine<'a> {
         };
         let ((gc, gm), (uc, um)) = (self.codes(&sg), self.codes(&su));
         let binds = [gc, gm, uc, um, (&a.mixed).into(), (&a.shared_h).into(), (&a.none).into()];
-        let launch = Launch { groups: [sg.out_pad / 32, 1, 1], threads: [32 * sgs, 1, 1], shared: sgs * 2 * r * 32 * 4 };
+        let launch = Launch::new([sg.out_pad / 32, 1, 1], [32 * sgs, 1, 1], sgs * 2 * r * 32 * 4);
         cmd.overlap();
         self.labelled(cmd, &format!("shared gate+up {kernel}"), &kernel, &binds, params, launch)?;
         Ok(None)
     }
 
-    fn ple(&self, cmd: &mut Commands, il: usize, n: usize, groups: usize, verify: u32) -> Result<()> {
+    fn ple(&self, cmd: &mut Commands<A>, il: usize, n: usize, groups: usize, verify: u32) -> Result<()> {
         let a = &self.a;
         let p = format!("blk.{il}.");
         self.linear(cmd, &format!("{p}ple_key.weight"), &a.emb, &a.ple_key, n)?;
@@ -1426,7 +1435,7 @@ impl<'a> Engine<'a> {
         // Every row at once: the normalized rows first, which the convolution of the later rows
         // reads; then the history moves past the cycle's rows, unless it verifies a draft.
         let step = Step { width: groups as u32, eps: self.config.eps, ..Step::default() };
-        let launch = Launch { groups: [self.config.streams, n, 1], threads: [256, 1, 1], shared: 0 };
+        let launch = Launch::new([self.config.streams, n, 1], [256, 1, 1], 0);
         let binds = [(&a.ple_key).into(), (&a.ple_value).into(), (&a.res).into(), norm_key, norm_query, norm_conv, (&a.ple_stash).into()];
         self.dispatch(cmd, "ple_norm", &binds, step, launch).context("PLE")?;
         let binds = [
@@ -1445,7 +1454,7 @@ impl<'a> Engine<'a> {
         if verify == 0 {
             let binds = [(&self.state.ple).into(), (&a.ple_stash).into(), (&a.groups).into()];
             let width = self.config.streams * self.config.embd;
-            self.dispatch(cmd, "ple_commit", &binds, Step::default(), Launch { groups: [width / 256, groups, 1], threads: [256, 1, 1], shared: 0 })?;
+            self.dispatch(cmd, "ple_commit", &binds, Step::default(), Launch::new([width / 256, groups, 1], [256, 1, 1], 0))?;
         }
         Ok(())
     }

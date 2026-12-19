@@ -63,6 +63,11 @@ impl LegacyShim {
     }
 
     pub fn append_line(&self, path: &Path, line: &str) -> anyhow::Result<()> {
-        self.files.append_line(&FilePath::new(path.to_path_buf()), line).map_err(|error| anyhow::Error::new(LegacyFailure(error)))
+        self.files.append_line(&FilePath::new(path.to_path_buf()), line).map_err(Self::into_anyhow)
+    }
+
+    /// An `AppError` that crosses V1 code: `convert` gives it back unchanged.
+    pub fn into_anyhow(error: AppError) -> anyhow::Error {
+        anyhow::Error::new(LegacyFailure(error))
     }
 }

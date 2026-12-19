@@ -6,9 +6,11 @@ use bytemuck::{Pod, Zeroable};
 use serde::Serialize;
 
 use super::{Timing, noise};
+use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::formats::quant::{GgmlType, dequantize};
-use crate::legacy::gpu::{Bind, Buffer, Gpu, Launch};
+use crate::legacy::gpu::Gpu;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -40,8 +42,7 @@ const SIMD_GROUPS: usize = 4;
 /// The kernel that applies a `format` map with tiles of `8 nt` outputs by `8 rt` rows, and its launch.
 pub fn plan(format: GgmlType, rows: usize, out_dim: usize, nt: usize, rt: usize) -> Result<(String, Launch)> {
     let Some(name) = format.kernel_name() else { bail!("no linear kernel for {}", format.name()) };
-    let launch =
-        Launch { groups: [out_dim.div_ceil(8 * nt), rows.div_ceil(8 * rt), 1], threads: [32 * SIMD_GROUPS, 1, 1], shared: SIMD_GROUPS * rt * nt * 64 * 4 };
+    let launch = Launch::new([out_dim.div_ceil(8 * nt), rows.div_ceil(8 * rt), 1], [32 * SIMD_GROUPS, 1, 1], SIMD_GROUPS * rt * nt * 64 * 4);
     Ok((format!("linear_{name}_nt{nt}_rt{rt}"), launch))
 }
 
@@ -62,7 +63,7 @@ fn shapes(rows: usize) -> Vec<(usize, usize)> {
 }
 
 /// Measures the map `tensor` of `gguf` at each row count of `rows`.
-pub fn measure(gpu: &Gpu, gguf: &Gguf, tensor: &str, rows: &[usize], repeats: usize) -> Result<Vec<LinearPoint>> {
+pub fn measure<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, gguf: &Gguf, tensor: &str, rows: &[usize], repeats: usize) -> Result<Vec<LinearPoint>> {
     let info = gguf.tensor(tensor)?;
     ensure!(info.dims.len() == 2, "{tensor} is not a matrix");
     let (in_dim, out_dim) = (info.row_len(), info.rows());
@@ -71,7 +72,7 @@ pub fn measure(gpu: &Gpu, gguf: &Gguf, tensor: &str, rows: &[usize], repeats: us
     // Several copies of the weights, more than the 24 MB system cache holds, so every
     // dispatch reads its weights from memory as a real layer does.
     let copies = (96usize << 20).div_ceil(weight_bytes.len()).clamp(1, 16);
-    let weights: Vec<Buffer> = (0..copies).map(|_| gpu.buffer_from(weight_bytes)).collect::<Result<_>>()?;
+    let weights: Vec<A::Buffer> = (0..copies).map(|_| gpu.buffer_from(weight_bytes)).collect::<Result<_>>()?;
     let mut reference_weights = vec![0.0f32; in_dim * out_dim];
     dequantize(info.ty, weight_bytes, &mut reference_weights);
 
@@ -93,12 +94,12 @@ pub fn measure(gpu: &Gpu, gguf: &Gguf, tensor: &str, rows: &[usize], repeats: us
                 let mut commands = gpu.commands()?;
                 for i in 0..dispatches {
                     let binds = [Bind::from(&weights[i % copies]), Bind::from(&x), Bind::from(&y)];
-                    commands.dispatch(&pipeline, &binds, Some(&params), launch);
+                    gpu.dispatch(&mut commands, "", pipeline, &binds, Some(&params), launch)?;
                 }
-                samples.push(commands.commit().wait()?.seconds() / dispatches as f64);
+                samples.push(gpu.finish(commands)?.seconds() / dispatches as f64);
             }
             let timing = Timing::of(samples);
-            let relative_error = check(&reference_weights, &input, y.as_slice::<f32>(), in_dim, out_dim, count);
+            let relative_error = check(&reference_weights, &input, gpu.view::<f32>(&y), in_dim, out_dim, count);
             points.push(LinearPoint {
                 tensor: tensor.to_owned(),
                 format: info.ty.name(),

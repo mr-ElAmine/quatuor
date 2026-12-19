@@ -41,6 +41,7 @@ Dépendances directes, avec leur licence :
 | Crate | Version | Licence |
 | --- | --- | --- |
 | anyhow | 1.0.105 | MIT ou Apache-2.0 |
+| arrayvec | 0.7.9 | MIT ou Apache-2.0 |
 | bytemuck | 1.25.2 | Zlib, Apache-2.0 ou MIT |
 | clap | 4.6.10 | MIT ou Apache-2.0 |
 | dispatch2 | 0.3.1 | Zlib, Apache-2.0 ou MIT |

@@ -11,6 +11,7 @@ use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftConfig};
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::gpu::metal;
 use crate::legacy::serve::{Api, Scheduler};
 use crate::legacy::text::chat::{self, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -67,7 +68,7 @@ pub fn run(args: &Args) -> Result<()> {
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let captures = DraftConfig::read(&args.draft)?.targets;
-    let mut engine = Engine::new(&gguf, args.slots, args.context, Vec::new(), captures, |done, total| eprint!("\rweights {done}/{total}"))?;
+    let mut engine = Engine::new(metal()?, &gguf, args.slots, args.context, Vec::new(), captures, |done, total| eprint!("\rweights {done}/{total}"))?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     let mut draft = Draft::open(&args.draft, &engine, args.slots, args.context, args.draft_vocab, !args.draft_bf16)?;

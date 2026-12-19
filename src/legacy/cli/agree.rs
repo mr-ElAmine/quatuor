@@ -10,6 +10,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::legacy::engine::{Engine, Heads, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::gpu::metal;
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -54,7 +55,7 @@ pub fn run(args: &Args) -> Result<()> {
     let gguf = Gguf::open_dir(&args.target)?;
     let tokenizer = Tokenizer::from_gguf(&gguf)?;
     let context = (args.tokens + args.rows).next_multiple_of(256);
-    let mut engine = Engine::new(&gguf, 2, context, Vec::new(), Vec::new(), |_, _| ())?;
+    let mut engine = Engine::new(metal()?, &gguf, 2, context, Vec::new(), Vec::new(), |_, _| ())?;
     if let Some(rows) = args.tile_rows {
         engine.set_tile_rows(rows);
     }

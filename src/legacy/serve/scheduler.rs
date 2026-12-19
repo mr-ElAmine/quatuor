@@ -226,7 +226,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
             Start::Mark => {
                 let mark = self.marks[slot].as_mut().expect("the mark");
                 self.engine.restore(slot, &mark.engine)?;
-                self.draft.restore(slot, &mark.draft);
+                self.draft.restore(self.engine, slot, &mark.draft);
                 mark.used = self.turn;
             }
             Start::Head(i) => {
@@ -247,7 +247,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
     fn start_from_head(&mut self, slot: usize, i: usize) -> Result<()> {
         let head = &mut self.heads[i];
         self.engine.restore(slot, &head.engine)?;
-        self.draft.restore(slot, &head.draft);
+        self.draft.restore(self.engine, slot, &head.draft);
         head.used = self.turn;
         self.marks[slot] = None;
         Ok(())
@@ -337,7 +337,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
                 && *read < stream.job.prompt.len()
                 && !self.heads.iter().any(|h| h.engine.tokens.len() == *read && stream.job.prompt.starts_with(&h.engine.tokens))
             {
-                let saved = Saved { engine: self.engine.snapshot(slot, true)?, draft: self.draft.snapshot(slot, true), used: self.turn };
+                let saved = Saved { engine: self.engine.snapshot(slot, true)?, draft: self.draft.snapshot(self.engine, slot, true), used: self.turn };
                 if self.heads.len() == HEADS {
                     let lru = (0..HEADS).min_by_key(|&i| self.heads[i].used).expect("a head");
                     self.heads.swap_remove(lru);
@@ -348,7 +348,8 @@ impl<'s, 'g> Scheduler<'s, 'g> {
                 crate::legacy::gpu::recorder::record(|| serde_json::json!({"event": "accept", "slot": slot, "tokens": [next]}));
                 stream.phase = Phase::Writing { next };
                 stream.first_token = stream.job.received.elapsed().as_secs_f64();
-                self.marks[slot] = Some(Saved { engine: self.engine.snapshot(slot, false)?, draft: self.draft.snapshot(slot, false), used: self.turn });
+                self.marks[slot] =
+                    Some(Saved { engine: self.engine.snapshot(slot, false)?, draft: self.draft.snapshot(self.engine, slot, false), used: self.turn });
                 self.keep(slot, &[next]);
             }
         }

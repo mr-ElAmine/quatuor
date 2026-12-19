@@ -5,11 +5,14 @@ use serde::Serialize;
 use std::time::{Duration, Instant};
 
 use super::{Timing, noise};
+use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::ColumnParams;
+use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::dequantize;
 use crate::legacy::formats::repack;
-use crate::legacy::gpu::{Bind, Buffer, Gpu, Launch, Pipeline};
+use crate::legacy::gpu::{Gpu, Pipeline};
 
 #[derive(Debug, Serialize)]
 pub struct ColumnPoint {
@@ -27,9 +30,9 @@ pub struct ColumnPoint {
     pub timing: Timing,
 }
 
-struct Prepared {
-    codes: Vec<Buffer>,
-    meta: Buffer,
+struct Prepared<A: GpuInfrastructureInterface> {
+    codes: Vec<A::Buffer>,
+    meta: A::Buffer,
     out_dim: usize,
     words_per_matrix: usize,
     meta_per_matrix: usize,
@@ -37,7 +40,7 @@ struct Prepared {
 
 /// Re-lays `info` (each expert on its own for an expert tensor) and copies it to the GPU
 /// enough times that the copies do not fit the system cache.
-fn prepare(gpu: &Gpu, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared> {
+fn prepare<A: GpuInfrastructureInterface>(gpu: &Gpu<A>, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared<A>> {
     let in_dim = info.row_len();
     let (rows, experts) = if info.dims.len() == 3 { (info.dims[1] as usize, info.dims[2] as usize) } else { (info.rows(), 1) };
     let bytes = gguf.bytes(info);
@@ -62,9 +65,9 @@ fn prepare(gpu: &Gpu, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared> {
 
 /// The inputs of a measured dispatch: weights, then x, y and the pair lists, `lists.0` of
 /// `lists.1` words each.
-struct Setup<'a> {
-    prepared: &'a Prepared,
-    binds: [&'a Buffer; 3],
+struct Setup<'a, A: GpuInfrastructureInterface> {
+    prepared: &'a Prepared<A>,
+    binds: [&'a A::Buffer; 3],
     lists: (usize, usize),
     params: &'a ColumnParams,
     launch: Launch,
@@ -72,14 +75,14 @@ struct Setup<'a> {
     lab: bool,
 }
 
-impl Setup<'_> {
-    fn pipeline(&self, gpu: &Gpu, kernel: &str) -> Result<Pipeline> {
+impl<A: GpuInfrastructureInterface> Setup<'_, A> {
+    fn pipeline(&self, gpu: &Gpu<A>, kernel: &str) -> Result<Pipeline> {
         if self.lab { gpu.lab_pipeline(kernel) } else { gpu.pipeline(kernel) }
     }
 
     /// GPU seconds per dispatch of one command buffer of `dispatches` dispatches: dispatch
     /// i reads copy i of the weights and pair list i.
-    fn run(&self, gpu: &Gpu, pipeline: &Pipeline, dispatches: usize) -> Result<f64> {
+    fn run(&self, gpu: &Gpu<A>, pipeline: &Pipeline, dispatches: usize) -> Result<f64> {
         let mut commands = gpu.commands()?;
         for i in 0..dispatches {
             let b = [
@@ -87,18 +90,18 @@ impl Setup<'_> {
                 Bind::from(&self.prepared.meta),
                 Bind::from(self.binds[0]),
                 Bind::from(self.binds[1]),
-                self.binds[2].at((i % self.lists.0) * self.lists.1),
+                Bind::new(self.binds[2], (i % self.lists.0) * self.lists.1),
             ];
-            commands.dispatch(pipeline, &b, Some(self.params), self.launch);
+            gpu.dispatch(&mut commands, "", *pipeline, &b, Some(self.params), self.launch)?;
         }
-        Ok(commands.commit().wait()?.seconds() / dispatches as f64)
+        Ok(gpu.finish(commands)?.seconds() / dispatches as f64)
     }
 
     /// GPU time of one dispatch of each kernel, in command buffers long enough (about 3 ms)
     /// that their fixed cost does not count, and the dispatches per buffer of each. After
     /// 0.3 s of warm-up, so that the GPU clock settles, the kernels take turns, so that a
     /// change of load touches them alike.
-    fn time(&self, gpu: &Gpu, kernels: &[String], repeats: usize) -> Result<Vec<(Timing, usize)>> {
+    fn time(&self, gpu: &Gpu<A>, kernels: &[String], repeats: usize) -> Result<Vec<(Timing, usize)>> {
         let pipelines = kernels.iter().map(|k| self.pipeline(gpu, k)).collect::<Result<Vec<_>>>()?;
         let least = 2 * self.prepared.codes.len();
         let counts = pipelines.iter().map(|p| Ok(((3e-3 / self.run(gpu, p, least)?).ceil() as usize).clamp(least, 2048))).collect::<Result<Vec<_>>>()?;
@@ -151,8 +154,8 @@ impl Variant {
 
 /// What a column measure runs: the tensor of the model, the SIMD groups per threadgroup, the
 /// kernel variants (they take turns) and the repeats.
-pub struct Bench<'a> {
-    pub gpu: &'a Gpu,
+pub struct Bench<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
+    pub gpu: &'a Gpu<A>,
     pub gguf: &'a Gguf,
     pub tensor: &'a str,
     pub simd_groups: usize,
@@ -160,7 +163,7 @@ pub struct Bench<'a> {
     pub repeats: usize,
 }
 
-pub fn dense(bench: &Bench<'_>, rows: &[usize], family: Family, tiles: Option<usize>) -> Result<Vec<ColumnPoint>> {
+pub fn dense<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: &[usize], family: Family, tiles: Option<usize>) -> Result<Vec<ColumnPoint>> {
     let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
     ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
     let info = gguf.tensor(tensor)?;
@@ -206,22 +209,22 @@ pub fn dense(bench: &Bench<'_>, rows: &[usize], family: Family, tiles: Option<us
                 // One SIMD group per 16 rows (8 below 9 rows), all rows in one threadgroup.
                 let per_group = if count <= 8 { 8 } else { 16 };
                 let groups = count.div_ceil(per_group);
-                Launch { groups: [total_out / 32, 1, 1], threads: [32 * groups, 1, 1], shared: 128 * 32 * 4 }
+                Launch::new([total_out / 32, 1, 1], [32 * groups, 1, 1], 128 * 32 * 4)
             }
-            Family::Frag => Launch {
-                groups: [count.div_ceil(8 * tiles), total_out / 32, 1],
-                threads: [32 * simd_groups, 1, 1],
-                shared: if simd_groups > 1 { simd_groups * tiles * 4 * 64 * 4 } else { 0 },
-            },
-            Family::Column => Launch { groups: [total_out / 32, 1, 1], threads: [32 * simd_groups, 1, 1], shared: simd_groups * count * 32 * 4 },
-            Family::Stage => Launch { groups: [count.div_ceil(64), (total_out / 32).div_ceil(2), 1], threads: [128, 1, 1], shared: 0 },
+            Family::Frag => Launch::new(
+                [count.div_ceil(8 * tiles), total_out / 32, 1],
+                [32 * simd_groups, 1, 1],
+                if simd_groups > 1 { simd_groups * tiles * 4 * 64 * 4 } else { 0 },
+            ),
+            Family::Column => Launch::new([total_out / 32, 1, 1], [32 * simd_groups, 1, 1], simd_groups * count * 32 * 4),
+            Family::Stage => Launch::new([count.div_ceil(64), (total_out / 32).div_ceil(2), 1], [128, 1, 1], 0),
         };
         let kernels: Vec<String> = variants.iter().map(|v| v.kernel(&base)).collect();
         let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (1, 0), params: &params, launch, lab: family == Family::Mma };
         let timings = setup.time(gpu, &kernels, repeats)?;
         for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
             setup.run(gpu, &setup.pipeline(gpu, &kernel)?, dispatches)?;
-            let out = y.as_slice::<f32>();
+            let out = gpu.view::<f32>(&y);
             let expected_row = |n: usize| if experts == 1 { n } else { (n / prepared.out_dim) * (out_rows / experts) + n % prepared.out_dim };
             let relative_error = check(gguf, info, &input, count, |r, n| out[r * total_out + n], total_out, expected_row);
             points.push(point(bench, info, kernel, count, timing, (count * in_dim * out_rows) as f64, relative_error));
@@ -232,7 +235,7 @@ pub fn dense(bench: &Bench<'_>, rows: &[usize], family: Family, tiles: Option<us
 
 /// Measures expert kernels of an expert tensor on (row, expert) pairs: `rows` activation
 /// rows with `per_row` distinct experts each, drawn anew for each of 64 pair lists.
-pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<ColumnPoint>> {
+pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize, per_row: usize) -> Result<Vec<ColumnPoint>> {
     let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
     ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
     const LISTS: usize = 64;
@@ -272,7 +275,7 @@ pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<Col
         expert_meta: prepared.meta_per_matrix as u32,
         used: per_row as u32,
     };
-    let launch = Launch { groups: [prepared.out_dim / 32, count, 1], threads: [32 * simd_groups, 1, 1], shared: simd_groups * 32 * 4 };
+    let launch = Launch::new([prepared.out_dim / 32, count, 1], [32 * simd_groups, 1, 1], simd_groups * 32 * 4);
     let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (LISTS, count * 8), params: &params, launch, lab: false };
     let timings = setup.time(gpu, &kernels, repeats)?;
     let bytes_per_expert = gguf.bytes(info).len() / experts;
@@ -283,7 +286,7 @@ pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<Col
         setup.run(gpu, &setup.pipeline(gpu, &kernel)?, dispatches)?;
         let last = (dispatches - 1) % LISTS;
         let list = &list[last * 2 * count..(last + 1) * 2 * count];
-        let out = y.as_slice::<f32>();
+        let out = gpu.view::<f32>(&y);
         // Check pair by pair against the CPU: pair p is row p / per_row through expert list[2p].
         let mut weights = vec![0f32; in_dim];
         let (mut largest, mut worst) = (0f64, 0f64);
@@ -306,7 +309,15 @@ pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<Col
     Ok(points)
 }
 
-fn point(bench: &Bench<'_>, info: &TensorInfo, kernel: String, rows: usize, timing: Timing, macs: f64, relative_error: f64) -> ColumnPoint {
+fn point<A: GpuInfrastructureInterface>(
+    bench: &Bench<'_, A>,
+    info: &TensorInfo,
+    kernel: String,
+    rows: usize,
+    timing: Timing,
+    macs: f64,
+    relative_error: f64,
+) -> ColumnPoint {
     ColumnPoint {
         tensor: bench.tensor.to_owned(),
         format: info.ty.name(),
