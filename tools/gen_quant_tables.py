@@ -2,7 +2,7 @@
 
 The tables come from ggml (MIT licence, see THIRD_PARTY_NOTICES.md).
 Usage: python3 tools/gen_quant_tables.py <path to ggml-common.h>
-Writes src/formats/quant_tables.rs (CPU) and kernels/quant_tables.h (Metal).
+Writes src/legacy/formats/quant_tables.rs (CPU) and kernels/include/quant_tables.h (Metal).
 """
 import re
 import struct
@@ -104,7 +104,7 @@ def half_tables(found):
 def main() -> None:
     source = open(sys.argv[1], encoding="utf-8").read()
     found = tables(source)
-    open("kernels/quant_tables.h", "w", encoding="utf-8").write(metal_header(found))
+    open("kernels/include/quant_tables.h", "w", encoding="utf-8").write(metal_header(found))
     out = [
         "//! Codebook tables of the GGUF low-bit formats.",
         "//!",
@@ -136,7 +136,7 @@ def main() -> None:
     missing = set(WANTED) - done
     if missing:
         raise SystemExit(f"tables not found: {sorted(missing)}")
-    open("src/formats/quant_tables.rs", "w", encoding="utf-8").write("\n".join(out))
+    open("src/legacy/formats/quant_tables.rs", "w", encoding="utf-8").write("\n".join(out))
 
 
 if __name__ == "__main__":

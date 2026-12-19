@@ -1,6 +1,6 @@
 // The column kernels on matrix tiles of a decoded tile in threadgroup memory: a lab family,
 // measured by `lab column --family mma`. It reuses the formats of the production column kernels.
-#include "column.metal"
+#include "column_formats.h"
 
 // y = x W^T on 8 x 8 matrix tiles: grid (column groups, row chunks of 8 RB S rows), S SIMD
 // groups of 8 RB rows each. For each half super-block, the SIMD groups decode its four

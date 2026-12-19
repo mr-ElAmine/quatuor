@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::slice;
 
 use cargo_metadata::Message;
 
@@ -46,13 +47,17 @@ impl KernelsIrCommand {
     /// The folder of the lab library's sources, inside the kernel folder.
     const LAB_FOLDER: &str = "lab";
 
+    /// The folder of the shared headers, inside the working tree's kernel folder; `v0.1.0` keeps its headers beside its
+    /// sources.
+    const INCLUDE_FOLDER: &str = "include";
+
     /// Runs the builder, which writes `abi.h`, and reports its `OUT_DIR` (§9.3).
     const ABI_BUILD: [&str; 6] = ["check", "--release", "--package", "quatuor", "--message-format=json", "--quiet"];
 
     /// The header the builder writes from the `abi!` invocation; the working tree's kernels include it.
     const ABI_HEADER: &str = "abi.h";
 
-    /// The builder's compiler options (`builder/main.rs`), without its include folders and module cache.
+    /// The builder's compiler options (`builder/metal_compiler.rs`), without its include folders and module cache.
     const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
 
     /// The diagnostic variants deleted by D4 (§9.2): the only V1 kernels the working tree may lack.
@@ -102,7 +107,7 @@ impl KernelsIrCommand {
         let stamp = folder.join(Self::REFERENCE_STAMP);
         if fs::read_to_string(&stamp).ok().as_deref() != Some(version) {
             self.check_reference_sources(&sources)?;
-            self.rebuild(toolchain, &sources, &folder, None)?;
+            self.rebuild(toolchain, &sources, &folder, slice::from_ref(&sources))?;
             fs::write(&stamp, version).or_fail(|| format!("cannot write {}", stamp.display()))?;
         }
         Self::tree(&sources, &folder, false)
@@ -112,8 +117,8 @@ impl KernelsIrCommand {
     fn working(&self, toolchain: &MetalToolchain) -> Result<KernelTree, CheckError> {
         let sources = self.workspace.path(&self.kernels);
         let folder = self.workspace.path(BUILD_DIRECTORY).join(Self::WORKING_IR);
-        let abi = self.abi_folder()?;
-        self.rebuild(toolchain, &sources, &folder, Some(&abi))?;
+        let includes = [sources.join(Self::INCLUDE_FOLDER), self.abi_folder()?];
+        self.rebuild(toolchain, &sources, &folder, &includes)?;
         Self::tree(&sources, &folder, true)
     }
 
@@ -189,17 +194,17 @@ impl KernelsIrCommand {
         folder.join(format!("{}.ll", flat.join(".")))
     }
 
-    /// Compiles every `.metal` file of `sources` to `.air`, then to IR text in `folder`, emptied first. `abi` is the
-    /// folder of the generated `abi.h`; the `v0.1.0` sources have none.
-    fn rebuild(&self, toolchain: &MetalToolchain, sources: &Path, folder: &Path, abi: Option<&Path>) -> Result<(), CheckError> {
+    /// Compiles every `.metal` file of `sources` to `.air`, then to IR text in `folder`, emptied first. `includes` are the
+    /// include folders: the working tree's shared headers and the folder of the generated `abi.h`, or the `v0.1.0`
+    /// sources themselves.
+    fn rebuild(&self, toolchain: &MetalToolchain, sources: &Path, folder: &Path, includes: &[PathBuf]) -> Result<(), CheckError> {
         if folder.exists() {
             fs::remove_dir_all(folder).or_fail(|| format!("cannot remove {}", folder.display()))?;
         }
         fs::create_dir_all(folder).or_fail(|| format!("cannot create {}", folder.display()))?;
         let mut flags: Vec<String> = Self::FLAGS.iter().map(|flag| (*flag).to_owned()).collect();
-        flags.extend([String::from("-I"), sources.to_string_lossy().into_owned()]);
-        if let Some(abi) = abi {
-            flags.extend([String::from("-I"), abi.to_string_lossy().into_owned()]);
+        for include in includes {
+            flags.extend([String::from("-I"), include.to_string_lossy().into_owned()]);
         }
         let cache = self.workspace.path(BUILD_DIRECTORY).join("kernels-ir-modules");
         flags.push(format!("-fmodules-cache-path={}", cache.display()));

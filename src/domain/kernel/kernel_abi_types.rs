@@ -1,13 +1,13 @@
 // The host–kernel ABI, in one place: `abi_macro.rs` expands it into the application's Rust items, and the builder, which
 // `include!`s this file, into the kernels' `abi.h` (`builder/abi_header.rs`). A copy left in a kernel source no longer
-// compiles: Metal refuses the redefinition. The values and layouts are V1's (`kernels/model.metal`, `draft.metal`,
-// `common.h`, `column.metal`).
+// compiles: Metal refuses the redefinition. The values and layouts are V1's (`kernels/production/model.metal`,
+// `draft.metal`, `column.metal` and `kernels/include/common.h`).
 
 use crate::domain::kernel::abi_macro::abi;
 
 abi! {
     constants {
-        // The target model (kernels/model.metal).
+        // The target model (kernels/production/model.metal).
         kernel const EMBD = 2048;
         kernel const STREAMS = 4;
         /// The streams of one row, side by side.
@@ -49,7 +49,7 @@ abi! {
         /// The pairs of the route that one threadgroup of `moe_count` and `moe_place` takes: a slice.
         shared const GROUP_SLICE = 256;
 
-        // The DFlash2 draft (kernels/draft.metal).
+        // The DFlash2 draft (kernels/production/draft.metal).
         shared const D_EMBD = 2048;
         shared const D_HEAD = 128;
         /// 2 key-value heads of 128.
@@ -97,7 +97,7 @@ abi! {
             unused: u32,
         }
 
-        /// Parameters of the model kernels (kernels/model.metal).
+        /// Parameters of the model kernels (kernels/production/model.metal).
         struct Step {
             /// The row length a kernel reads, see each kernel.
             width: u32,
@@ -115,7 +115,7 @@ abi! {
             verify: u32,
         }
 
-        /// Parameters of the draft kernels (kernels/draft.metal).
+        /// Parameters of the draft kernels (kernels/production/draft.metal).
         struct DraftStep {
             /// Draft layer.
             layer: u32,
@@ -148,7 +148,7 @@ abi! {
             unused: u32,
         }
 
-        /// Parameters of the column kernels (kernels/column.metal).
+        /// Parameters of the column kernels (kernels/production/column.metal).
         struct ColumnParams {
             in_dim: u32,
             /// Outputs to store (the padded rows are skipped).

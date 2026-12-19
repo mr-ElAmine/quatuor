@@ -4,8 +4,8 @@
 
 quatuor reprend des éléments de ggml, la bibliothèque de llama.cpp :
 
-- les tables des formats GGUF à peu de bits : `src/formats/quant_tables.rs` et `kernels/quant_tables.h`, produites par `tools/gen_quant_tables.py` depuis `ggml-common.h` ;
-- l'arithmétique du décodage des formats : `src/formats/quant.rs` suit `ggml-quants.c`, et `kernels/quant.h` suit `ggml-metal/kernels/dequantize.h` ;
+- les tables des formats GGUF à peu de bits : `src/formats/quant_tables.rs` et `kernels/include/quant_tables.h`, produites par `tools/gen_quant_tables.py` depuis `ggml-common.h` ;
+- l'arithmétique du décodage des formats : `src/formats/quant.rs` suit `ggml-quants.c`, et `kernels/include/quant.h` suit `ggml-metal/kernels/dequantize.h` ;
 - la disposition du noyau matriciel à peu de lignes : `kernels/lab/linear.metal` suit `ggml-metal/kernels/mul_mv_mma.metal` ;
 - la passe avant de référence : `src/reference/mod.rs` suit le graphe `qwen4exp` (`src/models/qwen4exp.cpp`) ;
 - le motif de pré-découpage du tokenizer (`qwen35` et `qwen4`).
