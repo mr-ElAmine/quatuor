@@ -1,0 +1,9 @@
+id: No.Include.Bytes
+valid:
+  - |
+    fn f() -> &'static str { include!("a") }
+invalid:
+  - |
+    const A: &[u8] = include_bytes!("a.metallib");
+  - |
+    const A: &str = std::include_str!("a.txt");

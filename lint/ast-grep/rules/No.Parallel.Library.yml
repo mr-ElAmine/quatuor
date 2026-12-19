@@ -1,0 +1,22 @@
+id: No.Parallel.Library
+language: Rust
+severity: error
+message: 'A `rayon` or `std::sync::atomic` path outside its owners (src/infrastructure/parallel/rayon/**).'
+note: 'Run CPU work in parallel through ParallelServiceInterface (src/domain/interface/services/parallel_service_interface.rs); rayon and atomics live only in src/infrastructure/parallel/rayon/rayon_infrastructure.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/parallel/rayon/**'
+rule:
+  any:
+    - matches: path-root
+      regex: '^(rayon)$'
+    - kind: identifier
+      regex: '^(atomic)$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^((::)?(std|core)::)?sync$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::(sync::\{[^}]*\b(atomic)\b|\{[^}]*\bsync::(atomic)\b)'

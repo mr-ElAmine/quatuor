@@ -1,0 +1,15 @@
+id: No.Manual.Error.Code
+language: Rust
+severity: error
+message: 'An `ErrorCode { … }` struct literal.'
+note: 'Declare codes with `error_codes! { … }` in the owner''s <subject>_error_code.rs (macro in src/domain/app_error/error_codes_macro.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/app_error/error_codes_macro.rs'
+rule:
+  kind: struct_expression
+  has:
+    field: name
+    regex: '^((::)?\w+::)*ErrorCode$'

@@ -1,0 +1,22 @@
+id: No.Layer.Import.Infrastructure
+snapshots:
+  "use crate::application::application_error_code::APPLICATION_CODES;\n":
+    labels:
+    - source: use crate::application::application_error_code::APPLICATION_CODES;
+      style: primary
+      start: 0
+      end: 66
+    - source: crate::application::application_error_code::APPLICATION_CODES
+      style: secondary
+      start: 4
+      end: 65
+  "use crate::domain::model::model_types::ModelConfig;\n":
+    labels:
+    - source: use crate::domain::model::model_types::ModelConfig;
+      style: primary
+      start: 0
+      end: 51
+    - source: crate::domain::model::model_types::ModelConfig
+      style: secondary
+      start: 4
+      end: 50

@@ -1,0 +1,14 @@
+id: No.Regex.Library
+snapshots:
+  "fn f() { let r = fancy_regex::Regex::new(\"a\"); }\n":
+    labels:
+    - source: fancy_regex
+      style: primary
+      start: 17
+      end: 28
+  "use fancy_regex::Regex;\n":
+    labels:
+    - source: fancy_regex
+      style: primary
+      start: 4
+      end: 15

@@ -1,0 +1,14 @@
+id: No.Arrayvec.Library
+snapshots:
+  "fn f() -> arrayvec::ArrayVec<u32, 8> { g() }\n":
+    labels:
+    - source: arrayvec
+      style: primary
+      start: 10
+      end: 18
+  "use arrayvec::ArrayVec;\n":
+    labels:
+    - source: arrayvec
+      style: primary
+      start: 4
+      end: 12

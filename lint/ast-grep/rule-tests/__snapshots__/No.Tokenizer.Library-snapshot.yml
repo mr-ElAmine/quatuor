@@ -1,0 +1,14 @@
+id: No.Tokenizer.Library
+snapshots:
+  "fn f() -> tokenizers::Encoding { g() }\n":
+    labels:
+    - source: tokenizers
+      style: primary
+      start: 10
+      end: 20
+  "use tokenizers::Tokenizer;\n":
+    labels:
+    - source: tokenizers
+      style: primary
+      start: 4
+      end: 14

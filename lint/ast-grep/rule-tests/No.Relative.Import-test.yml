@@ -1,0 +1,25 @@
+id: No.Relative.Import
+valid:
+  - |
+    pub(super) struct A { pub(super) b: u32 }
+  - |
+    impl A { fn f(&self) -> u32 { self.b } }
+  - |
+    use crate::a::b::{self, C};
+  - |
+    fn f() -> Self { Self::new() }
+invalid:
+  - |
+    use super::x;
+  - |
+    use self::y::Z;
+  - |
+    use super::*;
+  - |
+    use super::{a, b};
+  - |
+    fn f() { super::g(); }
+  - |
+    fn f() -> super::A { g() }
+  - |
+    fn f() { h(format!("{}", self::K)); }

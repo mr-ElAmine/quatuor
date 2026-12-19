@@ -1,0 +1,21 @@
+id: No.Inline.Path
+language: Rust
+severity: error
+message: 'A `crate::` path outside a `use` item.'
+note: 'Import the item once at the top of the file (`use crate::<full path>::<Item>;`) and name it alone.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: crate
+  any:
+    - inside: { kind: scoped_identifier, field: path }
+    - inside: { kind: scoped_type_identifier, field: path }
+    - all:
+        - inside: { kind: token_tree }
+        - precedes: { regex: '^::$' }
+  not:
+    any:
+      - inside: { kind: use_declaration, stopBy: end }
+      - inside: { kind: visibility_modifier, stopBy: end }

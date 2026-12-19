@@ -1,0 +1,23 @@
+id: No.Fs.Library
+valid:
+  - |
+    use std::path::PathBuf;
+  - |
+    fn f(p: &FilePath) -> FilePath { p.join("a") }
+  - |
+    fn f(m: &Model) -> u32 { m.metadata }
+invalid:
+  - |
+    use std::fs;
+  - |
+    use std::fs::File;
+  - |
+    use std::{fs, io};
+  - |
+    fn f() { let s = std::fs::read_to_string("a"); }
+  - |
+    fn f(p: &Path) -> bool { p.exists() }
+  - |
+    fn f(p: &Path) { let d = p.read_dir(); }
+  - |
+    fn f(p: &Path) -> bool { Path::is_dir(p) }

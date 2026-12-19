@@ -1,0 +1,9 @@
+id: No.Server.Library
+valid:
+  - |
+    use crate::domain::http::http_types::HttpMethod;
+invalid:
+  - |
+    use tiny_http::Server;
+  - |
+    fn f(r: tiny_http::Request) {}

@@ -1,0 +1,16 @@
+id: No.Layer.Import.Application
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::domain, crate::application, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::domain, crate::application, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/application/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(domain|application|test)(::|$)'

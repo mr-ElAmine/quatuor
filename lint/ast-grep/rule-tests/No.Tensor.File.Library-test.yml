@@ -1,0 +1,9 @@
+id: No.Tensor.File.Library
+valid:
+  - |
+    use crate::domain::interface::services::tensor_file_service_interface::TensorFileServiceInterface;
+invalid:
+  - |
+    use safetensors::SafeTensors;
+  - |
+    fn f(b: &[u8]) { let t = safetensors::SafeTensors::deserialize(b); }

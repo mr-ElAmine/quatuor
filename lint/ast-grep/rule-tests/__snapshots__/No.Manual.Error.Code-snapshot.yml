@@ -1,0 +1,22 @@
+id: No.Manual.Error.Code
+snapshots:
+  "const A: ErrorCode = ErrorCode { name: \"A\", owner: \"gpu\" };\n":
+    labels:
+    - source: "ErrorCode { name: \"A\", owner: \"gpu\" }"
+      style: primary
+      start: 21
+      end: 58
+    - source: ErrorCode
+      style: secondary
+      start: 21
+      end: 30
+  "fn f() -> x::ErrorCode { x::ErrorCode { name: \"A\", owner: \"b\" } }\n":
+    labels:
+    - source: "x::ErrorCode { name: \"A\", owner: \"b\" }"
+      style: primary
+      start: 25
+      end: 63
+    - source: x::ErrorCode
+      style: secondary
+      start: 25
+      end: 37

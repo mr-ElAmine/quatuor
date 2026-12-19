@@ -1,0 +1,9 @@
+id: No.Mmap.Library
+valid:
+  - |
+    use crate::domain::interface::services::mmap_service_interface::MmapServiceInterface;
+invalid:
+  - |
+    use memmap2::Mmap;
+  - |
+    fn f() { let m = memmap2::MmapOptions::new(); }

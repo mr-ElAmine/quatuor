@@ -1,0 +1,37 @@
+id: No.Layer.Import.Entrypoints
+snapshots:
+  "use crate::application::services::model::weights::weights_service::WeightsService;\n":
+    labels:
+    - source: >-
+        use
+        crate::application::services::model::weights::weights_service::WeightsService;
+      style: primary
+      start: 0
+      end: 82
+    - source: crate::application::services::model::weights::weights_service::WeightsService
+      style: secondary
+      start: 4
+      end: 81
+  "use crate::configuration::container::app_container::AppContainer;\n":
+    labels:
+    - source: use crate::configuration::container::app_container::AppContainer;
+      style: primary
+      start: 0
+      end: 65
+    - source: crate::configuration::container::app_container::AppContainer
+      style: secondary
+      start: 4
+      end: 64
+  "use crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure;\n":
+    labels:
+    - source: >-
+        use
+        crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure;
+      style: primary
+      start: 0
+      end: 95
+    - source: >-
+        crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure
+      style: secondary
+      start: 4
+      end: 94

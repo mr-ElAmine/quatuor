@@ -1,0 +1,32 @@
+id: Only.Target.Pending
+snapshots:
+  "enum E<B> { P { p: GpuPending<B> } }\n":
+    labels:
+    - source: GpuPending
+      style: primary
+      start: 19
+      end: 29
+    - source: "p: GpuPending<B>"
+      style: secondary
+      start: 16
+      end: 32
+  "struct A<B> { committing: Option<GpuPending<B>> }\n":
+    labels:
+    - source: GpuPending
+      style: primary
+      start: 33
+      end: 43
+    - source: "committing: Option<GpuPending<B>>"
+      style: secondary
+      start: 14
+      end: 47
+  "struct A<B>(GpuPending<B>);\n":
+    labels:
+    - source: GpuPending
+      style: primary
+      start: 12
+      end: 22
+    - source: (GpuPending<B>)
+      style: secondary
+      start: 11
+      end: 26

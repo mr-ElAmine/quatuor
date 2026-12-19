@@ -1,0 +1,19 @@
+id: No.Inline.Path
+valid:
+  - |
+    use crate::domain::a::B;
+  - |
+    pub(crate) fn f() {}
+  - |
+    pub(in crate::domain) fn f() {}
+  - |
+    macro_rules! m { () => { $crate::a::B } }
+invalid:
+  - |
+    fn f() { crate::domain::a::g(); }
+  - |
+    fn f() -> crate::domain::a::B { g() }
+  - |
+    fn f() { h(format!("{}", crate::K)); }
+  - |
+    struct A { b: crate::a::B }

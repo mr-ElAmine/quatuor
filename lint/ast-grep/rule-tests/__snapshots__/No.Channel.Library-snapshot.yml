@@ -1,0 +1,50 @@
+id: No.Channel.Library
+snapshots:
+  "fn f() { let (a, b) = std::sync::mpsc::channel::<u32>(); }\n":
+    labels:
+    - source: mpsc
+      style: primary
+      start: 33
+      end: 37
+    - source: std::sync
+      style: secondary
+      start: 22
+      end: 31
+    - source: "::"
+      style: secondary
+      start: 31
+      end: 33
+  "use std::sync::mpsc::Sender;\n":
+    labels:
+    - source: mpsc
+      style: primary
+      start: 15
+      end: 19
+    - source: std::sync
+      style: secondary
+      start: 4
+      end: 13
+    - source: "::"
+      style: secondary
+      start: 13
+      end: 15
+  "use std::sync::mpsc;\n":
+    labels:
+    - source: mpsc
+      style: primary
+      start: 15
+      end: 19
+    - source: std::sync
+      style: secondary
+      start: 4
+      end: 13
+    - source: "::"
+      style: secondary
+      start: 13
+      end: 15
+  "use std::sync::{mpsc, Arc};\n":
+    labels:
+    - source: use std::sync::{mpsc, Arc};
+      style: primary
+      start: 0
+      end: 27

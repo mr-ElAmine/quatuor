@@ -1,0 +1,16 @@
+id: No.Manual.Http
+language: Rust
+severity: error
+message: 'A string literal containing `\r\n` (manual HTTP framing).'
+note: 'HTTP and SSE framing belong to src/infrastructure/server/tiny_http/tiny_http_infrastructure.rs; send bytes through the exchange of ServerServiceInterface.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/server/tiny_http/**'
+rule:
+  any:
+    - kind: string_literal
+      regex: '\\r\\n|\r\n'
+    - kind: raw_string_literal
+      regex: '\r\n'

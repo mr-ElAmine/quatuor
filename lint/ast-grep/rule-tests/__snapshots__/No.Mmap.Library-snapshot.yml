@@ -1,0 +1,14 @@
+id: No.Mmap.Library
+snapshots:
+  "fn f() { let m = memmap2::MmapOptions::new(); }\n":
+    labels:
+    - source: memmap2
+      style: primary
+      start: 17
+      end: 24
+  "use memmap2::Mmap;\n":
+    labels:
+    - source: memmap2
+      style: primary
+      start: 4
+      end: 11

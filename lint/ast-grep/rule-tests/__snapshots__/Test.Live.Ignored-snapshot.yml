@@ -1,0 +1,32 @@
+id: Test.Live.Ignored
+snapshots:
+  "#[ignore]\nfn helper() {}\n#[test]\nfn c() {}\n":
+    labels:
+    - source: fn c() {}
+      style: primary
+      start: 33
+      end: 42
+    - source: "#[test]"
+      style: secondary
+      start: 25
+      end: 32
+  "#[rstest]\n#[case(1)]\nfn b(#[case] x: u32) {}\n":
+    labels:
+    - source: "fn b(#[case] x: u32) {}"
+      style: primary
+      start: 21
+      end: 44
+    - source: "#[rstest]"
+      style: secondary
+      start: 0
+      end: 9
+  "#[test]\nfn a() {}\n":
+    labels:
+    - source: fn a() {}
+      style: primary
+      start: 8
+      end: 17
+    - source: "#[test]"
+      style: secondary
+      start: 0
+      end: 7

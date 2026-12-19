@@ -1,0 +1,92 @@
+id: No.Fs.Library
+snapshots:
+  "fn f() { let s = std::fs::read_to_string(\"a\"); }\n":
+    labels:
+    - source: fs
+      style: primary
+      start: 22
+      end: 24
+    - source: std
+      style: secondary
+      start: 17
+      end: 20
+    - source: "::"
+      style: secondary
+      start: 20
+      end: 22
+  "fn f(p: &Path) -> bool { Path::is_dir(p) }\n":
+    labels:
+    - source: is_dir
+      style: primary
+      start: 31
+      end: 37
+    - source: Path
+      style: secondary
+      start: 25
+      end: 29
+    - source: "::"
+      style: secondary
+      start: 29
+      end: 31
+  "fn f(p: &Path) -> bool { p.exists() }\n":
+    labels:
+    - source: exists
+      style: primary
+      start: 27
+      end: 33
+    - source: p.exists()
+      style: secondary
+      start: 25
+      end: 35
+    - source: p.exists
+      style: secondary
+      start: 25
+      end: 33
+  "fn f(p: &Path) { let d = p.read_dir(); }\n":
+    labels:
+    - source: read_dir
+      style: primary
+      start: 27
+      end: 35
+    - source: p.read_dir()
+      style: secondary
+      start: 25
+      end: 37
+    - source: p.read_dir
+      style: secondary
+      start: 25
+      end: 35
+  "use std::fs::File;\n":
+    labels:
+    - source: fs
+      style: primary
+      start: 9
+      end: 11
+    - source: std
+      style: secondary
+      start: 4
+      end: 7
+    - source: "::"
+      style: secondary
+      start: 7
+      end: 9
+  "use std::fs;\n":
+    labels:
+    - source: fs
+      style: primary
+      start: 9
+      end: 11
+    - source: std
+      style: secondary
+      start: 4
+      end: 7
+    - source: "::"
+      style: secondary
+      start: 7
+      end: 9
+  "use std::{fs, io};\n":
+    labels:
+    - source: use std::{fs, io};
+      style: primary
+      start: 0
+      end: 18

@@ -1,0 +1,106 @@
+id: No.Hot.Allocation
+snapshots:
+  "fn f() -> Box<u32> { Box::new(1) }\n":
+    labels:
+    - source: Box::new
+      style: primary
+      start: 21
+      end: 29
+  "fn f() -> String { String::new() }\n":
+    labels:
+    - source: String::new
+      style: primary
+      start: 19
+      end: 30
+  "fn f() -> Vec<u32> { Vec::new() }\n":
+    labels:
+    - source: Vec::new
+      style: primary
+      start: 21
+      end: 29
+  "fn f() -> Vec<u32> { Vec::with_capacity(8) }\n":
+    labels:
+    - source: Vec::with_capacity
+      style: primary
+      start: 21
+      end: 39
+  "fn f() -> Vec<u32> { vec![1, 2] }\n":
+    labels:
+    - source: vec![1, 2]
+      style: primary
+      start: 21
+      end: 31
+    - source: vec
+      style: secondary
+      start: 21
+      end: 24
+  "fn f(s: &Vec<u32>) -> Vec<u32> { s.clone() }\n":
+    labels:
+    - source: clone
+      style: primary
+      start: 35
+      end: 40
+    - source: s.clone
+      style: secondary
+      start: 33
+      end: 40
+  "fn f(s: &[u32]) -> Vec<u32> { s.iter().copied().collect() }\n":
+    labels:
+    - source: collect
+      style: primary
+      start: 48
+      end: 55
+    - source: s.iter().copied().collect
+      style: secondary
+      start: 30
+      end: 55
+  "fn f(s: &[u32]) -> Vec<u32> { s.iter().copied().collect::<Vec<_>>() }\n":
+    labels:
+    - source: collect
+      style: primary
+      start: 48
+      end: 55
+    - source: s.iter().copied().collect
+      style: secondary
+      start: 30
+      end: 55
+  "fn f(s: &[u32]) -> Vec<u32> { s.to_vec() }\n":
+    labels:
+    - source: to_vec
+      style: primary
+      start: 32
+      end: 38
+    - source: s.to_vec
+      style: secondary
+      start: 30
+      end: 38
+  "fn f(s: &str) -> String { s.to_owned() }\n":
+    labels:
+    - source: to_owned
+      style: primary
+      start: 28
+      end: 36
+    - source: s.to_owned
+      style: secondary
+      start: 26
+      end: 36
+  "fn f(x: u32) -> String { format!(\"{x}\") }\n":
+    labels:
+    - source: format!("{x}")
+      style: primary
+      start: 25
+      end: 39
+    - source: format
+      style: secondary
+      start: 25
+      end: 31
+  "fn f(x: u32) -> String { x.to_string() }\n":
+    labels:
+    - source: to_string
+      style: primary
+      start: 27
+      end: 36
+    - source: x.to_string
+      style: secondary
+      start: 25
+      end: 36

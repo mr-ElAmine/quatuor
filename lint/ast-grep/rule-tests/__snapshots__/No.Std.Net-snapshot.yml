@@ -1,0 +1,30 @@
+id: No.Std.Net
+snapshots:
+  "fn f() { let a = std::net::Ipv4Addr::LOCALHOST; }\n":
+    labels:
+    - source: net
+      style: primary
+      start: 22
+      end: 25
+    - source: std
+      style: secondary
+      start: 17
+      end: 20
+    - source: "::"
+      style: secondary
+      start: 20
+      end: 22
+  "use std::net::TcpListener;\n":
+    labels:
+    - source: net
+      style: primary
+      start: 9
+      end: 12
+    - source: std
+      style: secondary
+      start: 4
+      end: 7
+    - source: "::"
+      style: secondary
+      start: 7
+      end: 9

@@ -1,0 +1,19 @@
+id: No.Std.Net
+language: Rust
+severity: error
+message: 'A `std::net` path in src/, where no file owns it.'
+note: 'The tiny_http adapter owns the socket: listen through ServerServiceInterface (src/domain/interface/services/server_service_interface.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  any:
+    - kind: identifier
+      regex: '^net$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^(::)?(std|core)$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::\{[^}]*\bnet\b'

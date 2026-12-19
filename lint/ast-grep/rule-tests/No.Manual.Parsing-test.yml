@@ -1,0 +1,17 @@
+id: No.Manual.Parsing
+valid:
+  - |
+    fn f(x: u32) -> [u8; 4] { x.to_le_bytes() }
+  - |
+    fn f(s: &str) -> Result<TensorName, AppError> { TensorName::parse(s) }
+invalid:
+  - |
+    fn f(s: &str) { let x = s.parse::<u32>(); }
+  - |
+    fn f(s: &str) -> Result<u32, E> { s.parse() }
+  - |
+    fn f(s: &str) { let x = u32::from_str_radix(s, 16); }
+  - |
+    fn f(b: [u8; 4]) -> u32 { u32::from_le_bytes(b) }
+  - |
+    fn f(b: [u8; 2]) -> u16 { u16::from_be_bytes(b) }

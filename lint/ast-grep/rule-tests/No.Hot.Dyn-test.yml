@@ -1,0 +1,11 @@
+id: No.Hot.Dyn
+valid:
+  - |
+    struct A { clock: Arc<dyn ClockServiceInterface>, file: Arc<dyn TargetFileServiceInterface + Send> }
+  - |
+    fn f<A: GpuInfrastructureInterface>(a: &A) {}
+invalid:
+  - |
+    struct A { console: Arc<dyn ConsoleServiceInterface> }
+  - |
+    fn f(g: &dyn Fn(u32)) {}

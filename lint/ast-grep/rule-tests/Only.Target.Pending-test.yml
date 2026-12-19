@@ -1,0 +1,13 @@
+id: Only.Target.Pending
+valid:
+  - |
+    fn f(p: GpuPending<A>) -> GpuSettled { g(p) }
+  - |
+    struct A { settled: GpuSettled }
+invalid:
+  - |
+    struct A<B> { committing: Option<GpuPending<B>> }
+  - |
+    struct A<B>(GpuPending<B>);
+  - |
+    enum E<B> { P { p: GpuPending<B> } }

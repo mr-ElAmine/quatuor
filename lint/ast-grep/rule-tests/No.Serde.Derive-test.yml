@@ -1,0 +1,18 @@
+id: No.Serde.Derive
+valid:
+  - |
+    #[derive(Debug, Clone)]
+    struct A;
+  - |
+    fn f(s: Serializer) {}
+invalid:
+  - |
+    #[derive(Debug, Serialize)]
+    struct A;
+  - |
+    #[derive(serde::Deserialize)]
+    struct A;
+  - |
+    use serde::{Deserialize, Serialize};
+  - |
+    impl serde::Serialize for A {}

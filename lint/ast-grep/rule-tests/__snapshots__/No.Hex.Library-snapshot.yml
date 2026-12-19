@@ -1,0 +1,14 @@
+id: No.Hex.Library
+snapshots:
+  "fn f(b: &[u8]) -> String { hex::encode(b) }\n":
+    labels:
+    - source: hex
+      style: primary
+      start: 27
+      end: 30
+  "use hex::encode;\n":
+    labels:
+    - source: hex
+      style: primary
+      start: 4
+      end: 7

@@ -1,0 +1,211 @@
+id: No.Layer.Import.Infrastructure
+valid:
+  - |
+    use crate::domain::app_error::error_code_types::ErrorCode;
+  - |
+    use crate::infrastructure::gguf::binrw::binrw_error_code::BINRW_HEADER_INVALID;
+invalid:
+  - |
+    use crate::application::application_error_code::APPLICATION_CODES;
+  - |
+    use crate::domain::model::model_types::ModelConfig;
+---
+id: No.Layer.Import.Infrastructure.Gpu
+valid:
+  - |
+    use crate::domain::interface::infrastructure::gpu_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::gpu::objc2_metal::objc2_metal_error_code::CODE;
+  - |
+    use crate::domain::gpu::x_types::X;
+  - |
+    use crate::domain::kernel::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Mmap
+valid:
+  - |
+    use crate::domain::interface::infrastructure::mmap_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::mmap::memmap2::memmap2_error_code::CODE;
+  - |
+    use crate::domain::files::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Gguf
+valid:
+  - |
+    use crate::domain::interface::infrastructure::gguf_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::gguf::binrw::binrw_error_code::CODE;
+  - |
+    use crate::domain::model::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Tensor.File
+valid:
+  - |
+    use crate::domain::interface::infrastructure::tensor_file_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::tensor_file::safetensors::safetensors_error_code::CODE;
+  - |
+    use crate::domain::model::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Tokenizer
+valid:
+  - |
+    use crate::domain::interface::infrastructure::tokenizer_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::tokenizer::tokenizers::tokenizers_error_code::CODE;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+  - |
+    use crate::domain::model::model_types::ModelConfig;
+---
+id: No.Layer.Import.Infrastructure.Server
+valid:
+  - |
+    use crate::domain::interface::infrastructure::server_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::server::tiny_http::tiny_http_error_code::CODE;
+  - |
+    use crate::domain::http::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Files
+valid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::std_fs::std_fs_error_code::CODE;
+  - |
+    use crate::domain::files::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::clock_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::clock::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Console
+valid:
+  - |
+    use crate::domain::interface::infrastructure::console_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::console::std_io::std_io_error_code::CODE;
+  - |
+    use crate::domain::console::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Clock
+valid:
+  - |
+    use crate::domain::interface::infrastructure::clock_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::clock::std_time::std_time_error_code::CODE;
+  - |
+    use crate::domain::clock::x_types::X;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+---
+id: No.Layer.Import.Infrastructure.Parallel
+valid:
+  - |
+    use crate::domain::interface::infrastructure::parallel_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::parallel::rayon::rayon_error_code::CODE;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+  - |
+    use crate::domain::model::model_types::ModelConfig;
+---
+id: No.Layer.Import.Infrastructure.Random
+valid:
+  - |
+    use crate::domain::interface::infrastructure::random_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::random::rand::rand_error_code::CODE;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+  - |
+    use crate::infrastructure::files::x::x_infrastructure::X;
+  - |
+    use crate::application::services::infrastructure::files::files_service::FilesService;
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+  - |
+    use crate::domain::model::model_types::ModelConfig;

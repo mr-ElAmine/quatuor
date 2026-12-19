@@ -1,0 +1,38 @@
+id: No.Free.Function
+snapshots:
+  "fn f() {}\n":
+    labels:
+    - source: fn f() {}
+      style: primary
+      start: 0
+      end: 9
+    - source: |
+        fn f() {}
+      style: secondary
+      start: 0
+      end: 10
+  "mod a { fn f() {} }\n":
+    labels:
+    - source: fn f() {}
+      style: primary
+      start: 8
+      end: 17
+    - source: mod a { fn f() {} }
+      style: secondary
+      start: 0
+      end: 19
+    - source: "{ fn f() {} }"
+      style: secondary
+      start: 6
+      end: 19
+  "pub fn f(x: u32) -> u32 { x }\n":
+    labels:
+    - source: "pub fn f(x: u32) -> u32 { x }"
+      style: primary
+      start: 0
+      end: 29
+    - source: |
+        pub fn f(x: u32) -> u32 { x }
+      style: secondary
+      start: 0
+      end: 30

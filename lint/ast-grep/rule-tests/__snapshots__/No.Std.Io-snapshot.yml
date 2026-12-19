@@ -1,0 +1,50 @@
+id: No.Std.Io
+snapshots:
+  "fn f() { let i = io::stdin(); }\n":
+    labels:
+    - source: stdin
+      style: primary
+      start: 21
+      end: 26
+    - source: io
+      style: secondary
+      start: 17
+      end: 19
+    - source: "::"
+      style: secondary
+      start: 19
+      end: 21
+  "fn f() { let o = std::io::stdout(); }\n":
+    labels:
+    - source: stdout
+      style: primary
+      start: 26
+      end: 32
+    - source: std::io
+      style: secondary
+      start: 17
+      end: 24
+    - source: "::"
+      style: secondary
+      start: 24
+      end: 26
+  "use std::io::stdout;\n":
+    labels:
+    - source: stdout
+      style: primary
+      start: 13
+      end: 19
+    - source: std::io
+      style: secondary
+      start: 4
+      end: 11
+    - source: "::"
+      style: secondary
+      start: 11
+      end: 13
+  "use std::io::{stderr, Write};\n":
+    labels:
+    - source: use std::io::{stderr, Write};
+      style: primary
+      start: 0
+      end: 29

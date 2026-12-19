@@ -1,0 +1,22 @@
+id: No.Include.Bytes
+snapshots:
+  "const A: &[u8] = include_bytes!(\"a.metallib\");\n":
+    labels:
+    - source: include_bytes!("a.metallib")
+      style: primary
+      start: 17
+      end: 45
+    - source: include_bytes
+      style: secondary
+      start: 17
+      end: 30
+  "const A: &str = std::include_str!(\"a.txt\");\n":
+    labels:
+    - source: std::include_str!("a.txt")
+      style: primary
+      start: 16
+      end: 42
+    - source: std::include_str
+      style: secondary
+      start: 16
+      end: 32

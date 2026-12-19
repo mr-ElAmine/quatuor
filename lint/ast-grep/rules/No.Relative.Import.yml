@@ -1,0 +1,23 @@
+id: No.Relative.Import
+language: Rust
+severity: error
+message: 'A `super::` or `self::` path.'
+note: 'Write the absolute path: `use crate::<full path>::<Item>;`. Only the `pub(super)` visibility may name super.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  any:
+    - kind: super
+    - kind: self
+  all:
+    - any:
+        - inside: { kind: scoped_identifier, field: path }
+        - inside: { kind: scoped_type_identifier, field: path }
+        - inside: { kind: scoped_use_list, field: path }
+        - inside: { kind: use_wildcard }
+        - all:
+            - inside: { kind: token_tree }
+            - precedes: { regex: '^::$' }
+    - not: { inside: { kind: visibility_modifier, stopBy: end } }

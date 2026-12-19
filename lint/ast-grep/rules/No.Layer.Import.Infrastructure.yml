@@ -1,0 +1,204 @@
+id: No.Layer.Import.Infrastructure
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::domain::app_error, crate::infrastructure, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::domain::app_error, crate::infrastructure, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/*.rs'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/*/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(domain::app_error|infrastructure|test)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Gpu
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::gpu, crate::domain::interface::infrastructure::gpu_infrastructure_interface, crate::domain::app_error, crate::domain::gpu, crate::domain::kernel, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::gpu, crate::domain::interface::infrastructure::gpu_infrastructure_interface, crate::domain::app_error, crate::domain::gpu, crate::domain::kernel, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/gpu/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::gpu|domain::interface::infrastructure::gpu_infrastructure_interface|domain::gpu|domain::kernel)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Mmap
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::mmap, crate::domain::interface::infrastructure::mmap_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::mmap, crate::domain::interface::infrastructure::mmap_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/mmap/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::mmap|domain::interface::infrastructure::mmap_infrastructure_interface|domain::files)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Gguf
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::gguf, crate::domain::interface::infrastructure::gguf_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::gguf, crate::domain::interface::infrastructure::gguf_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/gguf/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::gguf|domain::interface::infrastructure::gguf_infrastructure_interface|domain::model)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Tensor.File
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::tensor_file, crate::domain::interface::infrastructure::tensor_file_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::tensor_file, crate::domain::interface::infrastructure::tensor_file_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/tensor_file/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::tensor_file|domain::interface::infrastructure::tensor_file_infrastructure_interface|domain::model)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Tokenizer
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::tokenizer, crate::domain::interface::infrastructure::tokenizer_infrastructure_interface, crate::domain::app_error, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::tokenizer, crate::domain::interface::infrastructure::tokenizer_infrastructure_interface, crate::domain::app_error, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/tokenizer/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::tokenizer|domain::interface::infrastructure::tokenizer_infrastructure_interface)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Server
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::server, crate::domain::interface::infrastructure::server_infrastructure_interface, crate::domain::app_error, crate::domain::http, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::server, crate::domain::interface::infrastructure::server_infrastructure_interface, crate::domain::app_error, crate::domain::http, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/server/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::server|domain::interface::infrastructure::server_infrastructure_interface|domain::http)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Files
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::files, crate::domain::interface::infrastructure::files_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::files, crate::domain::interface::infrastructure::files_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/files/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::files|domain::interface::infrastructure::files_infrastructure_interface|domain::files)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Console
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::console, crate::domain::interface::infrastructure::console_infrastructure_interface, crate::domain::app_error, crate::domain::console, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::console, crate::domain::interface::infrastructure::console_infrastructure_interface, crate::domain::app_error, crate::domain::console, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/console/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::console|domain::interface::infrastructure::console_infrastructure_interface|domain::console)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Clock
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::clock, crate::domain::interface::infrastructure::clock_infrastructure_interface, crate::domain::app_error, crate::domain::clock, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::clock, crate::domain::interface::infrastructure::clock_infrastructure_interface, crate::domain::app_error, crate::domain::clock, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/clock/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::clock|domain::interface::infrastructure::clock_infrastructure_interface|domain::clock)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Parallel
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::parallel, crate::domain::interface::infrastructure::parallel_infrastructure_interface, crate::domain::app_error, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::parallel, crate::domain::interface::infrastructure::parallel_infrastructure_interface, crate::domain::app_error, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/parallel/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::parallel|domain::interface::infrastructure::parallel_infrastructure_interface)(::|$)'
+---
+id: No.Layer.Import.Infrastructure.Random
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::random, crate::domain::interface::infrastructure::random_infrastructure_interface, crate::domain::app_error, crate::test).'
+note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::random, crate::domain::interface::infrastructure::random_infrastructure_interface, crate::domain::app_error, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/infrastructure/random/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(test|domain::app_error|infrastructure::random|domain::interface::infrastructure::random_infrastructure_interface)(::|$)'

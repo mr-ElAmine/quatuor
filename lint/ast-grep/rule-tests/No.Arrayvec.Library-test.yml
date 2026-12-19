@@ -1,0 +1,9 @@
+id: No.Arrayvec.Library
+valid:
+  - |
+    fn f() -> Vec<u32> { Vec::new() }
+invalid:
+  - |
+    use arrayvec::ArrayVec;
+  - |
+    fn f() -> arrayvec::ArrayVec<u32, 8> { g() }

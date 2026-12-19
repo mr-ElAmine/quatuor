@@ -1,0 +1,14 @@
+id: No.Strum.Library
+snapshots:
+  "#[derive(strum::EnumIter)]\nenum A { B }\n":
+    labels:
+    - source: strum
+      style: primary
+      start: 9
+      end: 14
+  "use strum::EnumCount;\n":
+    labels:
+    - source: strum
+      style: primary
+      start: 4
+      end: 9

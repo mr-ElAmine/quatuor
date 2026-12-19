@@ -1,0 +1,20 @@
+id: No.Json.Library
+snapshots:
+  "fn f() { let v = serde_json::json!({\"a\": 1}); }\n":
+    labels:
+    - source: serde_json
+      style: primary
+      start: 17
+      end: 27
+  "fn f(v: &str) { let x = serde_json::from_str::<u32>(v); }\n":
+    labels:
+    - source: serde_json
+      style: primary
+      start: 24
+      end: 34
+  "use serde_json::Value;\n":
+    labels:
+    - source: serde_json
+      style: primary
+      start: 4
+      end: 14

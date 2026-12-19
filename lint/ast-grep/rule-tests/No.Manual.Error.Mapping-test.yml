@@ -1,0 +1,25 @@
+id: No.Manual.Error.Mapping
+valid:
+  - |
+    fn f(x: Option<u32>) -> u32 { x.unwrap_or_else(|| 1) }
+  - |
+    fn f(r: R) -> Result<u32, AppError> { r.or_fail(CODE, || m()) }
+  - |
+    fn f() -> Box<dyn Fn()> { g() }
+invalid:
+  - |
+    fn f(r: R) -> Result<u32, E> { r.map_err(|e| e) }
+  - |
+    fn f(x: Option<u32>) -> Result<u32, E> { x.ok_or(E) }
+  - |
+    fn f(x: Option<u32>) -> Result<u32, E> { x.ok_or_else(|| E) }
+  - |
+    fn f(r: R) -> u32 { r.unwrap_or_else(|e| 1) }
+  - |
+    fn f() -> Result<(), Box<dyn std::error::Error + Send>> { g() }
+  - |
+    fn main() -> anyhow::Result<()> { g() }
+  - |
+    fn f() { let e = anyhow!("x"); }
+  - |
+    fn f() { let g = Result::map_err; }

@@ -1,0 +1,60 @@
+id: No.Manual.Parsing
+snapshots:
+  "fn f(b: [u8; 2]) -> u16 { u16::from_be_bytes(b) }\n":
+    labels:
+    - source: from_be_bytes
+      style: primary
+      start: 31
+      end: 44
+    - source: "::"
+      style: secondary
+      start: 29
+      end: 31
+  "fn f(b: [u8; 4]) -> u32 { u32::from_le_bytes(b) }\n":
+    labels:
+    - source: from_le_bytes
+      style: primary
+      start: 31
+      end: 44
+    - source: "::"
+      style: secondary
+      start: 29
+      end: 31
+  "fn f(s: &str) -> Result<u32, E> { s.parse() }\n":
+    labels:
+    - source: parse
+      style: primary
+      start: 36
+      end: 41
+    - source: s.parse()
+      style: secondary
+      start: 34
+      end: 43
+    - source: s.parse
+      style: secondary
+      start: 34
+      end: 41
+  "fn f(s: &str) { let x = s.parse::<u32>(); }\n":
+    labels:
+    - source: parse
+      style: primary
+      start: 26
+      end: 31
+    - source: s.parse::<u32>
+      style: secondary
+      start: 24
+      end: 38
+    - source: s.parse
+      style: secondary
+      start: 24
+      end: 31
+  "fn f(s: &str) { let x = u32::from_str_radix(s, 16); }\n":
+    labels:
+    - source: from_str_radix
+      style: primary
+      start: 29
+      end: 43
+    - source: "::"
+      style: secondary
+      start: 27
+      end: 29

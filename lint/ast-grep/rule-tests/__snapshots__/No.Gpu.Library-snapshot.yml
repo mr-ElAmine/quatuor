@@ -1,0 +1,38 @@
+id: No.Gpu.Library
+snapshots:
+  "extern crate objc2;\n":
+    labels:
+    - source: objc2
+      style: primary
+      start: 13
+      end: 18
+  "fn f() -> objc2_foundation::NSString { g() }\n":
+    labels:
+    - source: objc2_foundation
+      style: primary
+      start: 10
+      end: 26
+  "fn f() { h(format!(\"{:?}\", objc2::ffi::x)); }\n":
+    labels:
+    - source: objc2
+      style: primary
+      start: 27
+      end: 32
+  "use dispatch2::DispatchData;\n":
+    labels:
+    - source: dispatch2
+      style: primary
+      start: 4
+      end: 13
+  "use objc2::rc::Retained;\n":
+    labels:
+    - source: objc2
+      style: primary
+      start: 4
+      end: 9
+  "use objc2_metal::{MTLBuffer, MTLDevice};\n":
+    labels:
+    - source: objc2_metal
+      style: primary
+      start: 4
+      end: 15

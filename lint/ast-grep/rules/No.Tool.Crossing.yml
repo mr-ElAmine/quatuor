@@ -1,0 +1,195 @@
+id: No.Tool.Crossing
+language: Rust
+severity: error
+message: 'A `crate::infrastructure` import outside src/configuration/ and src/infrastructure/.'
+note: 'Only src/configuration/container/app_container.rs names an adapter type; depend on the tool''s service port in src/domain/interface/services/ instead.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/configuration/**'
+  - 'src/infrastructure/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::infrastructure(::|$)'
+---
+id: No.Tool.Crossing.Gpu
+language: Rust
+severity: error
+message: 'An import of the gpu adapter port outside its service folder and its adapter.'
+note: 'GpuService<A> is static: only code generic over the adapter A (src/application/services/model/, src/application/services/decoding/, src/application/usecases/) and the GPU service and adapter folders name GpuInfrastructureInterface; others hold a DecoderServiceInterface implementation.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/gpu/**'
+  - 'src/infrastructure/gpu/**'
+  - 'src/domain/interface/infrastructure/**'
+  - 'src/application/services/model/**'
+  - 'src/application/services/decoding/**'
+  - 'src/application/usecases/**'
+rule:
+  kind: use_declaration
+  regex: '\bgpu_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Mmap
+language: Rust
+severity: error
+message: 'An import of the mmap adapter port outside its service folder and its adapter.'
+note: 'Import mmap_infrastructure_interface only in src/application/services/infrastructure/mmap/ (the service and its tests) and in src/infrastructure/mmap/ (the adapter); consumers import the service port src/domain/interface/services/mmap_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/mmap/**'
+  - 'src/infrastructure/mmap/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bmmap_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Gguf
+language: Rust
+severity: error
+message: 'An import of the gguf adapter port outside its service folder and its adapter.'
+note: 'Import gguf_infrastructure_interface only in src/application/services/infrastructure/gguf/ (the service and its tests) and in src/infrastructure/gguf/ (the adapter); consumers import the service port src/domain/interface/services/gguf_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/gguf/**'
+  - 'src/infrastructure/gguf/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bgguf_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Tensor.File
+language: Rust
+severity: error
+message: 'An import of the tensor_file adapter port outside its service folder and its adapter.'
+note: 'Import tensor_file_infrastructure_interface only in src/application/services/infrastructure/tensor_file/ (the service and its tests) and in src/infrastructure/tensor_file/ (the adapter); consumers import the service port src/domain/interface/services/tensor_file_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/tensor_file/**'
+  - 'src/infrastructure/tensor_file/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\btensor_file_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Tokenizer
+language: Rust
+severity: error
+message: 'An import of the tokenizer adapter port outside its service folder and its adapter.'
+note: 'Import tokenizer_infrastructure_interface only in src/application/services/infrastructure/tokenizer/ (the service and its tests) and in src/infrastructure/tokenizer/ (the adapter); consumers import the service port src/domain/interface/services/tokenizer_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/tokenizer/**'
+  - 'src/infrastructure/tokenizer/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\btokenizer_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Server
+language: Rust
+severity: error
+message: 'An import of the server adapter port outside its service folder and its adapter.'
+note: 'Import server_infrastructure_interface only in src/application/services/infrastructure/server/ (the service and its tests) and in src/infrastructure/server/ (the adapter); consumers import the service port src/domain/interface/services/server_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/server/**'
+  - 'src/infrastructure/server/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bserver_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Files
+language: Rust
+severity: error
+message: 'An import of the files adapter port outside its service folder and its adapter.'
+note: 'Import files_infrastructure_interface only in src/application/services/infrastructure/files/ (the service and its tests) and in src/infrastructure/files/ (the adapter); consumers import the service port src/domain/interface/services/files_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/files/**'
+  - 'src/infrastructure/files/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bfiles_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Console
+language: Rust
+severity: error
+message: 'An import of the console adapter port outside its service folder and its adapter.'
+note: 'Import console_infrastructure_interface only in src/application/services/infrastructure/console/ (the service and its tests) and in src/infrastructure/console/ (the adapter); consumers import the service port src/domain/interface/services/console_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/console/**'
+  - 'src/infrastructure/console/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bconsole_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Clock
+language: Rust
+severity: error
+message: 'An import of the clock adapter port outside its service folder and its adapter.'
+note: 'Import clock_infrastructure_interface only in src/application/services/infrastructure/clock/ (the service and its tests) and in src/infrastructure/clock/ (the adapter); consumers import the service port src/domain/interface/services/clock_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/clock/**'
+  - 'src/infrastructure/clock/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bclock_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Parallel
+language: Rust
+severity: error
+message: 'An import of the parallel adapter port outside its service folder and its adapter.'
+note: 'Import parallel_infrastructure_interface only in src/application/services/infrastructure/parallel/ (the service and its tests) and in src/infrastructure/parallel/ (the adapter); consumers import the service port src/domain/interface/services/parallel_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/parallel/**'
+  - 'src/infrastructure/parallel/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\bparallel_infrastructure_interface\b'
+---
+id: No.Tool.Crossing.Random
+language: Rust
+severity: error
+message: 'An import of the random adapter port outside its service folder and its adapter.'
+note: 'Import random_infrastructure_interface only in src/application/services/infrastructure/random/ (the service and its tests) and in src/infrastructure/random/ (the adapter); consumers import the service port src/domain/interface/services/random_service_interface.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/random/**'
+  - 'src/infrastructure/random/**'
+  - 'src/domain/interface/infrastructure/**'
+rule:
+  kind: use_declaration
+  regex: '\brandom_infrastructure_interface\b'

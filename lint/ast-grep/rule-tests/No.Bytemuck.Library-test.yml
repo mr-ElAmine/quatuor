@@ -1,0 +1,9 @@
+id: No.Bytemuck.Library
+valid:
+  - |
+    use crate::domain::kernel::kernel_types::Kernel;
+invalid:
+  - |
+    use bytemuck::Pod;
+  - |
+    fn f(x: &[f32]) -> &[u8] { bytemuck::cast_slice(x) }

@@ -1,0 +1,13 @@
+id: No.Tensor.File.Library
+language: Rust
+severity: error
+message: 'A `safetensors` path outside its owners (src/infrastructure/tensor_file/safetensors/**).'
+note: 'Read safetensors files only in src/infrastructure/tensor_file/safetensors/safetensors_infrastructure.rs, and reach them through TensorFileServiceInterface (src/domain/interface/services/tensor_file_service_interface.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/tensor_file/safetensors/**'
+rule:
+  matches: path-root
+  regex: '^(safetensors)$'

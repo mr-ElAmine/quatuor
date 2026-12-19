@@ -1,0 +1,42 @@
+id: No.Grouped.Import
+snapshots:
+  "use crate::a::{b::C, d::E};\n":
+    labels:
+    - source: "{b::C, d::E}"
+      style: primary
+      start: 14
+      end: 26
+    - source: b::C
+      style: secondary
+      start: 15
+      end: 19
+  "use crate::a::{b::{C, D}};\n":
+    labels:
+    - source: "{b::{C, D}}"
+      style: primary
+      start: 14
+      end: 25
+    - source: b::{C, D}
+      style: secondary
+      start: 15
+      end: 24
+  "use crate::{a::B};\n":
+    labels:
+    - source: "{a::B}"
+      style: primary
+      start: 11
+      end: 17
+    - source: a::B
+      style: secondary
+      start: 12
+      end: 16
+  "use std::{io::Write, fmt};\n":
+    labels:
+    - source: "{io::Write, fmt}"
+      style: primary
+      start: 9
+      end: 25
+    - source: io::Write
+      style: secondary
+      start: 10
+      end: 19

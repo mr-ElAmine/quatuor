@@ -1,0 +1,20 @@
+id: Test.Live.Ignored
+language: Rust
+severity: error
+message: 'A test function without `#[ignore]` in a live test file.'
+note: 'Mark every test of a *_live_test.rs file `#[ignore]`; live tests run with `cargo test --release -- --ignored --test-threads=1` (make live).'
+files:
+  - 'src/**/*_live_test.rs'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: function_item
+  follows:
+    stopBy: { not: { kind: attribute_item } }
+    kind: attribute_item
+    regex: '^#\[\s*((::)?\w+::)*(test|rstest)\s*\]$'
+  not:
+    follows:
+      stopBy: { not: { kind: attribute_item } }
+      kind: attribute_item
+      regex: '^#\[\s*ignore\b'

@@ -1,0 +1,25 @@
+id: Test.Live.Ignored
+valid:
+  - |
+    #[test]
+    #[ignore]
+    fn a() {}
+  - |
+    #[ignore = "live"]
+    #[rstest]
+    fn b() {}
+  - |
+    fn helper() {}
+invalid:
+  - |
+    #[test]
+    fn a() {}
+  - |
+    #[rstest]
+    #[case(1)]
+    fn b(#[case] x: u32) {}
+  - |
+    #[ignore]
+    fn helper() {}
+    #[test]
+    fn c() {}

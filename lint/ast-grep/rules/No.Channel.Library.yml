@@ -1,0 +1,20 @@
+id: No.Channel.Library
+language: Rust
+severity: error
+message: 'A `std::sync::mpsc` path outside its owners (src/application/services/serving/queue/queue_service.rs).'
+note: 'Use JobQueue, JobInbox, EventSink and EventStream of src/application/services/serving/queue/queue_service.rs, the one channel owner.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/serving/queue/queue_service.rs'
+rule:
+  any:
+    - kind: identifier
+      regex: '^(mpsc)$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^((::)?(std|core)::)?sync$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::(sync::\{[^}]*\b(mpsc)\b|\{[^}]*\bsync::(mpsc)\b)'

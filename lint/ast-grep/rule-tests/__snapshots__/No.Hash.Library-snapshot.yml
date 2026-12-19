@@ -1,0 +1,14 @@
+id: No.Hash.Library
+snapshots:
+  "fn f() { let h = sha2::Sha256::new(); }\n":
+    labels:
+    - source: sha2
+      style: primary
+      start: 17
+      end: 21
+  "use sha2::{Digest, Sha256};\n":
+    labels:
+    - source: sha2
+      style: primary
+      start: 4
+      end: 8

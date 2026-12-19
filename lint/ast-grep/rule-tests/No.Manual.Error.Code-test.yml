@@ -1,0 +1,11 @@
+id: No.Manual.Error.Code
+valid:
+  - |
+    error_codes! { GPU_THREADS_EXCEEDED }
+  - |
+    fn f(c: ErrorCode) -> ErrorCode { c }
+invalid:
+  - |
+    const A: ErrorCode = ErrorCode { name: "A", owner: "gpu" };
+  - |
+    fn f() -> x::ErrorCode { x::ErrorCode { name: "A", owner: "b" } }

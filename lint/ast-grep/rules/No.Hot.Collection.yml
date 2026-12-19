@@ -1,0 +1,26 @@
+id: No.Hot.Collection
+language: Rust
+severity: error
+message: 'A `HashMap`, `HashSet`, `BTreeMap` or `BTreeSet` on the hot path (zone B).'
+note: 'Index by enum (Kernel::index) or by dense ids into slices and arrays built at load; maps belong to zone C (spec §1.3).'
+files:
+  - 'src/application/services/infrastructure/gpu/gpu_service.rs'
+  - 'src/application/services/infrastructure/gpu/gpu_service_types.rs'
+  - 'src/infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs'
+  - 'src/application/services/model/target/**'
+  - 'src/application/services/model/draft/**'
+  - 'src/application/services/model/linear/**'
+  - 'src/application/services/decoding/**'
+  - 'src/domain/kernel/**'
+  - 'src/domain/gpu/**'
+  - 'src/domain/decoding/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/test/**'
+  - 'src/application/services/model/target/target_loader_service.rs'
+  - 'src/application/services/model/draft/draft_loader_service.rs'
+rule:
+  any:
+    - kind: type_identifier
+    - kind: identifier
+  regex: '^(HashMap|HashSet|BTreeMap|BTreeSet)$'

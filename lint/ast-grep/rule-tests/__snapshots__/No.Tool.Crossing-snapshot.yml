@@ -1,0 +1,24 @@
+id: No.Tool.Crossing
+snapshots:
+  "use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;\n":
+    labels:
+    - source: >-
+        use
+        crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
+      style: primary
+      start: 0
+      end: 85
+    - source: crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure
+      style: secondary
+      start: 4
+      end: 84
+  "use crate::infrastructure;\n":
+    labels:
+    - source: use crate::infrastructure;
+      style: primary
+      start: 0
+      end: 26
+    - source: crate::infrastructure
+      style: secondary
+      start: 4
+      end: 25

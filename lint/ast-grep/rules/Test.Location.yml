@@ -1,0 +1,20 @@
+id: Test.Location
+language: Rust
+severity: error
+message: 'A test attribute (`#[test]`, `#[rstest]`, `automock`) or a `proptest!` or `mock!` invocation outside a test/ folder.'
+note: 'Move the test or the double into the subject''s test/ folder (<subject>_<role>.rs), declared `#[cfg(test)] mod test;` in its mod.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/test/**'
+rule:
+  any:
+    - kind: attribute_item
+      regex: '^#\[\s*((::)?\w+::)*(test|rstest|automock)\s*(\]|\()'
+    - kind: attribute_item
+      regex: '^#\[\s*cfg_attr\s*\(.*\b(rstest|automock)\b'
+    - kind: macro_invocation
+      has:
+        field: macro
+        regex: '^((::)?\w+::)*(proptest|mock)$'

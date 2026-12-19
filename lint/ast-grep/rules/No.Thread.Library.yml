@@ -1,0 +1,22 @@
+id: No.Thread.Library
+language: Rust
+severity: error
+message: 'A `std::thread` path outside its owners (src/infrastructure/server/tiny_http/**, src/infrastructure/parallel/rayon/**, src/infrastructure/clock/std_time/**).'
+note: 'Threads belong to the tiny_http adapter (one per request), the rayon adapter and the clock adapter (sleep); use ServerServiceInterface, ParallelServiceInterface or ClockServiceInterface::sleep.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/server/tiny_http/**'
+  - 'src/infrastructure/parallel/rayon/**'
+  - 'src/infrastructure/clock/std_time/**'
+rule:
+  any:
+    - kind: identifier
+      regex: '^thread$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^(::)?(std|core)$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::\{[^}]*\bthread\b'

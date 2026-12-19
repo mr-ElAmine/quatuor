@@ -1,0 +1,13 @@
+id: No.Strum.Library
+language: Rust
+severity: error
+message: 'A `strum` path outside its owners (src/domain/kernel/**).'
+note: 'Only src/domain/kernel/ derives strum traits (Kernel::COUNT); elsewhere use the Kernel methods.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/kernel/**'
+rule:
+  matches: path-root
+  regex: '^(strum|strum_macros)$'

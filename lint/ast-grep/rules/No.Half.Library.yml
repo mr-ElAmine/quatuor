@@ -1,0 +1,15 @@
+id: No.Half.Library
+language: Rust
+severity: error
+message: 'A `half` path outside its owners (src/domain/quant/**, src/domain/kernel/**, src/infrastructure/gpu/objc2_metal/**).'
+note: 'Convert half floats in src/domain/quant/ (codecs) or src/domain/kernel/ (abi! types), and call their methods from elsewhere.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/quant/**'
+  - 'src/domain/kernel/**'
+  - 'src/infrastructure/gpu/objc2_metal/**'
+rule:
+  matches: path-root
+  regex: '^(half)$'

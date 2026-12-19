@@ -1,0 +1,17 @@
+id: No.Grouped.Import
+valid:
+  - |
+    use crate::a::b::{C, D};
+  - |
+    use std::{fmt, io};
+  - |
+    use crate::a::{self, B};
+invalid:
+  - |
+    use crate::a::{b::C, d::E};
+  - |
+    use std::{io::Write, fmt};
+  - |
+    use crate::a::{b::{C, D}};
+  - |
+    use crate::{a::B};

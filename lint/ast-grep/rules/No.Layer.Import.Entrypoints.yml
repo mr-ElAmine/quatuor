@@ -1,0 +1,16 @@
+id: No.Layer.Import.Entrypoints
+language: Rust
+severity: error
+message: 'A `use crate::…` path that this layer may not import (allowed: crate::domain, crate::entrypoints, crate::test, and from crate::application only the use cases, the queue, the tokenizer, console and chat-template services).'
+note: 'Import only what spec §4.1 allows for this layer: crate::domain, crate::entrypoints, crate::test, and from crate::application only the use cases, the queue, the tokenizer, console and chat-template services. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+files:
+  - 'src/entrypoints/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_declaration
+  has:
+    field: argument
+    regex: '^crate::'
+    not:
+      regex: '^crate::(domain|entrypoints|test|application::(usecases|services::serving::queue|services::infrastructure::(tokenizer|console)|services::text::chat_template))(::|$)'

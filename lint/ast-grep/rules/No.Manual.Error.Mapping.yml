@@ -1,0 +1,42 @@
+id: No.Manual.Error.Mapping
+language: Rust
+severity: error
+message: '`map_err`, `ok_or`, `ok_or_else`, `unwrap_or_else(|e| …)`, `Box<dyn Error>` or `anyhow`.'
+note: 'Convert foreign failures with `.or_fail(CODE, || message)` (trait Execution, src/domain/app_error/app_error_extension.rs) and fail with `AppError::new(CODE, message)`.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/app_error/app_error_extension.rs'
+rule:
+  any:
+    - kind: field_identifier
+      regex: '^(map_err|ok_or|ok_or_else)$'
+    - kind: identifier
+      regex: '^(map_err|ok_or|ok_or_else)$'
+      follows: { regex: '^::$' }
+    - kind: field_identifier
+      regex: '^unwrap_or_else$'
+      inside:
+        kind: field_expression
+        inside:
+          kind: call_expression
+          has:
+            field: arguments
+            has:
+              kind: closure_expression
+              has:
+                field: parameters
+                not: { regex: '^\|\s*\|$' }
+    - kind: dynamic_type
+      has:
+        field: trait
+        regex: '^((::)?\w+::)*Error$'
+      inside:
+        stopBy: end
+        kind: generic_type
+        has:
+          field: type
+          regex: '^((::)?\w+::)*Box$'
+    - kind: identifier
+      regex: '^anyhow$'

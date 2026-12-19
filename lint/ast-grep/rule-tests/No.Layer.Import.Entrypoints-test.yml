@@ -1,0 +1,17 @@
+id: No.Layer.Import.Entrypoints
+valid:
+  - |
+    use crate::application::usecases::generation::run::run_use_case::RunUseCase;
+  - |
+    use crate::application::services::serving::queue::queue_service::JobQueue;
+  - |
+    use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+  - |
+    use crate::domain::chat::chat_types::Role;
+invalid:
+  - |
+    use crate::application::services::model::weights::weights_service::WeightsService;
+  - |
+    use crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure;
+  - |
+    use crate::configuration::container::app_container::AppContainer;

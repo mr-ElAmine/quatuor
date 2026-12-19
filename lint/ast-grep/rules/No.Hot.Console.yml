@@ -1,0 +1,26 @@
+id: No.Hot.Console
+language: Rust
+severity: error
+message: 'A ConsoleServiceInterface use on the hot path (zone B).'
+note: 'Return the values to the use case (src/application/usecases/), which prints them through ConsoleServiceInterface.'
+files:
+  - 'src/application/services/infrastructure/gpu/gpu_service.rs'
+  - 'src/application/services/infrastructure/gpu/gpu_service_types.rs'
+  - 'src/infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs'
+  - 'src/application/services/model/target/**'
+  - 'src/application/services/model/draft/**'
+  - 'src/application/services/model/linear/**'
+  - 'src/application/services/decoding/**'
+  - 'src/domain/kernel/**'
+  - 'src/domain/gpu/**'
+  - 'src/domain/decoding/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/test/**'
+  - 'src/application/services/model/target/target_loader_service.rs'
+  - 'src/application/services/model/draft/draft_loader_service.rs'
+rule:
+  any:
+    - kind: type_identifier
+    - kind: identifier
+  regex: '^ConsoleServiceInterface$'

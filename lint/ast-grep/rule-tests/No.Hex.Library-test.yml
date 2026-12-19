@@ -1,0 +1,9 @@
+id: No.Hex.Library
+valid:
+  - |
+    fn f(hex: &str) -> usize { hex.len() }
+invalid:
+  - |
+    use hex::encode;
+  - |
+    fn f(b: &[u8]) -> String { hex::encode(b) }

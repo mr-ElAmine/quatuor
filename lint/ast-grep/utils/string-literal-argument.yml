@@ -1,0 +1,8 @@
+id: string-literal-argument
+language: Rust
+rule:
+  any:
+    - kind: string_literal
+    - kind: raw_string_literal
+    - kind: char_literal
+  inside: { kind: arguments }

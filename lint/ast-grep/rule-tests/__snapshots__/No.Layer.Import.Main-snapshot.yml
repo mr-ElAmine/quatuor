@@ -1,0 +1,25 @@
+id: No.Layer.Import.Main
+snapshots:
+  "use crate::application::usecases::generation::run::run_use_case::RunUseCase;\n":
+    labels:
+    - source: use crate::application::usecases::generation::run::run_use_case::RunUseCase;
+      style: primary
+      start: 0
+      end: 76
+    - source: crate::application::usecases::generation::run::run_use_case::RunUseCase
+      style: secondary
+      start: 4
+      end: 75
+  "use crate::infrastructure::console::std_io::std_io_infrastructure::StdIoInfrastructure;\n":
+    labels:
+    - source: >-
+        use
+        crate::infrastructure::console::std_io::std_io_infrastructure::StdIoInfrastructure;
+      style: primary
+      start: 0
+      end: 87
+    - source: >-
+        crate::infrastructure::console::std_io::std_io_infrastructure::StdIoInfrastructure
+      style: secondary
+      start: 4
+      end: 86

@@ -1,0 +1,14 @@
+id: No.Hot.Console
+snapshots:
+  "struct A { console: Arc<dyn ConsoleServiceInterface> }\n":
+    labels:
+    - source: ConsoleServiceInterface
+      style: primary
+      start: 28
+      end: 51
+  "use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;\n":
+    labels:
+    - source: ConsoleServiceInterface
+      style: primary
+      start: 67
+      end: 90

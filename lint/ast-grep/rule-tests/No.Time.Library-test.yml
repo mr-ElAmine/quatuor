@@ -1,0 +1,13 @@
+id: No.Time.Library
+valid:
+  - |
+    use crate::domain::clock::clock_types::Instant;
+  - |
+    fn f(time: f64) -> f64 { time * 2.0 }
+invalid:
+  - |
+    use std::time::Instant;
+  - |
+    use std::{io, time};
+  - |
+    fn f() { let d = core::time::Duration::from_secs(1); }

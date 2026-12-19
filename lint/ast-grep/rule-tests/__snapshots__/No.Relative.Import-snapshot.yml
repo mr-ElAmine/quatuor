@@ -1,0 +1,76 @@
+id: No.Relative.Import
+snapshots:
+  "fn f() -> super::A { g() }\n":
+    labels:
+    - source: super
+      style: primary
+      start: 10
+      end: 15
+    - source: super::A
+      style: secondary
+      start: 10
+      end: 18
+  "fn f() { h(format!(\"{}\", self::K)); }\n":
+    labels:
+    - source: self
+      style: primary
+      start: 25
+      end: 29
+    - source: ("{}", self::K)
+      style: secondary
+      start: 18
+      end: 33
+    - source: "::"
+      style: secondary
+      start: 29
+      end: 31
+  "fn f() { super::g(); }\n":
+    labels:
+    - source: super
+      style: primary
+      start: 9
+      end: 14
+    - source: super::g
+      style: secondary
+      start: 9
+      end: 17
+  "use self::y::Z;\n":
+    labels:
+    - source: self
+      style: primary
+      start: 4
+      end: 8
+    - source: self::y
+      style: secondary
+      start: 4
+      end: 11
+  "use super::*;\n":
+    labels:
+    - source: super
+      style: primary
+      start: 4
+      end: 9
+    - source: super::*
+      style: secondary
+      start: 4
+      end: 12
+  "use super::x;\n":
+    labels:
+    - source: super
+      style: primary
+      start: 4
+      end: 9
+    - source: super::x
+      style: secondary
+      start: 4
+      end: 12
+  "use super::{a, b};\n":
+    labels:
+    - source: super
+      style: primary
+      start: 4
+      end: 9
+    - source: super::{a, b}
+      style: secondary
+      start: 4
+      end: 17

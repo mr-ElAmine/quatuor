@@ -1,0 +1,11 @@
+id: No.Thread.Library
+valid:
+  - |
+    fn f(thread: usize) -> usize { thread }
+invalid:
+  - |
+    use std::thread;
+  - |
+    fn f() { std::thread::scope(|s| {}); }
+  - |
+    use std::{thread, io};

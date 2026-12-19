@@ -1,0 +1,46 @@
+id: No.Layer.Import.Infrastructure.Mmap
+snapshots:
+  "use crate::application::services::infrastructure::files::files_service::FilesService;\n":
+    labels:
+    - source: >-
+        use
+        crate::application::services::infrastructure::files::files_service::FilesService;
+      style: primary
+      start: 0
+      end: 85
+    - source: crate::application::services::infrastructure::files::files_service::FilesService
+      style: secondary
+      start: 4
+      end: 84
+  "use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;\n":
+    labels:
+    - source: >-
+        use
+        crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+      style: primary
+      start: 0
+      end: 83
+    - source: crate::domain::interface::infrastructure::files_infrastructure_interface::Port
+      style: secondary
+      start: 4
+      end: 82
+  "use crate::domain::trace::trace_types::TraceEvent;\n":
+    labels:
+    - source: use crate::domain::trace::trace_types::TraceEvent;
+      style: primary
+      start: 0
+      end: 50
+    - source: crate::domain::trace::trace_types::TraceEvent
+      style: secondary
+      start: 4
+      end: 49
+  "use crate::infrastructure::files::x::x_infrastructure::X;\n":
+    labels:
+    - source: use crate::infrastructure::files::x::x_infrastructure::X;
+      style: primary
+      start: 0
+      end: 57
+    - source: crate::infrastructure::files::x::x_infrastructure::X
+      style: secondary
+      start: 4
+      end: 56

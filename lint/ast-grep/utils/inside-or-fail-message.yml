@@ -1,0 +1,23 @@
+id: inside-or-fail-message
+language: Rust
+rule:
+  any:
+    - inside:
+        stopBy: end
+        kind: closure_expression
+        inside:
+          kind: arguments
+          inside:
+            kind: call_expression
+            has:
+              field: function
+              kind: field_expression
+              has: { field: field, regex: '^or_fail$' }
+    - inside:
+        stopBy: end
+        kind: arguments
+        inside:
+          kind: call_expression
+          has:
+            field: function
+            regex: '^((::)?\w+::)*AppError::new$'

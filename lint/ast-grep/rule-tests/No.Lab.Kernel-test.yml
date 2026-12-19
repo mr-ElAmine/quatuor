@@ -1,0 +1,13 @@
+id: No.Lab.Kernel
+valid:
+  - |
+    fn f(k: Kernel) {}
+  - |
+    fn f(g: &mut G) { g.dispatch(c, s); }
+invalid:
+  - |
+    fn f(k: LabKernel) {}
+  - |
+    fn f(g: &mut G) { g.dispatch_lab(c, k); }
+  - |
+    use crate::domain::kernel::lab_kernel_types::LabKernel;

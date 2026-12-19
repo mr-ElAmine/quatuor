@@ -1,0 +1,9 @@
+id: No.Hot.Console
+valid:
+  - |
+    struct A { clock: Arc<dyn ClockServiceInterface> }
+invalid:
+  - |
+    struct A { console: Arc<dyn ConsoleServiceInterface> }
+  - |
+    use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;

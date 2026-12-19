@@ -1,0 +1,86 @@
+id: No.Manual.Error.Mapping
+snapshots:
+  "fn f() -> Result<(), Box<dyn std::error::Error + Send>> { g() }\n":
+    labels:
+    - source: dyn std::error::Error
+      style: primary
+      start: 25
+      end: 46
+    - source: Box
+      style: secondary
+      start: 21
+      end: 24
+    - source: Box<dyn std::error::Error + Send>
+      style: secondary
+      start: 21
+      end: 54
+    - source: std::error::Error
+      style: secondary
+      start: 29
+      end: 46
+  "fn f() { let e = anyhow!(\"x\"); }\n":
+    labels:
+    - source: anyhow
+      style: primary
+      start: 17
+      end: 23
+  "fn f() { let g = Result::map_err; }\n":
+    labels:
+    - source: map_err
+      style: primary
+      start: 25
+      end: 32
+    - source: "::"
+      style: secondary
+      start: 23
+      end: 25
+  "fn f(r: R) -> Result<u32, E> { r.map_err(|e| e) }\n":
+    labels:
+    - source: map_err
+      style: primary
+      start: 33
+      end: 40
+  "fn f(r: R) -> u32 { r.unwrap_or_else(|e| 1) }\n":
+    labels:
+    - source: unwrap_or_else
+      style: primary
+      start: 22
+      end: 36
+    - source: "|e|"
+      style: secondary
+      start: 37
+      end: 40
+    - source: "|e| 1"
+      style: secondary
+      start: 37
+      end: 42
+    - source: "|e| 1"
+      style: secondary
+      start: 37
+      end: 42
+    - source: r.unwrap_or_else(|e| 1)
+      style: secondary
+      start: 20
+      end: 43
+    - source: r.unwrap_or_else
+      style: secondary
+      start: 20
+      end: 36
+  "fn f(x: Option<u32>) -> Result<u32, E> { x.ok_or(E) }\n":
+    labels:
+    - source: ok_or
+      style: primary
+      start: 43
+      end: 48
+  "fn f(x: Option<u32>) -> Result<u32, E> { x.ok_or_else(|| E) }\n":
+    labels:
+    - source: ok_or_else
+      style: primary
+      start: 43
+      end: 53
+  "fn main() -> anyhow::Result<()> { g() }\n":
+    labels:
+    - source: anyhow
+      style: primary
+      start: 13
+      end: 19

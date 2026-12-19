@@ -1,0 +1,13 @@
+id: No.Channel.Library
+valid:
+  - |
+    use std::sync::Arc;
+invalid:
+  - |
+    use std::sync::mpsc;
+  - |
+    use std::sync::mpsc::Sender;
+  - |
+    use std::sync::{mpsc, Arc};
+  - |
+    fn f() { let (a, b) = std::sync::mpsc::channel::<u32>(); }

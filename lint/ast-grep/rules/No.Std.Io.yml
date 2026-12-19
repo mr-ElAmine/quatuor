@@ -1,0 +1,20 @@
+id: No.Std.Io
+language: Rust
+severity: error
+message: 'A `std::io::stdout`, `stderr` or `stdin` path outside its owners (src/infrastructure/console/std_io/**).'
+note: 'Print through ConsoleServiceInterface (out, out_line, out_flush, err, err_line) of src/domain/interface/services/console_service_interface.rs; std_io_infrastructure.rs owns the streams.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/console/std_io/**'
+rule:
+  any:
+    - kind: identifier
+      regex: '^(stdout|stderr|stdin)$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^((::)?(std|core)::)?io$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::(io::\{[^}]*\b(stdout|stderr|stdin)\b|\{[^}]*\bio::(stdout|stderr|stdin)\b)'

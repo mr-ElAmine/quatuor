@@ -1,0 +1,44 @@
+id: No.Layer.Import.Domain
+snapshots:
+  "use crate::application::services::files::files_service::FilesService;\n":
+    labels:
+    - source: use crate::application::services::files::files_service::FilesService;
+      style: primary
+      start: 0
+      end: 69
+    - source: crate::application::services::files::files_service::FilesService
+      style: secondary
+      start: 4
+      end: 68
+  "use crate::configuration::container::app_container::AppContainer;\n":
+    labels:
+    - source: use crate::configuration::container::app_container::AppContainer;
+      style: primary
+      start: 0
+      end: 65
+    - source: crate::configuration::container::app_container::AppContainer
+      style: secondary
+      start: 4
+      end: 64
+  "use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;\n":
+    labels:
+    - source: >-
+        use
+        crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
+      style: primary
+      start: 0
+      end: 85
+    - source: crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure
+      style: secondary
+      start: 4
+      end: 84
+  "use crate::{domain::a::B, entrypoints::c::D};\n":
+    labels:
+    - source: use crate::{domain::a::B, entrypoints::c::D};
+      style: primary
+      start: 0
+      end: 45
+    - source: crate::{domain::a::B, entrypoints::c::D}
+      style: secondary
+      start: 4
+      end: 44

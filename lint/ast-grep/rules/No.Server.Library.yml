@@ -1,0 +1,13 @@
+id: No.Server.Library
+language: Rust
+severity: error
+message: 'A `tiny_http` path outside its owners (src/infrastructure/server/tiny_http/**).'
+note: 'Serve HTTP only in src/infrastructure/server/tiny_http/tiny_http_infrastructure.rs, and reach it through ServerServiceInterface (src/domain/interface/services/server_service_interface.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/server/tiny_http/**'
+rule:
+  matches: path-root
+  regex: '^(tiny_http)$'

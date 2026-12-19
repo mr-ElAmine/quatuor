@@ -1,0 +1,15 @@
+id: No.Free.Function
+valid:
+  - |
+    impl A { fn f() {} }
+  - |
+    trait T { fn f() {} }
+  - |
+    impl T for A { fn f(&self) {} }
+invalid:
+  - |
+    fn f() {}
+  - |
+    pub fn f(x: u32) -> u32 { x }
+  - |
+    mod a { fn f() {} }

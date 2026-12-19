@@ -1,0 +1,11 @@
+id: No.Hot.Collection
+valid:
+  - |
+    fn f(t: &[Option<u32>]) -> Option<u32> { t[0] }
+invalid:
+  - |
+    use std::collections::HashMap;
+  - |
+    fn f(m: &BTreeMap<u32, u32>) {}
+  - |
+    fn f() { let s = HashSet::<u32>::new(); }

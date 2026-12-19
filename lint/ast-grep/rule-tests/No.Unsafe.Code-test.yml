@@ -1,0 +1,23 @@
+id: No.Unsafe.Code
+valid:
+  - |
+    fn f() {}
+  - |
+    impl Send for A {}
+  - |
+    fn f(unsafe_count: u32) {}
+invalid:
+  - |
+    fn f() { unsafe { g() } }
+  - |
+    unsafe fn f() {}
+  - |
+    pub unsafe extern "C" fn f() {}
+  - |
+    unsafe impl Send for A {}
+  - |
+    unsafe trait T {}
+  - |
+    trait T { unsafe fn f(); }
+  - |
+    unsafe extern "C" { fn g(); }

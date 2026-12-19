@@ -1,0 +1,13 @@
+id: No.Gguf.Library
+language: Rust
+severity: error
+message: 'A `binrw` path outside its owners (src/infrastructure/gguf/binrw/**).'
+note: 'Parse GGUF only in src/infrastructure/gguf/binrw/ (binrw_infrastructure.rs, binrw_header_types.rs), and read models through GgufServiceInterface (src/domain/interface/services/gguf_service_interface.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/gguf/binrw/**'
+rule:
+  matches: path-root
+  regex: '^(binrw)$'

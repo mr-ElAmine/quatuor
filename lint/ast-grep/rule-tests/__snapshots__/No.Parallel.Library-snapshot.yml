@@ -1,0 +1,42 @@
+id: No.Parallel.Library
+snapshots:
+  "fn f() { let n = core::sync::atomic::AtomicU32::new(0); }\n":
+    labels:
+    - source: atomic
+      style: primary
+      start: 29
+      end: 35
+    - source: core::sync
+      style: secondary
+      start: 17
+      end: 27
+    - source: "::"
+      style: secondary
+      start: 27
+      end: 29
+  "use rayon::prelude::*;\n":
+    labels:
+    - source: rayon
+      style: primary
+      start: 4
+      end: 9
+  "use std::sync::atomic::AtomicUsize;\n":
+    labels:
+    - source: atomic
+      style: primary
+      start: 15
+      end: 21
+    - source: std::sync
+      style: secondary
+      start: 4
+      end: 13
+    - source: "::"
+      style: secondary
+      start: 13
+      end: 15
+  "use std::sync::{atomic, Arc};\n":
+    labels:
+    - source: use std::sync::{atomic, Arc};
+      style: primary
+      start: 0
+      end: 29

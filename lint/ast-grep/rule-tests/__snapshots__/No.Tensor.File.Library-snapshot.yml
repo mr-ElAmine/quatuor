@@ -1,0 +1,14 @@
+id: No.Tensor.File.Library
+snapshots:
+  "fn f(b: &[u8]) { let t = safetensors::SafeTensors::deserialize(b); }\n":
+    labels:
+    - source: safetensors
+      style: primary
+      start: 25
+      end: 36
+  "use safetensors::SafeTensors;\n":
+    labels:
+    - source: safetensors
+      style: primary
+      start: 4
+      end: 15

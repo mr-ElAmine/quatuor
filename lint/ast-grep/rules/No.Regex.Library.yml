@@ -1,0 +1,13 @@
+id: No.Regex.Library
+language: Rust
+severity: error
+message: 'A `fancy_regex` path outside its owners (src/infrastructure/tokenizer/byte_bpe/**).'
+note: 'Regexes belong only to the fallback tokenizer adapter src/infrastructure/tokenizer/byte_bpe/; elsewhere call TokenizerServiceInterface (src/domain/interface/services/tokenizer_service_interface.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/tokenizer/byte_bpe/**'
+rule:
+  matches: path-root
+  regex: '^(fancy_regex)$'

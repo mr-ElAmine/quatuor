@@ -1,0 +1,36 @@
+id: No.Thread.Library
+snapshots:
+  "fn f() { std::thread::scope(|s| {}); }\n":
+    labels:
+    - source: thread
+      style: primary
+      start: 14
+      end: 20
+    - source: std
+      style: secondary
+      start: 9
+      end: 12
+    - source: "::"
+      style: secondary
+      start: 12
+      end: 14
+  "use std::thread;\n":
+    labels:
+    - source: thread
+      style: primary
+      start: 9
+      end: 15
+    - source: std
+      style: secondary
+      start: 4
+      end: 7
+    - source: "::"
+      style: secondary
+      start: 7
+      end: 9
+  "use std::{thread, io};\n":
+    labels:
+    - source: use std::{thread, io};
+      style: primary
+      start: 0
+      end: 22

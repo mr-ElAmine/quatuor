@@ -1,0 +1,15 @@
+id: No.Include.Bytes
+language: Rust
+severity: error
+message: 'An `include_bytes!` or `include_str!` invocation outside its owners (src/infrastructure/gpu/objc2_metal/**).'
+note: 'Only src/infrastructure/gpu/objc2_metal/ embeds files (the two metallibs); read other data through FilesServiceInterface, and in tests with std::fs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/gpu/objc2_metal/**'
+rule:
+  kind: macro_invocation
+  has:
+    field: macro
+    regex: '^((::)?(std|core)::)?(include_bytes|include_str)$'

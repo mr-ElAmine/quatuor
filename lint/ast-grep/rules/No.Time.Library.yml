@@ -1,0 +1,20 @@
+id: No.Time.Library
+language: Rust
+severity: error
+message: 'A `std::time` path outside its owners (src/infrastructure/clock/std_time/**).'
+note: 'Read the time and sleep through ClockServiceInterface (src/domain/interface/services/clock_service_interface.rs); hold readings as the domain Instant (src/domain/clock/clock_types.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/clock/std_time/**'
+rule:
+  any:
+    - kind: identifier
+      regex: '^time$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^(::)?(std|core)$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::\{[^}]*\btime\b'

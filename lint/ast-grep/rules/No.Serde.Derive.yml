@@ -1,0 +1,23 @@
+id: No.Serde.Derive
+language: Rust
+severity: error
+message: 'A `Serialize` or `Deserialize` derive or import outside its owners (src/**/validation/**, src/domain/trace/trace_types.rs, src/domain/lab/lab_types.rs).'
+note: 'Put the wire type in a *_schema.rs file of the subject''s validation/ folder; only src/domain/trace/trace_types.rs and src/domain/lab/lab_types.rs derive serde outside validation/.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/validation/**'
+  - 'src/domain/trace/trace_types.rs'
+  - 'src/domain/lab/lab_types.rs'
+rule:
+  any:
+    - kind: identifier
+      regex: '^(Serialize|Deserialize)$'
+      any:
+        - inside: { kind: attribute_item, stopBy: end }
+        - inside: { kind: use_declaration, stopBy: end }
+        - follows: { regex: '^::$' }
+    - kind: type_identifier
+      regex: '^(Serialize|Deserialize)$'
+      follows: { regex: '^::$' }

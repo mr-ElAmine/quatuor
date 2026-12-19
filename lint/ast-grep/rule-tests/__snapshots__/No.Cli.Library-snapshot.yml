@@ -1,0 +1,14 @@
+id: No.Cli.Library
+snapshots:
+  "#[derive(clap::Args)]\nstruct A;\n":
+    labels:
+    - source: clap
+      style: primary
+      start: 9
+      end: 13
+  "use clap::Parser;\n":
+    labels:
+    - source: clap
+      style: primary
+      start: 4
+      end: 8

@@ -1,0 +1,37 @@
+id: No.Hot.Allocation
+valid:
+  - |
+    fn f(r: R) -> Result<u32, AppError> { r.or_fail(CODE, || format!("x {}", 1)) }
+  - |
+    fn f() -> AppError { AppError::new(CODE, format!("x {}", 1)) }
+  - |
+    fn f(r: R) -> Result<u32, AppError> { r.or_fail(CODE, || name.to_string()) }
+  - |
+    fn f(v: &mut ArrayVec<u32, 8>) { v.push(1); }
+  - |
+    fn f(s: &Self) -> u32 { s.count }
+invalid:
+  - |
+    fn f() -> Vec<u32> { Vec::new() }
+  - |
+    fn f() -> Vec<u32> { Vec::with_capacity(8) }
+  - |
+    fn f() -> Vec<u32> { vec![1, 2] }
+  - |
+    fn f() -> String { String::new() }
+  - |
+    fn f(x: u32) -> String { format!("{x}") }
+  - |
+    fn f(x: u32) -> String { x.to_string() }
+  - |
+    fn f(s: &str) -> String { s.to_owned() }
+  - |
+    fn f(s: &[u32]) -> Vec<u32> { s.to_vec() }
+  - |
+    fn f(s: &[u32]) -> Vec<u32> { s.iter().copied().collect() }
+  - |
+    fn f() -> Box<u32> { Box::new(1) }
+  - |
+    fn f(s: &Vec<u32>) -> Vec<u32> { s.clone() }
+  - |
+    fn f(s: &[u32]) -> Vec<u32> { s.iter().copied().collect::<Vec<_>>() }

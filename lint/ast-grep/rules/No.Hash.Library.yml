@@ -1,0 +1,13 @@
+id: No.Hash.Library
+language: Rust
+severity: error
+message: 'A `sha2` path outside its owners (src/**/test/**).'
+note: 'sha2 is a dev-dependency: hash only in test/ folders (replay tests that compare cycle segments with the committed summary).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/test/**'
+rule:
+  matches: path-root
+  regex: '^(sha2)$'

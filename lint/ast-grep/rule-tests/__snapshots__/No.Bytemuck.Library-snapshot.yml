@@ -1,0 +1,14 @@
+id: No.Bytemuck.Library
+snapshots:
+  "fn f(x: &[f32]) -> &[u8] { bytemuck::cast_slice(x) }\n":
+    labels:
+    - source: bytemuck
+      style: primary
+      start: 27
+      end: 35
+  "use bytemuck::Pod;\n":
+    labels:
+    - source: bytemuck
+      style: primary
+      start: 4
+      end: 12

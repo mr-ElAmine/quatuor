@@ -1,0 +1,13 @@
+id: No.Manual.Http
+valid:
+  - |
+    const A: &str = "a\n";
+  - |
+    const B: &str = "\rweights";
+  - |
+    const C: &str = r"[^\r\n\p{L}]";
+invalid:
+  - |
+    const A: &str = "data: x\r\n\r\n";
+  - |
+    const B: &[u8] = b"\r\n";

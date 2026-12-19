@@ -1,0 +1,42 @@
+id: No.Production.Assert
+snapshots:
+  "fn f(a: u32, b: u32) { assert_eq!(a, b); }\n":
+    labels:
+    - source: assert_eq!(a, b)
+      style: primary
+      start: 23
+      end: 39
+    - source: assert_eq
+      style: secondary
+      start: 23
+      end: 32
+  "fn f(a: u32, b: u32) { std::assert_ne!(a, b); }\n":
+    labels:
+    - source: std::assert_ne!(a, b)
+      style: primary
+      start: 23
+      end: 44
+    - source: std::assert_ne
+      style: secondary
+      start: 23
+      end: 37
+  "fn f(x: u32) { assert!(x > 0); }\n":
+    labels:
+    - source: assert!(x > 0)
+      style: primary
+      start: 15
+      end: 29
+    - source: assert
+      style: secondary
+      start: 15
+      end: 21
+  "fn f(x: u32) { debug_assert!(x > 0); }\n":
+    labels:
+    - source: debug_assert!(x > 0)
+      style: primary
+      start: 15
+      end: 35
+    - source: debug_assert
+      style: secondary
+      start: 15
+      end: 27

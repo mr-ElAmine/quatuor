@@ -1,0 +1,9 @@
+id: No.Half.Library
+valid:
+  - |
+    fn f(half: u32) -> u32 { half / 2 }
+invalid:
+  - |
+    use half::f16;
+  - |
+    fn f() -> half::bf16 { g() }

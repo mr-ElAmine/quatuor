@@ -1,0 +1,13 @@
+id: No.Hex.Library
+language: Rust
+severity: error
+message: 'A `hex` path outside its owners (src/application/services/infrastructure/gpu/gpu_recorder_service.rs).'
+note: 'Only src/application/services/infrastructure/gpu/gpu_recorder_service.rs writes hexadecimal (the dispatch `bytes` key).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/infrastructure/gpu/gpu_recorder_service.rs'
+rule:
+  matches: path-root
+  regex: '^(hex)$'

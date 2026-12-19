@@ -1,0 +1,46 @@
+id: No.Inline.Path
+snapshots:
+  "fn f() -> crate::domain::a::B { g() }\n":
+    labels:
+    - source: crate
+      style: primary
+      start: 10
+      end: 15
+    - source: crate::domain
+      style: secondary
+      start: 10
+      end: 23
+  "fn f() { crate::domain::a::g(); }\n":
+    labels:
+    - source: crate
+      style: primary
+      start: 9
+      end: 14
+    - source: crate::domain
+      style: secondary
+      start: 9
+      end: 22
+  "fn f() { h(format!(\"{}\", crate::K)); }\n":
+    labels:
+    - source: crate
+      style: primary
+      start: 25
+      end: 30
+    - source: ("{}", crate::K)
+      style: secondary
+      start: 18
+      end: 34
+    - source: "::"
+      style: secondary
+      start: 30
+      end: 32
+  "struct A { b: crate::a::B }\n":
+    labels:
+    - source: crate
+      style: primary
+      start: 14
+      end: 19
+    - source: crate::a
+      style: secondary
+      start: 14
+      end: 22

@@ -1,0 +1,9 @@
+id: No.Tokenizer.Library
+valid:
+  - |
+    use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
+invalid:
+  - |
+    use tokenizers::Tokenizer;
+  - |
+    fn f() -> tokenizers::Encoding { g() }

@@ -1,0 +1,97 @@
+id: No.Tool.Crossing
+valid:
+  - |
+    use crate::domain::interface::services::files_service_interface::FilesServiceInterface;
+invalid:
+  - |
+    use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
+  - |
+    use crate::infrastructure;
+---
+id: No.Tool.Crossing.Gpu
+valid:
+  - |
+    use crate::domain::interface::services::gpu_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::gpu_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Mmap
+valid:
+  - |
+    use crate::domain::interface::services::mmap_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::mmap_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Gguf
+valid:
+  - |
+    use crate::domain::interface::services::gguf_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::gguf_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Tensor.File
+valid:
+  - |
+    use crate::domain::interface::services::tensor_file_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::tensor_file_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Tokenizer
+valid:
+  - |
+    use crate::domain::interface::services::tokenizer_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::tokenizer_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Server
+valid:
+  - |
+    use crate::domain::interface::services::server_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::server_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Files
+valid:
+  - |
+    use crate::domain::interface::services::files_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::files_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Console
+valid:
+  - |
+    use crate::domain::interface::services::console_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::console_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Clock
+valid:
+  - |
+    use crate::domain::interface::services::clock_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::clock_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Parallel
+valid:
+  - |
+    use crate::domain::interface::services::parallel_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::parallel_infrastructure_interface::Port;
+---
+id: No.Tool.Crossing.Random
+valid:
+  - |
+    use crate::domain::interface::services::random_service_interface::Port;
+invalid:
+  - |
+    use crate::domain::interface::infrastructure::random_infrastructure_interface::Port;

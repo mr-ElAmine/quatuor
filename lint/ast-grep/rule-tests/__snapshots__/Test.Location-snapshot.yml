@@ -1,0 +1,46 @@
+id: Test.Location
+snapshots:
+  "#[cfg_attr(test, mockall::automock)]\ntrait T {}\n":
+    labels:
+    - source: "#[cfg_attr(test, mockall::automock)]"
+      style: primary
+      start: 0
+      end: 36
+  "#[mockall::automock]\ntrait T {}\n":
+    labels:
+    - source: "#[mockall::automock]"
+      style: primary
+      start: 0
+      end: 20
+  "#[rstest]\nfn b() {}\n":
+    labels:
+    - source: "#[rstest]"
+      style: primary
+      start: 0
+      end: 9
+  "#[test]\nfn a() {}\n":
+    labels:
+    - source: "#[test]"
+      style: primary
+      start: 0
+      end: 7
+  "mockall::mock! { pub A {} }\n":
+    labels:
+    - source: mockall::mock! { pub A {} }
+      style: primary
+      start: 0
+      end: 27
+    - source: mockall::mock
+      style: secondary
+      start: 0
+      end: 13
+  "proptest! { fn p(x in 0u32..4) {} }\n":
+    labels:
+    - source: proptest! { fn p(x in 0u32..4) {} }
+      style: primary
+      start: 0
+      end: 35
+    - source: proptest
+      style: secondary
+      start: 0
+      end: 8

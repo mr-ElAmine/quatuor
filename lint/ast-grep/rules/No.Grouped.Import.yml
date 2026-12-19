@@ -1,0 +1,12 @@
+id: No.Grouped.Import
+language: Rust
+severity: error
+message: 'A `use` tree with braces before its last segment.'
+note: 'Write one `use crate::<full path>::<Item>;` per path; braces are allowed only on the last segment: `use crate::a::b::{C, D};`.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+rule:
+  kind: use_list
+  has: { regex: '::' }

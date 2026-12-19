@@ -1,0 +1,21 @@
+id: No.Production.Assert
+language: Rust
+severity: error
+message: 'An `assert!`, `assert_eq!`, `assert_ne!` or `debug_assert*!` outside a `const` item.'
+note: 'Return `Err(AppError::new(CODE, message))`, or make the state impossible by construction; compile-time checks go in `const _: () = assert!(…);` (spec §6.7).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/**/test/**'
+rule:
+  kind: macro_invocation
+  has:
+    field: macro
+    regex: '^((::)?(std|core)::)?(debug_)?assert(_eq|_ne)?$'
+  not:
+    inside:
+      stopBy: end
+      any:
+        - kind: const_item
+        - kind: const_block

@@ -1,0 +1,9 @@
+id: No.Hash.Library
+valid:
+  - |
+    use crate::domain::trace::trace_types::TraceEvent;
+invalid:
+  - |
+    use sha2::{Digest, Sha256};
+  - |
+    fn f() { let h = sha2::Sha256::new(); }

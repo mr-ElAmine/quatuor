@@ -1,0 +1,27 @@
+id: Structure.Mod.Declarations
+valid:
+  - |
+    mod a;
+    pub mod b;
+    #[cfg(test)]
+    mod test;
+  - |
+    // one line why
+    pub(crate) mod c;
+invalid:
+  - |
+    pub use a::B;
+  - |
+    mod a { fn f() {} }
+  - |
+    fn f() {}
+  - |
+    #[derive(Debug)]
+    struct A;
+  - |
+    #![doc = "x"]
+    mod a;
+  - |
+    const A: u32 = 1;
+  - |
+    m!();

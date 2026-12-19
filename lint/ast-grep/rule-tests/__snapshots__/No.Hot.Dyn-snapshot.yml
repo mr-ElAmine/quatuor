@@ -1,0 +1,14 @@
+id: No.Hot.Dyn
+snapshots:
+  "fn f(g: &dyn Fn(u32)) {}\n":
+    labels:
+    - source: dyn Fn(u32)
+      style: primary
+      start: 9
+      end: 20
+  "struct A { console: Arc<dyn ConsoleServiceInterface> }\n":
+    labels:
+    - source: dyn ConsoleServiceInterface
+      style: primary
+      start: 24
+      end: 51

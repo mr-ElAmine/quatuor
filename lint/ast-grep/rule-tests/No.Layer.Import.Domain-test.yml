@@ -1,0 +1,17 @@
+id: No.Layer.Import.Domain
+valid:
+  - |
+    use crate::domain::app_error::app_error_types::AppError;
+  - |
+    use crate::test::seed_fixture::SeedFixture;
+  - |
+    use std::fmt;
+invalid:
+  - |
+    use crate::application::services::files::files_service::FilesService;
+  - |
+    use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
+  - |
+    use crate::configuration::container::app_container::AppContainer;
+  - |
+    use crate::{domain::a::B, entrypoints::c::D};

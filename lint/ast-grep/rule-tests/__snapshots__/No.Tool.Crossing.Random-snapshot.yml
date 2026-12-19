@@ -1,0 +1,10 @@
+id: No.Tool.Crossing.Random
+snapshots:
+  "use crate::domain::interface::infrastructure::random_infrastructure_interface::Port;\n":
+    labels:
+    - source: >-
+        use
+        crate::domain::interface::infrastructure::random_infrastructure_interface::Port;
+      style: primary
+      start: 0
+      end: 84

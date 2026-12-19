@@ -1,0 +1,13 @@
+id: No.Layer.Import.Application
+valid:
+  - |
+    use crate::domain::interface::services::files_service_interface::FilesServiceInterface;
+  - |
+    use crate::application::services::serving::queue::queue_service::JobQueue;
+invalid:
+  - |
+    use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
+  - |
+    use crate::entrypoints::api::api_root::api_root_entrypoint::ApiRootEntrypoint;
+  - |
+    fn f() { use crate::configuration::container::app_container::AppContainer; }

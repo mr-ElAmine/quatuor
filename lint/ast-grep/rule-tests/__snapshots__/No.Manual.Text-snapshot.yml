@@ -1,0 +1,142 @@
+id: No.Manual.Text
+snapshots:
+  "fn f(s: &str) -> String { s.replace(\"a\", \"b\") }\n":
+    labels:
+    - source: s.replace("a", "b")
+      style: primary
+      start: 26
+      end: 45
+    - source: replace
+      style: secondary
+      start: 28
+      end: 35
+    - source: s.replace
+      style: secondary
+      start: 26
+      end: 35
+    - source: "\"a\""
+      style: secondary
+      start: 36
+      end: 39
+    - source: "\"a\""
+      style: secondary
+      start: 36
+      end: 39
+    - source: "\"b\""
+      style: secondary
+      start: 41
+      end: 44
+    - source: "\"b\""
+      style: secondary
+      start: 41
+      end: 44
+  "fn f(s: &str) { let x = s.find('\"'); }\n":
+    labels:
+    - source: s.find('"')
+      style: primary
+      start: 24
+      end: 35
+    - source: find
+      style: secondary
+      start: 26
+      end: 30
+    - source: s.find
+      style: secondary
+      start: 24
+      end: 30
+    - source: "'\"'"
+      style: secondary
+      start: 31
+      end: 34
+    - source: "'\"'"
+      style: secondary
+      start: 31
+      end: 34
+  "fn f(s: &str) { let x = s.split(','); }\n":
+    labels:
+    - source: s.split(',')
+      style: primary
+      start: 24
+      end: 36
+    - source: split
+      style: secondary
+      start: 26
+      end: 31
+    - source: s.split
+      style: secondary
+      start: 24
+      end: 31
+    - source: "','"
+      style: secondary
+      start: 32
+      end: 35
+    - source: "','"
+      style: secondary
+      start: 32
+      end: 35
+  "fn f(s: &str) { let x = s.split_once(\"=\"); }\n":
+    labels:
+    - source: s.split_once("=")
+      style: primary
+      start: 24
+      end: 41
+    - source: split_once
+      style: secondary
+      start: 26
+      end: 36
+    - source: s.split_once
+      style: secondary
+      start: 24
+      end: 36
+    - source: "\"=\""
+      style: secondary
+      start: 37
+      end: 40
+    - source: "\"=\""
+      style: secondary
+      start: 37
+      end: 40
+  "fn f(s: &str) { let x = s.strip_prefix(\"blk.\"); }\n":
+    labels:
+    - source: s.strip_prefix("blk.")
+      style: primary
+      start: 24
+      end: 46
+    - source: strip_prefix
+      style: secondary
+      start: 26
+      end: 38
+    - source: s.strip_prefix
+      style: secondary
+      start: 24
+      end: 38
+    - source: "\"blk.\""
+      style: secondary
+      start: 39
+      end: 45
+    - source: "\"blk.\""
+      style: secondary
+      start: 39
+      end: 45
+  "fn f(s: &str) { let x = s.trim_end_matches(r\"\\n\"); }\n":
+    labels:
+    - source: s.trim_end_matches(r"\n")
+      style: primary
+      start: 24
+      end: 49
+    - source: trim_end_matches
+      style: secondary
+      start: 26
+      end: 42
+    - source: s.trim_end_matches
+      style: secondary
+      start: 24
+      end: 42
+    - source: r"\n"
+      style: secondary
+      start: 43
+      end: 48
+    - source: r"\n"
+      style: secondary
+      start: 43
+      end: 48

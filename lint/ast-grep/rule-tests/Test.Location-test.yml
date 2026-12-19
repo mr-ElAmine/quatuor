@@ -1,0 +1,27 @@
+id: Test.Location
+valid:
+  - |
+    #[cfg(test)]
+    mod test;
+  - |
+    #[derive(Debug)]
+    struct A;
+  - |
+    fn f() { let test = 1; }
+invalid:
+  - |
+    #[test]
+    fn a() {}
+  - |
+    #[rstest]
+    fn b() {}
+  - |
+    #[mockall::automock]
+    trait T {}
+  - |
+    #[cfg_attr(test, mockall::automock)]
+    trait T {}
+  - |
+    proptest! { fn p(x in 0u32..4) {} }
+  - |
+    mockall::mock! { pub A {} }

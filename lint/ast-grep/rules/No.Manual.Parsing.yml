@@ -1,0 +1,24 @@
+id: No.Manual.Parsing
+language: Rust
+severity: error
+message: '`.parse()`, `.parse::<…>()`, `from_str_radix`, `from_le_bytes` or `from_be_bytes`.'
+note: 'Parse numbers in a validation/ schema of src/entrypoints/ (clap or serde), binary data in src/domain/quant/ or in an adapter of src/infrastructure/.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/quant/**'
+  - 'src/infrastructure/**'
+  - 'src/entrypoints/**/validation/**'
+rule:
+  any:
+    - kind: field_identifier
+      regex: '^parse$'
+      inside:
+        kind: field_expression
+        any:
+          - inside: { kind: call_expression, field: function }
+          - inside: { kind: generic_function, field: function }
+    - kind: identifier
+      regex: '^(from_str_radix|from_le_bytes|from_be_bytes)$'
+      follows: { regex: '^::$' }

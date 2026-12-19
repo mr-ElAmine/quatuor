@@ -1,0 +1,14 @@
+id: No.Random.Library
+snapshots:
+  "use rand::rngs::StdRng;\n":
+    labels:
+    - source: rand
+      style: primary
+      start: 4
+      end: 8
+  "use rand::{Rng, SeedableRng};\n":
+    labels:
+    - source: rand
+      style: primary
+      start: 4
+      end: 8

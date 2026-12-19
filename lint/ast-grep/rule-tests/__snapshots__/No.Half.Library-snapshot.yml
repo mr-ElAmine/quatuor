@@ -1,0 +1,14 @@
+id: No.Half.Library
+snapshots:
+  "fn f() -> half::bf16 { g() }\n":
+    labels:
+    - source: half
+      style: primary
+      start: 10
+      end: 14
+  "use half::f16;\n":
+    labels:
+    - source: half
+      style: primary
+      start: 4
+      end: 8

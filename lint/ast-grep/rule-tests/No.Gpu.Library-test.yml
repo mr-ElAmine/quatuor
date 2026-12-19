@@ -1,0 +1,19 @@
+id: No.Gpu.Library
+valid:
+  - |
+    use crate::domain::gpu::gpu_types::GpuQueue;
+  - |
+    fn f() { let objc2 = 1; a::objc2_metal::b(); }
+invalid:
+  - |
+    use objc2::rc::Retained;
+  - |
+    use objc2_metal::{MTLBuffer, MTLDevice};
+  - |
+    use dispatch2::DispatchData;
+  - |
+    fn f() -> objc2_foundation::NSString { g() }
+  - |
+    fn f() { h(format!("{:?}", objc2::ffi::x)); }
+  - |
+    extern crate objc2;

@@ -1,0 +1,34 @@
+id: No.Layer.Import.Application
+snapshots:
+  "fn f() { use crate::configuration::container::app_container::AppContainer; }\n":
+    labels:
+    - source: use crate::configuration::container::app_container::AppContainer;
+      style: primary
+      start: 9
+      end: 74
+    - source: crate::configuration::container::app_container::AppContainer
+      style: secondary
+      start: 13
+      end: 73
+  "use crate::entrypoints::api::api_root::api_root_entrypoint::ApiRootEntrypoint;\n":
+    labels:
+    - source: use crate::entrypoints::api::api_root::api_root_entrypoint::ApiRootEntrypoint;
+      style: primary
+      start: 0
+      end: 78
+    - source: crate::entrypoints::api::api_root::api_root_entrypoint::ApiRootEntrypoint
+      style: secondary
+      start: 4
+      end: 77
+  "use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;\n":
+    labels:
+    - source: >-
+        use
+        crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
+      style: primary
+      start: 0
+      end: 85
+    - source: crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure
+      style: secondary
+      start: 4
+      end: 84

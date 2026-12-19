@@ -1,0 +1,13 @@
+id: No.Layer.Import.Main
+valid:
+  - |
+    use crate::configuration::container::app_container::AppContainer;
+  - |
+    use crate::entrypoints::cli::cli_root::cli_root_entrypoint::CliRootEntrypoint;
+  - |
+    use crate::domain::app_error::app_error_types::AppError;
+invalid:
+  - |
+    use crate::application::usecases::generation::run::run_use_case::RunUseCase;
+  - |
+    use crate::infrastructure::console::std_io::std_io_infrastructure::StdIoInfrastructure;

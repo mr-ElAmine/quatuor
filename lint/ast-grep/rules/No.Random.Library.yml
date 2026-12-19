@@ -1,0 +1,13 @@
+id: No.Random.Library
+language: Rust
+severity: error
+message: 'A `rand` path outside its owners (src/infrastructure/random/rand/**).'
+note: 'Draw random values through RandomServiceInterface::fill_uniform (src/domain/interface/services/random_service_interface.rs); rand lives only in src/infrastructure/random/rand/rand_infrastructure.rs.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/random/rand/**'
+rule:
+  matches: path-root
+  regex: '^(rand)$'

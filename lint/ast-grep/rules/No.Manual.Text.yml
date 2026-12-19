@@ -1,0 +1,40 @@
+id: No.Manual.Text
+language: Rust
+severity: error
+message: 'A text method with a literal argument (split, split_once, rsplit, strip_prefix, strip_suffix, trim_start_matches, trim_end_matches, find, matches) or a two-argument `replace` with a literal pattern.'
+note: 'Text grammars have one owner: TensorName (src/domain/model/model_tensor_name_types.rs), the tokenizer adapter, ChatTemplateService or the tiny_http adapter; call their methods, or parse with a schema in validation/.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/model/model_tensor_name_types.rs'
+  - 'src/infrastructure/tokenizer/**'
+  - 'src/application/services/text/chat_template/chat_template_service.rs'
+  - 'src/infrastructure/server/tiny_http/**'
+  - 'src/**/test/**'
+rule:
+  kind: call_expression
+  any:
+    - all:
+        - has:
+            field: function
+            kind: field_expression
+            has: { field: field, regex: '^(split|split_once|rsplit|strip_prefix|strip_suffix|trim_start_matches|trim_end_matches|find|matches)$' }
+        - has:
+            field: arguments
+            has: { matches: string-literal-argument }
+    - all:
+        - has:
+            field: function
+            kind: field_expression
+            has: { field: field, regex: '^replace$' }
+        - has:
+            field: arguments
+            has: { nthChild: 1, matches: string-literal-argument }
+        - has:
+            field: arguments
+            has: { nthChild: 2 }
+        - not:
+            has:
+              field: arguments
+              has: { nthChild: 3 }

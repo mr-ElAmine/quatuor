@@ -1,0 +1,16 @@
+id: No.Bytemuck.Library
+language: Rust
+severity: error
+message: 'A `bytemuck` path outside its owners (src/domain/kernel/**, src/domain/quant/**, src/application/services/infrastructure/gpu/**, src/infrastructure/gpu/objc2_metal/**).'
+note: 'Cast bytes in src/domain/kernel/ (abi! derives), src/domain/quant/, the GPU service (src/application/services/infrastructure/gpu/, host views) or the GPU adapter; elsewhere read through GpuService::read and GpuService::write.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/domain/kernel/**'
+  - 'src/domain/quant/**'
+  - 'src/application/services/infrastructure/gpu/**'
+  - 'src/infrastructure/gpu/objc2_metal/**'
+rule:
+  matches: path-root
+  regex: '^(bytemuck)$'

@@ -1,0 +1,14 @@
+id: No.Server.Library
+snapshots:
+  "fn f(r: tiny_http::Request) {}\n":
+    labels:
+    - source: tiny_http
+      style: primary
+      start: 8
+      end: 17
+  "use tiny_http::Server;\n":
+    labels:
+    - source: tiny_http
+      style: primary
+      start: 4
+      end: 13

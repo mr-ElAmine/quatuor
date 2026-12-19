@@ -1,0 +1,10 @@
+id: No.Cli.Library
+valid:
+  - |
+    use crate::domain::settings::run_settings_types::RunSettings;
+invalid:
+  - |
+    use clap::Parser;
+  - |
+    #[derive(clap::Args)]
+    struct A;

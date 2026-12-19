@@ -1,0 +1,9 @@
+id: No.Std.Net
+valid:
+  - |
+    fn f(net: u32) -> u32 { net }
+invalid:
+  - |
+    use std::net::TcpListener;
+  - |
+    fn f() { let a = std::net::Ipv4Addr::LOCALHOST; }

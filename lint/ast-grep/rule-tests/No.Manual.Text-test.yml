@@ -1,0 +1,27 @@
+id: No.Manual.Text
+valid:
+  - |
+    fn f(s: &str) -> bool { s.starts_with("a") }
+  - |
+    fn f(s: &str) { for l in s.lines() {} }
+  - |
+    fn f(v: &[u32]) { let x = v.iter().find(|x| **x == 1); }
+  - |
+    fn f(s: &str, p: &str) { let x = s.split(p); }
+  - |
+    fn f(o: &mut Option<u32>) { o.replace(1); }
+  - |
+    fn f(s: &str, p: &str) { let x = s.replace(p, ""); }
+invalid:
+  - |
+    fn f(s: &str) { let x = s.split(','); }
+  - |
+    fn f(s: &str) { let x = s.split_once("="); }
+  - |
+    fn f(s: &str) { let x = s.strip_prefix("blk."); }
+  - |
+    fn f(s: &str) { let x = s.find('"'); }
+  - |
+    fn f(s: &str) { let x = s.trim_end_matches(r"\n"); }
+  - |
+    fn f(s: &str) -> String { s.replace("a", "b") }

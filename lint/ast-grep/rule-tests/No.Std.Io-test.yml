@@ -1,0 +1,15 @@
+id: No.Std.Io
+valid:
+  - |
+    use std::io::Write;
+  - |
+    fn f(stdout: &mut Vec<u8>) {}
+invalid:
+  - |
+    use std::io::stdout;
+  - |
+    use std::io::{stderr, Write};
+  - |
+    fn f() { let o = std::io::stdout(); }
+  - |
+    fn f() { let i = io::stdin(); }

@@ -1,0 +1,11 @@
+id: No.Json.Library
+valid:
+  - |
+    use crate::entrypoints::api::routes::chat::chat_completion::validation::chat_completion_request_schema::ChatCompletionRequestSchema;
+invalid:
+  - |
+    use serde_json::Value;
+  - |
+    fn f(v: &str) { let x = serde_json::from_str::<u32>(v); }
+  - |
+    fn f() { let v = serde_json::json!({"a": 1}); }

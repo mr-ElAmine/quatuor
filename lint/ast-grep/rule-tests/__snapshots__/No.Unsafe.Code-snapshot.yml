@@ -1,0 +1,68 @@
+id: No.Unsafe.Code
+snapshots:
+  "fn f() { unsafe { g() } }\n":
+    labels:
+    - source: unsafe { g() }
+      style: primary
+      start: 9
+      end: 23
+  "pub unsafe extern \"C\" fn f() {}\n":
+    labels:
+    - source: pub unsafe extern "C" fn f() {}
+      style: primary
+      start: 0
+      end: 31
+    - source: unsafe extern "C"
+      style: secondary
+      start: 4
+      end: 21
+  "trait T { unsafe fn f(); }\n":
+    labels:
+    - source: unsafe fn f();
+      style: primary
+      start: 10
+      end: 24
+    - source: unsafe
+      style: secondary
+      start: 10
+      end: 16
+  "unsafe extern \"C\" { fn g(); }\n":
+    labels:
+    - source: unsafe extern "C" { fn g(); }
+      style: primary
+      start: 0
+      end: 29
+    - source: unsafe
+      style: secondary
+      start: 0
+      end: 6
+  "unsafe fn f() {}\n":
+    labels:
+    - source: unsafe fn f() {}
+      style: primary
+      start: 0
+      end: 16
+    - source: unsafe
+      style: secondary
+      start: 0
+      end: 6
+  "unsafe impl Send for A {}\n":
+    labels:
+    - source: unsafe impl Send for A {}
+      style: primary
+      start: 0
+      end: 25
+    - source: unsafe
+      style: secondary
+      start: 0
+      end: 6
+  "unsafe trait T {}\n":
+    labels:
+    - source: unsafe trait T {}
+      style: primary
+      start: 0
+      end: 17
+    - source: unsafe
+      style: secondary
+      start: 0
+      end: 6

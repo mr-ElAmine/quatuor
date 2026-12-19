@@ -1,0 +1,24 @@
+id: No.Unsafe.Code
+language: Rust
+severity: error
+message: 'An `unsafe` block, function, impl, trait or extern block outside its owners (src/infrastructure/gpu/objc2_metal/**, src/infrastructure/mmap/memmap2/**).'
+note: 'Keep unsafe code in src/infrastructure/gpu/objc2_metal/ or src/infrastructure/mmap/memmap2/, each block with its SAFETY comment, and expose a safe method through the adapter port.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/gpu/objc2_metal/**'
+  - 'src/infrastructure/mmap/memmap2/**'
+rule:
+  any:
+    - kind: unsafe_block
+    - kind: function_item
+      has: { kind: function_modifiers, regex: '\bunsafe\b' }
+    - kind: function_signature_item
+      has: { kind: function_modifiers, regex: '\bunsafe\b' }
+    - kind: impl_item
+      has: { regex: '^unsafe$' }
+    - kind: trait_item
+      has: { regex: '^unsafe$' }
+    - kind: foreign_mod_item
+      has: { regex: '^unsafe$' }

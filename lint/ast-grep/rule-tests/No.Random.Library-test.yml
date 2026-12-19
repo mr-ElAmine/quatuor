@@ -1,0 +1,11 @@
+id: No.Random.Library
+valid:
+  - |
+    use crate::domain::interface::services::random_service_interface::RandomServiceInterface;
+  - |
+    fn f() { let rand = 3; }
+invalid:
+  - |
+    use rand::rngs::StdRng;
+  - |
+    use rand::{Rng, SeedableRng};

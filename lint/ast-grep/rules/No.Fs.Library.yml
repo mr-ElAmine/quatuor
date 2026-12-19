@@ -1,0 +1,32 @@
+id: No.Fs.Library
+language: Rust
+severity: error
+message: 'A `std::fs` path or a path I/O method (exists, metadata, read_dir, canonicalize, is_file, is_dir) outside its owners (src/infrastructure/files/std_fs/**, src/infrastructure/mmap/memmap2/**, src/**/test/**).'
+note: 'Touch files through FilesServiceInterface (src/domain/interface/services/files_service_interface.rs) and model files through MmapServiceInterface; manipulate paths with FilePath (src/domain/files/files_types.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/files/std_fs/**'
+  - 'src/infrastructure/mmap/memmap2/**'
+  - 'src/**/test/**'
+rule:
+  any:
+    - kind: identifier
+      regex: '^fs$'
+      follows:
+        regex: '^::$'
+        follows:
+          regex: '^(::)?(std|core)$'
+    - kind: use_declaration
+      regex: 'use\s+(::)?(std|core)::\{[^}]*\bfs\b'
+    - kind: field_identifier
+      regex: '^(exists|metadata|read_dir|canonicalize|is_file|is_dir)$'
+      inside:
+        kind: field_expression
+        inside: { kind: call_expression, field: function }
+    - kind: identifier
+      regex: '^(exists|metadata|read_dir|canonicalize|is_file|is_dir)$'
+      follows:
+        regex: '^::$'
+        follows: { regex: '(^|::)(Path|PathBuf)$' }

@@ -1,0 +1,10 @@
+id: No.Strum.Library
+valid:
+  - |
+    use crate::domain::kernel::kernel_types::Kernel;
+invalid:
+  - |
+    use strum::EnumCount;
+  - |
+    #[derive(strum::EnumIter)]
+    enum A { B }

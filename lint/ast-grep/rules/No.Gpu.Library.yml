@@ -1,0 +1,13 @@
+id: No.Gpu.Library
+language: Rust
+severity: error
+message: 'An `objc2`, `objc2_foundation`, `objc2_metal` or `dispatch2` path outside its owners (src/infrastructure/gpu/objc2_metal/**).'
+note: 'Move the Metal call into src/infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs behind GpuInfrastructureInterface (src/domain/interface/infrastructure/gpu_infrastructure_interface.rs), and call it through GpuService (src/application/services/infrastructure/gpu/gpu_service.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/gpu/objc2_metal/**'
+rule:
+  matches: path-root
+  regex: '^(objc2|objc2_foundation|objc2_metal|dispatch2)$'

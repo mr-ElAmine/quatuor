@@ -1,0 +1,13 @@
+id: No.Mmap.Library
+language: Rust
+severity: error
+message: 'A `memmap2` path outside its owners (src/infrastructure/mmap/memmap2/**).'
+note: 'Map files only in src/infrastructure/mmap/memmap2/memmap2_infrastructure.rs, and reach them through MmapServiceInterface (src/domain/interface/services/mmap_service_interface.rs).'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/infrastructure/mmap/memmap2/**'
+rule:
+  matches: path-root
+  regex: '^(memmap2)$'

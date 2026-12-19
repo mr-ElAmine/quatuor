@@ -1,0 +1,14 @@
+id: No.Manual.Http
+snapshots:
+  "const A: &str = \"data: x\\r\\n\\r\\n\";\n":
+    labels:
+    - source: "\"data: x\\r\\n\\r\\n\""
+      style: primary
+      start: 16
+      end: 33
+  "const B: &[u8] = b\"\\r\\n\";\n":
+    labels:
+    - source: b"\r\n"
+      style: primary
+      start: 17
+      end: 24

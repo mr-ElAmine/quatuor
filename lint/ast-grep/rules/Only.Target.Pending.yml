@@ -1,0 +1,19 @@
+id: Only.Target.Pending
+language: Rust
+severity: error
+message: 'A `GpuPending` field outside the target model service and the GPU folders.'
+note: 'Only TargetModelService (src/application/services/model/target/target_model_service.rs) holds pending GPU work; settle with GpuService::settle before returning, and hold a GpuSettled view instead.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/services/model/target/target_model_service.rs'
+  - 'src/**/gpu/**'
+rule:
+  kind: type_identifier
+  regex: '^GpuPending$'
+  inside:
+    stopBy: end
+    any:
+      - kind: field_declaration
+      - kind: ordered_field_declaration_list

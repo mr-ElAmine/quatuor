@@ -1,0 +1,20 @@
+id: No.Hot.Collection
+snapshots:
+  "fn f() { let s = HashSet::<u32>::new(); }\n":
+    labels:
+    - source: HashSet
+      style: primary
+      start: 17
+      end: 24
+  "fn f(m: &BTreeMap<u32, u32>) {}\n":
+    labels:
+    - source: BTreeMap
+      style: primary
+      start: 9
+      end: 17
+  "use std::collections::HashMap;\n":
+    labels:
+    - source: HashMap
+      style: primary
+      start: 22
+      end: 29

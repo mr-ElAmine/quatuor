@@ -1,0 +1,20 @@
+id: No.Lab.Kernel
+language: Rust
+severity: error
+message: 'A `LabKernel` or `dispatch_lab` name outside the lab use cases, the kernel domain and the GPU service.'
+note: 'Lab kernels run only from src/application/usecases/lab/; production code names Kernel (src/domain/kernel/kernel_types.rs) and calls GpuService::dispatch.'
+files:
+  - 'src/**'
+ignores:
+  - 'src/legacy/**'
+  - 'src/application/usecases/lab/**'
+  - 'src/domain/kernel/**'
+  - 'src/application/services/infrastructure/gpu/**'
+rule:
+  any:
+    - kind: type_identifier
+      regex: '^LabKernel$'
+    - kind: identifier
+      regex: '^(LabKernel|dispatch_lab)$'
+    - kind: field_identifier
+      regex: '^dispatch_lab$'
