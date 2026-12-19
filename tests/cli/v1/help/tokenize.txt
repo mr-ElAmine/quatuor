@@ -1,0 +1,12 @@
+Print the tokens of a text
+
+Usage: quatuor tokenize [OPTIONS] --target <TARGET> <TEXT>
+
+Arguments:
+  <TEXT>  
+
+Options:
+      --target <TARGET>  Folder of the target GGUF shards
+      --special          Read the strings of control tokens in the text as those tokens
+      --chat             Render the text as one user message of the chat format
+  -h, --help             Print help

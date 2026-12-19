@@ -1,0 +1,8 @@
+The device, and the lane layout of a simdgroup matrix
+
+Usage: quatuor lab device [OPTIONS]
+
+Options:
+      --journal <JOURNAL>  Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>  Timed runs of each point [default: 7]
+  -h, --help               Print help

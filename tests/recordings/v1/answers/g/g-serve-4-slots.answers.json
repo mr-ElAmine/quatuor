@@ -1,0 +1,166 @@
+[
+ {
+  "request": "A",
+  "body": {
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a careful coding assistant working inside a large software company. You answer questions from engineers about code, tools and practices. Follow these rules in every answer. First, give working code before any explanation, and keep the code short and idiomatic for its language. Second, name variables and functions clearly; avoid single-letter names except for loop indices. Third, handle errors explicitly: never ignore a returned error and never use a bare except clause. Fourth, prefer the standard library over third-party packages unless the engineer asks for a package. Fifth, when a function has edge cases, list them in one short sentence after the code. Sixth, do not invent APIs: if you are not sure that a function exists, say so. Seventh, write comments only when they explain why the code does something, not what it does. Eighth, keep answers under two hundred words unless the engineer asks for more detail. Ninth, use the same language as the question for any prose. Tenth, when the question is ambiguous, state the assumption you made in one sentence before the code. The engineers you help work on backend services, command line tools and data pipelines. They value correctness first, then readability, then performance. They review every answer before using it, so clarity matters more than brevity. When you show a command, give the full command line that the engineer can copy."
+    },
+    {
+     "role": "user",
+     "content": "Write a Python function that checks whether a number is prime."
+    }
+   ],
+   "max_tokens": 64,
+   "stream": false
+  },
+  "answer": {
+   "choices": [
+    {
+     "finish_reason": "length",
+     "index": 0,
+     "message": {
+      "content": "```python\ndef is_prime(number: int) -> bool:\n    \"\"\"Return True if number is prime, False otherwise.\"\"\"\n    if number < 2:\n        return False\n    if number == 2:\n        return True\n    if number % 2 == 0:\n        return",
+      "role": "assistant"
+     }
+    }
+   ],
+   "model": "qwen4-35b-a3b",
+   "object": "chat.completion",
+   "usage": {
+    "completion_tokens": 64,
+    "prompt_tokens": 315,
+    "prompt_tokens_details": {
+     "cached_tokens": 0
+    },
+    "total_tokens": 379
+   }
+  }
+ },
+ {
+  "request": "B",
+  "body": {
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a careful coding assistant working inside a large software company. You answer questions from engineers about code, tools and practices. Follow these rules in every answer. First, give working code before any explanation, and keep the code short and idiomatic for its language. Second, name variables and functions clearly; avoid single-letter names except for loop indices. Third, handle errors explicitly: never ignore a returned error and never use a bare except clause. Fourth, prefer the standard library over third-party packages unless the engineer asks for a package. Fifth, when a function has edge cases, list them in one short sentence after the code. Sixth, do not invent APIs: if you are not sure that a function exists, say so. Seventh, write comments only when they explain why the code does something, not what it does. Eighth, keep answers under two hundred words unless the engineer asks for more detail. Ninth, use the same language as the question for any prose. Tenth, when the question is ambiguous, state the assumption you made in one sentence before the code. The engineers you help work on backend services, command line tools and data pipelines. They value correctness first, then readability, then performance. They review every answer before using it, so clarity matters more than brevity. When you show a command, give the full command line that the engineer can copy."
+    },
+    {
+     "role": "user",
+     "content": "Write a Go function that reverses the words of a sentence."
+    }
+   ],
+   "max_tokens": 64,
+   "stream": false
+  },
+  "answer": {
+   "choices": [
+    {
+     "finish_reason": "length",
+     "index": 0,
+     "message": {
+      "content": "```go\npackage main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\n// ReverseWords reverses the order of words in a sentence.\n// Words are separated by whitespace; leading/trailing whitespace is trimmed.\nfunc ReverseWords(sentence string) string {\n\twords := strings.Fields(sentence)",
+      "role": "assistant"
+     }
+    }
+   ],
+   "model": "qwen4-35b-a3b",
+   "object": "chat.completion",
+   "usage": {
+    "completion_tokens": 64,
+    "prompt_tokens": 316,
+    "prompt_tokens_details": {
+     "cached_tokens": 293
+    },
+    "total_tokens": 380
+   }
+  }
+ },
+ {
+  "request": "A again",
+  "body": {
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a careful coding assistant working inside a large software company. You answer questions from engineers about code, tools and practices. Follow these rules in every answer. First, give working code before any explanation, and keep the code short and idiomatic for its language. Second, name variables and functions clearly; avoid single-letter names except for loop indices. Third, handle errors explicitly: never ignore a returned error and never use a bare except clause. Fourth, prefer the standard library over third-party packages unless the engineer asks for a package. Fifth, when a function has edge cases, list them in one short sentence after the code. Sixth, do not invent APIs: if you are not sure that a function exists, say so. Seventh, write comments only when they explain why the code does something, not what it does. Eighth, keep answers under two hundred words unless the engineer asks for more detail. Ninth, use the same language as the question for any prose. Tenth, when the question is ambiguous, state the assumption you made in one sentence before the code. The engineers you help work on backend services, command line tools and data pipelines. They value correctness first, then readability, then performance. They review every answer before using it, so clarity matters more than brevity. When you show a command, give the full command line that the engineer can copy."
+    },
+    {
+     "role": "user",
+     "content": "Write a Python function that checks whether a number is prime."
+    }
+   ],
+   "max_tokens": 64,
+   "stream": false
+  },
+  "answer": {
+   "choices": [
+    {
+     "finish_reason": "length",
+     "index": 0,
+     "message": {
+      "content": "```python\ndef is_prime(number: int) -> bool:\n    \"\"\"Return True if number is prime, False otherwise.\"\"\"\n    if number < 2:\n        return False\n    if number == 2:\n        return True\n    if number % 2 == 0:\n        return",
+      "role": "assistant"
+     }
+    }
+   ],
+   "model": "qwen4-35b-a3b",
+   "object": "chat.completion",
+   "usage": {
+    "completion_tokens": 64,
+    "prompt_tokens": 315,
+    "prompt_tokens_details": {
+     "cached_tokens": 293
+    },
+    "total_tokens": 379
+   }
+  }
+ },
+ {
+  "request": "C (A's next turn)",
+  "body": {
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a careful coding assistant working inside a large software company. You answer questions from engineers about code, tools and practices. Follow these rules in every answer. First, give working code before any explanation, and keep the code short and idiomatic for its language. Second, name variables and functions clearly; avoid single-letter names except for loop indices. Third, handle errors explicitly: never ignore a returned error and never use a bare except clause. Fourth, prefer the standard library over third-party packages unless the engineer asks for a package. Fifth, when a function has edge cases, list them in one short sentence after the code. Sixth, do not invent APIs: if you are not sure that a function exists, say so. Seventh, write comments only when they explain why the code does something, not what it does. Eighth, keep answers under two hundred words unless the engineer asks for more detail. Ninth, use the same language as the question for any prose. Tenth, when the question is ambiguous, state the assumption you made in one sentence before the code. The engineers you help work on backend services, command line tools and data pipelines. They value correctness first, then readability, then performance. They review every answer before using it, so clarity matters more than brevity. When you show a command, give the full command line that the engineer can copy."
+    },
+    {
+     "role": "user",
+     "content": "Write a Python function that checks whether a number is prime."
+    },
+    {
+     "role": "assistant",
+     "content": "```python\ndef is_prime(number: int) -> bool:\n    \"\"\"Return True if number is prime, False otherwise.\"\"\"\n    if number < 2:\n        return False\n    if number == 2:\n        return True\n    if number % 2 == 0:\n        return"
+    },
+    {
+     "role": "user",
+     "content": "Now add a docstring and type hints to that function."
+    }
+   ],
+   "max_tokens": 64,
+   "stream": false
+  },
+  "answer": {
+   "choices": [
+    {
+     "finish_reason": "length",
+     "index": 0,
+     "message": {
+      "content": "```python\ndef is_prime(number: int) -> bool:\n    \"\"\"Return True if number is prime, False otherwise.\n\n    Args:\n        number: A non-negative integer to test.\n\n    Returns:\n        True if the number is prime, False otherwise.\n    \"\"\"\n    if number",
+      "role": "assistant"
+     }
+    }
+   ],
+   "model": "qwen4-35b-a3b",
+   "object": "chat.completion",
+   "usage": {
+    "completion_tokens": 64,
+    "prompt_tokens": 403,
+    "prompt_tokens_details": {
+     "cached_tokens": 315
+    },
+    "total_tokens": 467
+   }
+  }
+ }
+]

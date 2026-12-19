@@ -1,0 +1,7 @@
+HTTP/1.1 400 Bad Request
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:47 GMT
+Content-Type: application/json
+Content-Length: 138
+
+{"error":{"message":"invalid request: invalid type: integer `5`, expected a sequence at line 1 column 13","type":"invalid_request_error"}}

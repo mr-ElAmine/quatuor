@@ -1,0 +1,7 @@
+command: quatuor inspect --target tests/fixtures/gguf-truncated
+exit: 1
+stderr:
+Error: invalid GGUF file tests/fixtures/gguf-truncated/truncated.gguf
+
+Caused by:
+    unexpected end of file

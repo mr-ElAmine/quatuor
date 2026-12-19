@@ -1,0 +1,42 @@
+Generate greedily with the GPU engine
+
+Usage: quatuor run [OPTIONS] --target <TARGET> <TEXT>
+
+Arguments:
+  <TEXT>  
+
+Options:
+      --target <TARGET>
+          Folder of the target GGUF shards
+      --chat
+          Render the text as one user message of the chat format
+      --effort <EFFORT>
+          The reasoning effort the chat format announces [default: off] [possible values: xhigh, high, low, off]
+      --max-tokens <MAX_TOKENS>
+          [default: 32]
+      --context <CONTEXT>
+          Positions of the stream's KV cache [default: 2048]
+      --check
+          Compare each layer of the prompt's last row, the final hidden state and the greedy tokens with the CPU reference
+      --profile <PROFILE>
+          After the generation, profile this many more cycles kernel by kernel [default: 0]
+      --profile-prompt
+          Profile the prompt's cycles kernel by kernel, from the second (the first loads the weights' pages)
+      --routes
+          Count the distinct experts of runs of consecutive tokens, in the prompt and in the generated text, against independent random choices
+      --exact
+          Run every kernel in float: exact and slower. By default the expert kernels multiply in half precision and the dense matrix kernels decode their weights in half (on code and prose, 97.7 % of the greedy tokens unchanged, KL 0.004 nats)
+      --draft <DRAFT>
+          Folder of the DFlash2 draft: generate by speculative decoding, its blocks verified by the target
+      --draft-vocab <DRAFT_VOCAB>
+          The draft's vocabulary head keeps the tokens below this id and the control tokens (0 keeps them all) [default: 65536]
+      --draft-bf16
+          Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes)
+      --threshold <THRESHOLD>
+          With a draft: verify only the leading drafted tokens whose probabilities, multiplied, stay at least this value (0 verifies all 7); by default, the one of `draft::default_threshold` for one stream
+      --verify-test
+          Then generate again, verifying drafts of 7 tokens taken from the first generation, one of them made wrong in most cycles: the text must stay the same. Runs every kernel in float, as --exact
+      --verify-lengths <VERIFY_LENGTHS>
+          Lengths of the drafts of the verify test, in turn [default: 0,1,2,3,4,5,6,7]
+  -h, --help
+          Print help

@@ -1,0 +1,25 @@
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Transfer-Encoding: chunked
+
+d0
+data: {"choices":[{"delta":{"content":"1","role":"assistant"},"finish_reason":null,"index":0}],"created":1797691610,"id":"chatcmpl-18f2aefed755d530","model":"qwen4-35b-a3b","object":"chat.completion.chunk"}
+
+
+bd
+data: {"choices":[{"delta":{"content":","},"finish_reason":null,"index":0}],"created":1797691610,"id":"chatcmpl-18f2aefed755d530","model":"qwen4-35b-a3b","object":"chat.completion.chunk"}
+
+
+c2
+data: {"choices":[{"delta":{"content":" 2, 3!"},"finish_reason":null,"index":0}],"created":1797691610,"id":"chatcmpl-18f2aefed755d530","model":"qwen4-35b-a3b","object":"chat.completion.chunk"}
+
+
+1a8
+data: {"choices":[{"delta":{},"finish_reason":"length","index":0}],"created":1797691610,"id":"chatcmpl-18f2aefed755d530","model":"qwen4-35b-a3b","object":"chat.completion.chunk","usage":{"completion_tokens":8,"prompt_tokens":27,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.105134084,"queued":0.000283625,"tokens_per_second":75.34308036718299,"total":0.198042417},"total_tokens":35}}
+
+data: [DONE]
+
+
+0
+

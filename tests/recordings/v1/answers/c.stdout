@@ -1,0 +1,7 @@
+```rust
+/// Parses a single CSV line into fields, handling quoted fields and escaped quotes.
+///
+/// Rules:
+/// - Fields are separated by commas.
+/// - Fields can be enclosed in double quotes (`"`).
+

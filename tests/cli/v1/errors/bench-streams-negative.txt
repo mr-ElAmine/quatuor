@@ -1,0 +1,8 @@
+command: quatuor bench --target target --streams -1
+exit: 2
+stderr:
+error: unexpected argument '-1' found
+
+Usage: quatuor bench [OPTIONS] --target <TARGET>
+
+For more information, try '--help'.

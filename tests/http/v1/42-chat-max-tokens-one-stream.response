@@ -1,0 +1,17 @@
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Transfer-Encoding: chunked
+
+d4
+data: {"choices":[{"delta":{"content":"Hello","role":"assistant"},"finish_reason":null,"index":0}],"created":1797691609,"id":"chatcmpl-18f2aefe7feb75e8","model":"qwen4-35b-a3b","object":"chat.completion.chunk"}
+
+
+197
+data: {"choices":[{"delta":{},"finish_reason":"length","index":0}],"created":1797691609,"id":"chatcmpl-18f2aefe7feb75e8","model":"qwen4-35b-a3b","object":"chat.completion.chunk","usage":{"completion_tokens":1,"prompt_tokens":29,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.108158,"queued":0.000371583,"tokens_per_second":0.0,"total":0.111648583},"total_tokens":30}}
+
+data: [DONE]
+
+
+0
+

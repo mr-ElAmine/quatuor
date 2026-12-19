@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:51 GMT
+Content-Type: application/json
+Content-Length: 477
+
+{"choices":[{"finish_reason":"length","index":0,"message":{"content":"I cannot repeat or reproduce special tokens like","role":"assistant"}}],"created":1797691611,"id":"chatcmpl-18f2aeff1461e658","model":"qwen4-35b-a3b","object":"chat.completion","usage":{"completion_tokens":8,"prompt_tokens":37,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.128274917,"queued":0.000298875,"tokens_per_second":31.38599439277552,"total":0.351304333},"total_tokens":45}}

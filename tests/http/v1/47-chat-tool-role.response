@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:50 GMT
+Content-Type: application/json
+Content-Length: 468
+
+{"choices":[{"finish_reason":"length","index":0,"message":{"content":"The current temperature in Paris is **2","role":"assistant"}}],"created":1797691610,"id":"chatcmpl-18f2aefec479c8b8","model":"qwen4-35b-a3b","object":"chat.completion","usage":{"completion_tokens":8,"prompt_tokens":48,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.154845334,"queued":0.000283459,"tokens_per_second":74.61881113579159,"total":0.248655459},"total_tokens":56}}

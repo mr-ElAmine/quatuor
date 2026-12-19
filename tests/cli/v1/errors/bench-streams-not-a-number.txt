@@ -1,0 +1,6 @@
+command: quatuor bench --target target --streams abc
+exit: 2
+stderr:
+error: invalid value 'abc' for '--streams <STREAMS>': invalid digit found in string
+
+For more information, try '--help'.

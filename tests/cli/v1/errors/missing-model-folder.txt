@@ -1,0 +1,7 @@
+command: quatuor run --target missing-model hi
+exit: 1
+stderr:
+Error: cannot list missing-model
+
+Caused by:
+    No such file or directory (os error 2)

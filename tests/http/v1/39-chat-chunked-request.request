@@ -1,0 +1,12 @@
+POST /v1/chat/completions HTTP/1.1
+Host: 127.0.0.1:18088
+Content-Type: application/json
+Transfer-Encoding: chunked
+Connection: close
+
+28
+{"messages":[{"role":"user","content":"S
+28
+ay hello in one word."}],"max_tokens":8}
+0
+

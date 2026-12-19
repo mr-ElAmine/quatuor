@@ -1,0 +1,7 @@
+command: quatuor run --target target --draft draft hi
+exit: 1
+stderr:
+Error: cannot read draft/config.json
+
+Caused by:
+    No such file or directory (os error 2)

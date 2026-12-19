@@ -1,0 +1,17 @@
+Serve an OpenAI-style chat completion API on the loopback interface
+
+Usage: quatuor serve [OPTIONS] --target <TARGET> --draft <DRAFT>
+
+Options:
+      --target <TARGET>            Folder of the target GGUF shards
+      --draft <DRAFT>              Folder of the DFlash2 draft
+      --port <PORT>                Port on 127.0.0.1; the server listens on the loopback interface only [default: 8088]
+      --slots <SLOTS>              Streams served at once, at most 16: a verify cycle holds a draft block of 8 rows for each (VERIFY_ROWS) [default: 6]
+      --context <CONTEXT>          Positions of each stream, prompt and answer. Past 2048, the QSA layers attend sparsely through the indexer, and the context is a multiple of 4 [default: 2048]
+      --max-tokens <MAX_TOKENS>    Tokens of an answer whose request gives no limit [default: 1024]
+      --effort <EFFORT>            The reasoning effort of requests that name none [default: off] [possible values: xhigh, high, low, off]
+      --threshold <THRESHOLD>      Verify only the leading drafted tokens whose probabilities, multiplied, stay above this; by default, the one of `draft::default_threshold` for the streams of each cycle
+      --draft-vocab <DRAFT_VOCAB>  The draft's vocabulary head keeps the tokens below this id and the control tokens [default: 65536]
+      --draft-bf16                 Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes)
+      --exact                      Run every kernel in float: exact and slower
+  -h, --help                       Print help

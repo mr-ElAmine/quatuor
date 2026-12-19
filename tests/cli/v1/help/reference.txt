@@ -1,0 +1,14 @@
+Generate greedily with the CPU reference forward pass
+
+Usage: quatuor reference [OPTIONS] --target <TARGET> <TEXT>
+
+Arguments:
+  <TEXT>  
+
+Options:
+      --target <TARGET>          Folder of the target GGUF shards
+      --chat                     Render the text as one user message of the chat format
+      --effort <EFFORT>          The reasoning effort the chat format announces [default: off] [possible values: xhigh, high, low, off]
+      --max-tokens <MAX_TOKENS>  [default: 16]
+      --top <TOP>                Print the best candidates of each step [default: 0]
+  -h, --help                     Print help

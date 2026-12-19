@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:50 GMT
+Content-Type: application/json
+Content-Length: 444
+
+{"choices":[{"finish_reason":"stop","index":0,"message":{"content":"Your name is Ada.","role":"assistant"}}],"created":1797691610,"id":"chatcmpl-18f2aefeb59abb40","model":"qwen4-35b-a3b","object":"chat.completion","usage":{"completion_tokens":6,"prompt_tokens":52,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.174859375,"queued":0.000432125,"tokens_per_second":90.21857760019235,"total":0.230280333},"total_tokens":58}}

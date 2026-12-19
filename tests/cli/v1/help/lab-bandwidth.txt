@@ -1,0 +1,9 @@
+Read bandwidth of the GPU
+
+Usage: quatuor lab bandwidth [OPTIONS]
+
+Options:
+      --mebibytes <MEBIBYTES>  Size of the buffer to read, in MiB [default: 1024]
+      --journal <JOURNAL>      Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>      Timed runs of each point [default: 7]
+  -h, --help                   Print help

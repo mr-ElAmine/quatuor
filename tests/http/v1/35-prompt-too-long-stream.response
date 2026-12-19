@@ -1,0 +1,13 @@
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Transfer-Encoding: chunked
+
+84
+data: {"error":{"message":"the prompt has 3024 tokens; a slot holds 2048 positions","type":"invalid_request_error"}}
+
+data: [DONE]
+
+
+0
+

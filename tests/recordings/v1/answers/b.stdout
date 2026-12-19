@@ -1,0 +1,18 @@
+```rust
+/// Parses a single CSV line into fields, handling quoted fields and escaped quotes.
+///
+/// Rules:
+/// - Fields are separated by commas.
+/// - Fields may be enclosed in double quotes (`"`).
+/// - A literal double quote inside a quoted field is escaped by doubling it (`""`).
+/// - Quoted fields preserve leading/trailing whitespace and embedded commas.
+///
+/// # Examples
+///
+/// ```
+/// let line = r#"name,age,notes"#;
+/// let fields = parse_csv_line(line);
+/// assert_eq!(fields, vec!["name", "age", "notes"]);
+///
+/// let line = r#"Alice,"30","He said ""hello"""";
+/// let fields =

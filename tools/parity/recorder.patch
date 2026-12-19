@@ -1,0 +1,385 @@
+diff --git a/src/cli/bench.rs b/src/cli/bench.rs
+index 279cf79..1b23daf 100644
+--- a/src/cli/bench.rs
++++ b/src/cli/bench.rs
+@@ -5,6 +5,7 @@ use std::time::Instant;
+ 
+ use anyhow::{Context, Result};
+ use serde::Serialize;
++use serde_json::json;
+ 
+ use crate::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
+ use crate::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
+@@ -80,6 +81,9 @@ pub struct Args {
+     /// per cycle (128 otherwise).
+     #[arg(long)]
+     tile_rows: Option<usize>,
++    /// Record every GPU event into this file, one JSON line each.
++    #[arg(long)]
++    record: Option<PathBuf>,
+ }
+ 
+ #[derive(Serialize)]
+@@ -147,6 +151,7 @@ fn speculative(
+             next[s] = *engine.cycle(&rows, false, Heads::Last)?.1.last().unwrap_or(&0);
+             draft.ingest(engine, &[(s, 0, rows.len())])?;
+         }
++        crate::gpu::record(|| json!({"event": "accept", "slot": s, "tokens": [next[s]]}));
+     }
+     engine.profile(profile);
+     let mut produced = vec![1usize; streams];
+@@ -178,6 +183,7 @@ fn speculative(
+         for (&s, proposal) in active.iter().zip(&proposals) {
+             let verdict = &target[first..first + proposal.len() + 1];
+             let accepted = proposal.iter().zip(verdict).take_while(|(d, t)| d == t).count();
++            crate::gpu::record(|| json!({"event": "accept", "slot": s, "tokens": proposal[..accepted].iter().chain([&verdict[accepted]]).collect::<Vec<_>>()}));
+             kept.push((s, accepted + 1));
+             ingest.push((s, first, accepted + 1));
+             next[s] = verdict[accepted];
+@@ -226,6 +232,9 @@ struct Point {
+ }
+ 
+ pub fn run(args: &Args) -> Result<()> {
++    if let Some(path) = &args.record {
++        crate::gpu::record_to(path)?;
++    }
+     let gguf = Gguf::open_dir(&args.target)?;
+     let tokenizer = Tokenizer::from_gguf(&gguf)?;
+     let prompts: Vec<Vec<u32>> =
+diff --git a/src/cli/run.rs b/src/cli/run.rs
+index 05c9f56..cbe4743 100644
+--- a/src/cli/run.rs
++++ b/src/cli/run.rs
+@@ -6,6 +6,7 @@ use std::path::PathBuf;
+ use std::time::Instant;
+ 
+ use anyhow::{Context, Result};
++use serde_json::json;
+ 
+ use super::prompt::PromptArgs;
+ use crate::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
+@@ -71,6 +72,9 @@ pub struct Args {
+     /// Lengths of the drafts of the verify test, in turn.
+     #[arg(long, value_delimiter = ',', default_value = "0,1,2,3,4,5,6,7")]
+     verify_lengths: Vec<usize>,
++    /// Record every GPU event into this file, one JSON line each.
++    #[arg(long)]
++    record: Option<PathBuf>,
+ }
+ 
+ /// Greedy generation by speculative decoding: the draft proposes 7 tokens after the last
+@@ -86,6 +90,7 @@ fn speculate(engine: &mut Engine, draft: &mut Draft, tokenizer: &Tokenizer, prom
+         draft.ingest(engine, &[(0, 0, rows.len())])?;
+         next = *tokens.last().context("a cycle returns a token per row")?;
+     }
++    crate::gpu::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
+     eprintln!("prompt: {} tokens in {:.2} s", prompt.len(), begun.elapsed().as_secs_f64());
+     let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
+     let mut out = vec![next];
+@@ -111,6 +116,7 @@ fn speculate(engine: &mut Engine, draft: &mut Draft, tokenizer: &Tokenizer, prom
+         verifying += at.elapsed().as_secs_f64();
+         let at = Instant::now();
+         let accepted = proposal.iter().zip(&target).take_while(|(d, t)| d == t).count();
++        crate::gpu::record(|| json!({"event": "accept", "slot": 0, "tokens": proposal[..accepted].iter().chain([&target[accepted]]).collect::<Vec<_>>()}));
+         for (i, &p) in probabilities.iter().enumerate().take((accepted + 1).min(proposal.len())) {
+             let bucket = &mut calibration[((p * 10.0) as usize).min(9)];
+             bucket.0 += 1;
+@@ -248,6 +254,9 @@ fn difference(cpu: &[f32], gpu: &[f32]) -> (f32, f32) {
+ }
+ 
+ pub fn run(args: &Args) -> Result<()> {
++    if let Some(path) = &args.record {
++        crate::gpu::record_to(path)?;
++    }
+     let gguf = Gguf::open_dir(&args.target)?;
+     let tokenizer = Tokenizer::from_gguf(&gguf)?;
+     let prompt = args.prompt.tokens(&tokenizer)?;
+@@ -309,6 +318,7 @@ pub fn run(args: &Args) -> Result<()> {
+         next = *tokens.last().context("a cycle returns a token per row")?;
+         last_rows = rows.len();
+     }
++    crate::gpu::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
+     if let Some(profile) = profile.or_else(|| engine.profile(false)) {
+         print_profile(profile, (prompt.len() / MAX_ROWS).saturating_sub(1).max(1));
+     }
+@@ -355,6 +365,7 @@ pub fn run(args: &Args) -> Result<()> {
+         total.wait += time.wait;
+         total.gpu += time.gpu;
+         next = tokens[0];
++        crate::gpu::record(|| json!({"event": "accept", "slot": 0, "tokens": [next]}));
+         out.push(next);
+         print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
+         let _ = std::io::stdout().flush();
+diff --git a/src/cli/serve.rs b/src/cli/serve.rs
+index fe5a62a..26324e9 100644
+--- a/src/cli/serve.rs
++++ b/src/cli/serve.rs
+@@ -52,10 +52,16 @@ pub struct Args {
+     /// Run every kernel in float: exact and slower.
+     #[arg(long)]
+     exact: bool,
++    /// Record every GPU event into this file, one JSON line each.
++    #[arg(long)]
++    record: Option<PathBuf>,
+ }
+ 
+ pub fn run(args: &Args) -> Result<()> {
+     ensure!((1..=VERIFY_ROWS / BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / BLOCK);
++    if let Some(path) = &args.record {
++        crate::gpu::record_to(path)?;
++    }
+     let started = Instant::now();
+     let gguf = Gguf::open_dir(&args.target)?;
+     let tokenizer = Tokenizer::from_gguf(&gguf)?;
+diff --git a/src/engine/mod.rs b/src/engine/mod.rs
+index a51d576..0e00a39 100644
+--- a/src/engine/mod.rs
++++ b/src/engine/mod.rs
+@@ -785,6 +785,17 @@ impl<'a> Engine<'a> {
+             "a cycle that verifies or gets the head on every row runs at most {VERIFY_ROWS} rows"
+         );
+         ensure!(self.verified.is_none(), "the last cycle verified a draft: commit it first");
++        crate::gpu::record(|| {
++            let slots: Vec<serde_json::Value> = rows
++                .chunk_by(|a, b| a.0 == b.0)
++                .map(|run| {
++                    let tokens: Vec<u32> = run.iter().map(|&(_, token)| token).collect();
++                    serde_json::json!({"pos": self.history.get(run[0].0).map_or(0, Vec::len), "slot": run[0].0, "tokens": tokens})
++                })
++                .collect();
++            let heads = if heads == Heads::Every { "every" } else { "last" };
++            serde_json::json!({"event": "cycle", "heads": heads, "slots": slots, "verify": verify})
++        });
+         self.settle()?;
+         let lengths: Vec<usize> = (0..self.slots).map(|slot| self.history[slot].len()).collect();
+         let mut groups: Vec<Group> = Vec::new();
+@@ -876,6 +887,7 @@ impl<'a> Engine<'a> {
+         self.dispatch(&mut cmd, "argmax", &[(&self.a.logits).into(), (&self.a.tokens).into()], step, Launch::linear(headed, 1024))?;
+         let encode = begun.elapsed().as_secs_f64() - inputs;
+         let timing = self.finish(cmd)?;
++        crate::gpu::record(|| serde_json::json!({"event": "cycle_end", "tokens": &self.a.tokens.as_slice::<u32>()[..headed]}));
+         let wait = begun.elapsed().as_secs_f64() - inputs - encode;
+         let time = CycleTime { inputs, encode, wait, gpu: timing.seconds() };
+         Ok((time, self.a.tokens.as_slice::<u32>()[..headed].to_vec()))
+diff --git a/src/gpu/mod.rs b/src/gpu/mod.rs
+index 09da983..18f50cf 100644
+--- a/src/gpu/mod.rs
++++ b/src/gpu/mod.rs
+@@ -7,7 +7,10 @@
+ use std::cell::{OnceCell, RefCell};
+ use std::collections::HashMap;
+ use std::ffi::c_void;
++use std::io::{BufWriter, Write};
++use std::path::Path;
+ use std::ptr::NonNull;
++use std::sync::{Mutex, OnceLock};
+ 
+ use anyhow::{Context, Result, anyhow, ensure};
+ use bytemuck::Pod;
+@@ -21,6 +24,7 @@ use objc2_metal::{
+     MTLCounterSamplingPoint, MTLCounterSet, MTLCreateSystemDefaultDevice, MTLDevice, MTLDispatchType, MTLFence, MTLLibrary, MTLResourceOptions, MTLSize,
+     MTLStorageMode,
+ };
++use serde_json::{Value, json};
+ 
+ static KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor.metallib"));
+ 
+@@ -28,6 +32,97 @@ fn describe(error: &NSError) -> String {
+     error.localizedDescription().to_string()
+ }
+ 
++/// The recording of `--record`: once set, every GPU event of the process becomes one line of
++/// canonical JSON in its file (keys sorted, no spaces, no times).
++static RECORDER: OnceLock<Mutex<Recorder>> = OnceLock::new();
++
++struct Recorder {
++    out: BufWriter<std::fs::File>,
++    /// The kernel name of each pipeline state, by its address.
++    kernels: HashMap<usize, String>,
++    /// The ordinal of each command buffer, by the address of its current Metal command buffer.
++    buffers: HashMap<usize, u64>,
++    next: u64,
++    /// The canonical id of each bound Metal buffer and its length, by the buffer's address.
++    ids: HashMap<usize, (usize, usize)>,
++}
++
++/// Records every GPU event of this process into `path`, one JSON line each.
++pub fn record_to(path: &Path) -> Result<()> {
++    let file = std::fs::File::create(path).with_context(|| format!("cannot create {}", path.display()))?;
++    let recorder = Recorder { out: BufWriter::new(file), kernels: HashMap::new(), buffers: HashMap::new(), next: 0, ids: HashMap::new() };
++    RECORDER.set(Mutex::new(recorder)).map_err(|_| anyhow!("the recording has already started"))
++}
++
++/// Records the event that `event` builds; it is built only when the recording is on.
++pub fn record(event: impl FnOnce() -> Value) {
++    if let Some(recorder) = RECORDER.get() {
++        recorder.lock().expect("the recorder").line(&event(), true);
++    }
++}
++
++fn address<T: ?Sized>(object: &T) -> usize {
++    std::ptr::from_ref(object).cast::<u8>() as usize
++}
++
++impl Recorder {
++    /// Writes `event`: serde_json keeps the keys of its objects sorted. Every event but a
++    /// dispatch flushes the file, so a killed server loses nothing.
++    fn line(&mut self, event: &Value, flush: bool) {
++        writeln!(self.out, "{event}").expect("the recording is written");
++        if flush {
++            self.out.flush().expect("the recording is written");
++        }
++    }
++
++    fn begin(&mut self, buffer: usize, queue: &str) {
++        let cb = self.next;
++        self.next += 1;
++        self.buffers.insert(buffer, cb);
++        self.line(&json!({"event": "begin", "cb": cb, "queue": queue}), true);
++    }
++
++    fn event(&mut self, event: &str, buffer: usize) {
++        let cb = self.buffers.get(&buffer).copied().expect("a recorded command buffer");
++        self.line(&json!({"event": event, "cb": cb}), true);
++    }
++
++    /// `send` committed the Metal command buffer `sent`; the command buffer goes on in `next`.
++    fn send(&mut self, sent: usize, next: usize) {
++        self.event("send", sent);
++        let cb = self.buffers[&sent];
++        self.buffers.insert(next, cb);
++    }
++
++    /// The canonical id of `buffer`: the count of distinct Metal buffers bound before its first
++    /// binding, so it follows the dispatches and not the order of allocation. Every buffer V1
++    /// binds lives until the command ends: an address names one buffer for the whole recording.
++    fn id(&mut self, buffer: &Buffer) -> usize {
++        let next = self.ids.len();
++        let (id, bytes) = *self.ids.entry(address(&*buffer.raw)).or_insert((next, buffer.bytes));
++        assert_eq!(bytes, buffer.bytes, "a recorded buffer address names a buffer of another length");
++        id
++    }
++
++    fn dispatch(&mut self, pipeline: &Pipeline, buffers: &[Bind<'_>], params: &[u8], barrier: bool, launch: Launch) {
++        let kernel = self.kernels.get(&address(&*pipeline.state)).cloned().expect("a recorded kernel");
++        let buffers: Vec<[usize; 4]> = buffers.iter().enumerate().map(|(index, bind)| [index, bind.buffer.bytes, bind.offset, self.id(bind.buffer)]).collect();
++        let bytes: String = params.iter().map(|byte| format!("{byte:02x}")).collect();
++        let memory = if launch.shared > 0 { launch.shared.next_multiple_of(16) } else { 0 };
++        let event = json!({
++            "barrier": barrier,
++            "buffers": buffers,
++            "bytes": bytes,
++            "event": "dispatch",
++            "groups": launch.groups,
++            "kernel": kernel,
++            "threadgroup_memory": memory,
++            "threads": launch.threads,
++        });
++        self.line(&event, false);
++    }
++}
++
+ /// The GPU and everything compiled for it.
+ pub struct Gpu {
+     device: Retained<ProtocolObject<dyn MTLDevice>>,
+@@ -79,6 +174,9 @@ impl Gpu {
+         let state =
+             self.device.newComputePipelineStateWithFunction_error(&function).map_err(|e| anyhow!("cannot build the pipeline of {name}: {}", describe(&e)))?;
+         let pipeline = Pipeline { state };
++        if let Some(recorder) = RECORDER.get() {
++            recorder.lock().expect("the recorder").kernels.insert(address(&*pipeline.state), name.to_owned());
++        }
+         self.pipelines.borrow_mut().insert(name.to_owned(), pipeline.clone());
+         Ok(pipeline)
+     }
+@@ -102,13 +200,21 @@ impl Gpu {
+     /// Starts a command buffer. Its dispatches run one after the other, except those that
+     /// `Commands::overlap` lets run alongside the previous ones.
+     pub fn commands(&self) -> Result<Commands> {
+-        Self::start(&self.queue)
++        let commands = Self::start(&self.queue)?;
++        if let Some(recorder) = RECORDER.get() {
++            recorder.lock().expect("the recorder").begin(address(&*commands.buffer), "main");
++        }
++        Ok(commands)
+     }
+ 
+     /// Starts a command buffer on the side queue: the GPU may run it alongside the command
+     /// buffers of `commands`, so it must share no written buffer with those in flight.
+     pub fn side_commands(&self) -> Result<Commands> {
+-        Self::start(&self.side)
++        let commands = Self::start(&self.side)?;
++        if let Some(recorder) = RECORDER.get() {
++            recorder.lock().expect("the recorder").begin(address(&*commands.buffer), "side");
++        }
++        Ok(commands)
+     }
+ 
+     fn start(queue: &ProtocolObject<dyn MTLCommandQueue>) -> Result<Commands> {
+@@ -326,10 +432,14 @@ impl Commands {
+     /// binds by copy to the next index.
+     pub fn dispatch<P: Pod>(&mut self, pipeline: &Pipeline, buffers: &[Bind<'_>], params: Option<&P>, launch: Launch) {
+         self.next_pass();
+-        if self.dispatched && (self.wait || !self.overlap) {
++        let barrier = self.dispatched && (self.wait || !self.overlap);
++        if barrier {
+             // The dispatches before this one finish, and their writes are visible to it.
+             self.encoder.memoryBarrierWithScope(MTLBarrierScope::Buffers);
+         }
++        if let Some(recorder) = RECORDER.get() {
++            recorder.lock().expect("the recorder").dispatch(pipeline, buffers, params.map(bytemuck::bytes_of).unwrap_or_default(), barrier, launch);
++        }
+         self.dispatched = true;
+         self.overlap = false;
+         self.wait = false;
+@@ -356,6 +466,9 @@ impl Commands {
+     pub fn commit(self) -> Pending {
+         self.encoder.endEncoding();
+         self.buffer.commit();
++        if let Some(recorder) = RECORDER.get() {
++            recorder.lock().expect("the recorder").event("commit", address(&*self.buffer));
++        }
+         Pending { sent: self.sent, buffer: self.buffer, timer: self.timer }
+     }
+ 
+@@ -372,6 +485,10 @@ impl Commands {
+         self.buffer.commit();
+         self.sent.push(std::mem::replace(&mut self.buffer, buffer));
+         self.encoder = encoder;
++        if let Some(recorder) = RECORDER.get() {
++            let sent = self.sent.last().map_or(0, |sent| address(&**sent));
++            recorder.lock().expect("the recorder").send(sent, address(&*self.buffer));
++        }
+         // A new command buffer starts after the previous one ends: no wait is needed.
+         self.dispatched = false;
+         self.wait = false;
+@@ -406,6 +523,9 @@ impl GpuTiming {
+ impl Pending {
+     /// Blocks until the GPU finishes.
+     pub fn wait(self) -> Result<GpuTiming> {
++        if let Some(recorder) = RECORDER.get() {
++            recorder.lock().expect("the recorder").event("wait", address(&*self.buffer));
++        }
+         self.buffer.waitUntilCompleted();
+         for buffer in self.sent.iter().chain([&self.buffer]) {
+             if buffer.status() == MTLCommandBufferStatus::Error {
+diff --git a/src/serve/scheduler.rs b/src/serve/scheduler.rs
+index 8503d2e..aa3e9be 100644
+--- a/src/serve/scheduler.rs
++++ b/src/serve/scheduler.rs
+@@ -344,6 +344,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
+                 self.heads.push(saved);
+             }
+             if *read == stream.job.prompt.len() {
++                crate::gpu::record(|| serde_json::json!({"event": "accept", "slot": slot, "tokens": [next]}));
+                 stream.phase = Phase::Writing { next };
+                 stream.first_token = stream.job.received.elapsed().as_secs_f64();
+                 self.marks[slot] = Some(Saved { engine: self.engine.snapshot(slot, false)?, draft: self.draft.snapshot(slot, false), used: self.turn });
+@@ -388,6 +389,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
+             ingest.push((slot, first, accepted + 1));
+             let mut tokens = proposal[..accepted].to_vec();
+             tokens.push(verdict[accepted]);
++            crate::gpu::record(|| serde_json::json!({"event": "accept", "slot": slot, "tokens": &tokens}));
+             fresh.push((slot, tokens));
+             first += proposal.len() + 1;
+         }

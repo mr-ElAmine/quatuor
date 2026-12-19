@@ -1,0 +1,57 @@
+Cost of a column kernel on re-laid weights against the number of rows
+
+Usage: quatuor lab column [OPTIONS] --target <TARGET>
+
+Options:
+      --target <TARGET>
+          Folder of the target GGUF shards
+
+      --tensor <TENSOR>
+          Tensor to apply
+          
+          [default: blk.10.ffn_gate_exps.weight]
+
+      --rows <ROWS>
+          Row counts to measure
+          
+          [default: 1,2,4,8]
+
+      --expert-rows <EXPERT_ROWS>
+          Measure the expert kernel on this many activation rows of 8 experts each instead
+
+      --simd-groups <SIMD_GROUPS>
+          SIMD groups per threadgroup, which split the super-blocks
+          
+          [default: 4]
+
+      --variant <VARIANT>
+          Variants of the expert kernel, measured in turns: suffixes of its name, "base" for none
+          
+          [default: base]
+
+      --family <FAMILY>
+          The kernel family of a dense product
+
+          Possible values:
+          - column: One lane per output column, scalar products (1 to 8 rows)
+          - mma:    Matrix tiles of 8 x 8 on a decoded tile in threadgroup memory
+          - frag:   Matrix tiles of 8 x 8 filled in registers, the weights as left operand
+          - stage:  Tiles of 64 rows by 64 columns, the weights decoded once per step into threadgroup memory
+          
+          [default: column]
+
+      --tiles <TILES>
+          Row tiles of 8 per threadgroup of the register kernel (`frag`); by default 1 up to 8 rows, else 2
+
+      --journal <JOURNAL>
+          Journal that receives the results
+          
+          [default: mesures/journal.jsonl]
+
+      --repeats <REPEATS>
+          Timed runs of each point
+          
+          [default: 7]
+
+  -h, --help
+          Print help (see a summary with '-h')

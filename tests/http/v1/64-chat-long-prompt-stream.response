@@ -1,0 +1,21 @@
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Transfer-Encoding: chunked
+
+d2
+data: {"choices":[{"delta":{"content":"The","role":"assistant"},"finish_reason":null,"index":0}],"created":1797691615,"id":"chatcmpl-18f2af000b4bb930","model":"qwen4-35b-a3b","object":"chat.completion.chunk"}
+
+
+cc
+data: {"choices":[{"delta":{"content":" quick brown fox"},"finish_reason":null,"index":0}],"created":1797691615,"id":"chatcmpl-18f2af000b4bb930","model":"qwen4-35b-a3b","object":"chat.completion.chunk"}
+
+
+1ab
+data: {"choices":[{"delta":{},"finish_reason":"length","index":0}],"created":1797691615,"id":"chatcmpl-18f2af000b4bb930","model":"qwen4-35b-a3b","object":"chat.completion.chunk","usage":{"completion_tokens":4,"prompt_tokens":1224,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":2.337969125,"queued":0.000361167,"tokens_per_second":42.04941857918516,"total":2.40931375},"total_tokens":1228}}
+
+data: [DONE]
+
+
+0
+

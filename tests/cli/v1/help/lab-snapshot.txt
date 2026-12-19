@@ -1,0 +1,12 @@
+Cost of a slot's snapshot and restore, and whether the stream resumes exactly: the server's reuse of prompt prefixes rests on it
+
+Usage: quatuor lab snapshot [OPTIONS] --target <TARGET> --text <TEXT>
+
+Options:
+      --target <TARGET>    Folder of the target GGUF shards
+      --text <TEXT>        Text whose tokens the stream reads
+      --head <HEAD>        Tokens read before the snapshot [default: 600]
+      --tail <TAIL>        Tokens read after it, in one cycle [default: 100]
+      --journal <JOURNAL>  Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>  Timed runs of each point [default: 7]
+  -h, --help               Print help

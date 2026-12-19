@@ -1,0 +1,10 @@
+Print the metadata and the tensor table of the model files
+
+Usage: quatuor inspect [OPTIONS]
+
+Options:
+      --target <TARGET>  Folder of the target GGUF shards
+      --draft <DRAFT>    The draft `model.safetensors`
+      --peek <PEEK>      Print the first values of this tensor, dequantized
+      --row <ROW>        Row to read with `--peek` [default: 0]
+  -h, --help             Print help

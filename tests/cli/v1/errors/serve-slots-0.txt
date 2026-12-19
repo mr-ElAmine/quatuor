@@ -1,0 +1,4 @@
+command: quatuor serve --target target --draft draft --slots 0
+exit: 1
+stderr:
+Error: --slots runs from 1 to 16

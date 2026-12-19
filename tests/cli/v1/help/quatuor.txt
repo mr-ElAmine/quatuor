@@ -1,0 +1,19 @@
+Local inference engine for Qwen4-35B-A3B with DFlash2
+
+Usage: quatuor <COMMAND>
+
+Commands:
+  inspect    Print the metadata and the tensor table of the model files
+  lab        Run a micro-benchmark of the kernel laboratory
+  tokenize   Print the tokens of a text
+  reference  Generate greedily with the CPU reference forward pass
+  check      Compare the tokenizer, chat format and reference with another engine's outputs
+  run        Generate greedily with the GPU engine
+  bench      Measure the decode throughput of the GPU engine with several streams
+  agree      Measure how much a lossy option changes the predictions on a text
+  serve      Serve an OpenAI-style chat completion API on the loopback interface
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

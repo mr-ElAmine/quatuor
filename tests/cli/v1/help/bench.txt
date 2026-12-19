@@ -1,0 +1,18 @@
+Measure the decode throughput of the GPU engine with several streams
+
+Usage: quatuor bench [OPTIONS] --target <TARGET>
+
+Options:
+      --target <TARGET>            Folder of the target GGUF shards
+      --streams <STREAMS>          Stream counts to measure: at most 128, or 16 with a draft [default: 1,2,4,6,8]
+      --tokens <TOKENS>            Tokens each stream generates [default: 64]
+      --profile <PROFILE>          After each measure, profile this many more cycles kernel by kernel [default: 0]
+      --journal <JOURNAL>          Append the results to this journal [default: mesures/journal.jsonl]
+      --exact                      Run every kernel in float: exact and slower. By default the expert kernels multiply in half precision and the dense matrix kernels decode their weights in half (on code and prose, 97.7 % of the greedy tokens unchanged, KL 0.004 nats)
+      --draft <DRAFT>              Folder of the DFlash2 draft: decode by speculative decoding, at most 16 streams (a verify cycle holds a draft block of 8 rows for each)
+      --skip <SKIP>                Leave out the dispatches whose label contains one of these texts, one measure per item ("-" for none): what they cost (the generated tokens are then wrong)
+      --draft-vocab <DRAFT_VOCAB>  The draft's vocabulary head keeps the tokens below this id and the control tokens (0 keeps them all) [default: 65536]
+      --draft-bf16                 Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes)
+      --threshold <THRESHOLD>      With a draft: verify only the leading drafted tokens whose probabilities, multiplied, stay at least each of these values (0 verifies all 7); by default, the one of `draft::default_threshold` for each stream count
+      --tile-rows <TILE_ROWS>      An option under test: the half expert kernels run on matrix tiles from this many rows per cycle (128 otherwise)
+  -h, --help                       Print help

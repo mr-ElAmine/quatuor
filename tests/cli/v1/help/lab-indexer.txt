@@ -1,0 +1,12 @@
+Reads a long text past the indexer's top_k tokens, then recomputes on the CPU what the indexer kernels wrote for the last QSA layer of the last cycle
+
+Usage: quatuor lab indexer [OPTIONS] --target <TARGET> --text <TEXT>
+
+Options:
+      --target <TARGET>    Folder of the target GGUF shards
+      --text <TEXT>        Text whose tokens the stream reads
+      --tokens <TOKENS>    Tokens read [default: 3000]
+      --rows <ROWS>        Rows per cycle [default: 256]
+      --journal <JOURNAL>  Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>  Timed runs of each point [default: 7]
+  -h, --help               Print help

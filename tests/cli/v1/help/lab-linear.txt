@@ -1,0 +1,11 @@
+Cost of a GGUF linear map against the number of activation rows
+
+Usage: quatuor lab linear [OPTIONS] --target <TARGET>
+
+Options:
+      --target <TARGET>    Folder of the target GGUF shards
+      --tensor <TENSOR>    Tensor to apply [default: blk.0.attn_qkv_gate.weight]
+      --rows <ROWS>        Row counts to measure [default: 1,2,4,8,16,24,32,48,64]
+      --journal <JOURNAL>  Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>  Timed runs of each point [default: 7]
+  -h, --help               Print help

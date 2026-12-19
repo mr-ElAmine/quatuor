@@ -1,0 +1,6 @@
+# Nightly Build Service: Step-by-Step Description
+
+## What the Service Does Each Night
+
+### 1. Fetch Latest Commits
+The service pulls the most recent commits from all several hundred repositories it monitors. This ensures every project

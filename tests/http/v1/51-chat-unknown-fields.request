@@ -1,0 +1,7 @@
+POST /v1/chat/completions HTTP/1.1
+Host: 127.0.0.1:18088
+Content-Type: application/json
+Content-Length: 157
+Connection: close
+
+{"messages":[{"role":"user","content":"Say hello in one word."}],"max_tokens":8,"temperature":0.7,"top_p":0.9,"n":3,"model":"other","user":"u1","stop":["x"]}

@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:52 GMT
+Content-Type: application/json
+Content-Length: 461
+
+{"choices":[{"finish_reason":"length","index":0,"message":{"content":"The user wants a one-word hello.","role":"assistant"}}],"created":1797691612,"id":"chatcmpl-18f2aeff3e552088","model":"qwen4-35b-a3b","object":"chat.completion","usage":{"completion_tokens":8,"prompt_tokens":28,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.106926291,"queued":0.000300833,"tokens_per_second":53.90346068842173,"total":0.236788083},"total_tokens":36}}

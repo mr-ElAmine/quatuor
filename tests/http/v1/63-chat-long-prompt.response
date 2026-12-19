@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:55 GMT
+Content-Type: application/json
+Content-Length: 451
+
+{"choices":[{"finish_reason":"length","index":0,"message":{"content":"The quick brown fox","role":"assistant"}}],"created":1797691615,"id":"chatcmpl-18f2af000b34a6f0","model":"qwen4-35b-a3b","object":"chat.completion","usage":{"completion_tokens":4,"prompt_tokens":1224,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":2.34122575,"queued":0.000291458,"tokens_per_second":43.81694297776968,"total":2.409692416},"total_tokens":1228}}

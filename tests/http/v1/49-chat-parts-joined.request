@@ -1,0 +1,7 @@
+POST /v1/chat/completions HTTP/1.1
+Host: 127.0.0.1:18088
+Content-Type: application/json
+Content-Length: 152
+Connection: close
+
+{"messages":[{"role":"user","content":[{"type":"text","text":"Say hel"},{"type":"text","text":"lo in one word."},{"type":"image_url"}]}],"max_tokens":8}

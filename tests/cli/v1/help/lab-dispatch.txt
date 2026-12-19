@@ -1,0 +1,9 @@
+Fixed cost of a dispatch and of a command buffer
+
+Usage: quatuor lab dispatch [OPTIONS]
+
+Options:
+      --count <COUNT>      [default: 1000]
+      --journal <JOURNAL>  Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>  Timed runs of each point [default: 7]
+  -h, --help               Print help

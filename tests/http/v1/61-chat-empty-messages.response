@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Server: tiny-http (Rust)
+Date: Sat, 19 Dec 2026 14:46:53 GMT
+Content-Type: application/json
+Content-Length: 442
+
+{"choices":[{"finish_reason":"length","index":0,"message":{"content":"I'd be happy","role":"assistant"}}],"created":1797691613,"id":"chatcmpl-18f2aeff71d4faf0","model":"qwen4-35b-a3b","object":"chat.completion","usage":{"completion_tokens":4,"prompt_tokens":18,"prompt_tokens_details":{"cached_tokens":0},"timings":{"first_token":0.082617416,"queued":0.000350875,"tokens_per_second":28.737283751939763,"total":0.187011416},"total_tokens":22}}

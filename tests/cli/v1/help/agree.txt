@@ -1,0 +1,13 @@
+Measure how much a lossy option changes the predictions on a text
+
+Usage: quatuor agree [OPTIONS] --target <TARGET> --text <TEXT>...
+
+Options:
+      --target <TARGET>        Folder of the target GGUF shards
+      --text <TEXT>...         The texts to read, one file each
+      --tokens <TOKENS>        Tokens read from each text, at most [default: 1024]
+      --rows <ROWS>            Rows of each cycle [default: 32]
+      --half-experts           An option under test: the expert kernels in half precision
+      --half-dense             An option under test: the dense matrix-tile kernels decode their weights in half
+      --tile-rows <TILE_ROWS>  An option under test: the half expert kernels run on matrix tiles from this many rows per cycle. They start at 128 rows otherwise, above what --rows allows
+  -h, --help                   Print help

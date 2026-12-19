@@ -1,0 +1,1 @@
+16 streams, threshold 0.7:  179.9 tok/s in all,  11.2 per stream; per stream and cycle 2.90 tokens for 3.43 rows; per cycle: draft 44.5 ms, verify 205.3 ms (GPU 190.7, inputs 14.0), commit 8.4 ms

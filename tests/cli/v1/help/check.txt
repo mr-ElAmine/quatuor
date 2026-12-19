@@ -1,0 +1,9 @@
+Compare the tokenizer, chat format and reference with another engine's outputs
+
+Usage: quatuor check [OPTIONS] --target <TARGET>
+
+Options:
+      --target <TARGET>      Folder of the target GGUF shards
+      --fixtures <FIXTURES>  [default: tests/fixtures/splash-reference.json]
+      --greedy               Also generate the greedy continuations with the CPU reference (slow)
+  -h, --help                 Print help

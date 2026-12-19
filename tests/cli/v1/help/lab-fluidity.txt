@@ -1,0 +1,10 @@
+Wait of a tiny GPU task sent at a steady pace: a proxy of display fluidity while another process (the server) keeps the GPU busy
+
+Usage: quatuor lab fluidity [OPTIONS]
+
+Options:
+      --seconds <SECONDS>    Duration of the measure [default: 30]
+      --interval <INTERVAL>  Interval between two probes, in milliseconds [default: 16]
+      --journal <JOURNAL>    Journal that receives the results [default: mesures/journal.jsonl]
+      --repeats <REPEATS>    Timed runs of each point [default: 7]
+  -h, --help                 Print help

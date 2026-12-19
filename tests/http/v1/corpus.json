@@ -1,0 +1,204 @@
+{
+ "server": "quatuor serve --target <target> --draft <draft> --slots 4 --port 18088  (pristine V1 v0.1.0; <target> and <draft> are the model folders; the server is started fresh before the corpus, the cases are played in the order below, one at a time, over raw TCP with Connection: close, and the answer is read to EOF)",
+ "order": [
+  {
+   "case": "01-health"
+  },
+  {
+   "case": "02-health-query"
+  },
+  {
+   "case": "03-health-fragment"
+  },
+  {
+   "case": "04-health-query-lt"
+  },
+  {
+   "case": "05-health-trailing-slash"
+  },
+  {
+   "case": "06-health-percent-encoded"
+  },
+  {
+   "case": "07-health-http10"
+  },
+  {
+   "case": "08-health-head"
+  },
+  {
+   "case": "09-models"
+  },
+  {
+   "case": "10-models-query"
+  },
+  {
+   "case": "11-root"
+  },
+  {
+   "case": "12-unknown-route"
+  },
+  {
+   "case": "13-unknown-v1-route"
+  },
+  {
+   "case": "14-chat-path-extra-segment"
+  },
+  {
+   "case": "15-health-post"
+  },
+  {
+   "case": "16-models-delete"
+  },
+  {
+   "case": "17-chat-get"
+  },
+  {
+   "case": "18-chat-put"
+  },
+  {
+   "case": "19-chat-options"
+  },
+  {
+   "case": "20-invalid-json-brace"
+  },
+  {
+   "case": "21-invalid-json-text"
+  },
+  {
+   "case": "22-invalid-json-empty-body"
+  },
+  {
+   "case": "23-invalid-json-trailing"
+  },
+  {
+   "case": "24-messages-missing"
+  },
+  {
+   "case": "25-messages-wrong-type"
+  },
+  {
+   "case": "26-content-missing"
+  },
+  {
+   "case": "27-content-null"
+  },
+  {
+   "case": "28-role-missing"
+  },
+  {
+   "case": "29-stream-wrong-type"
+  },
+  {
+   "case": "30-max-tokens-negative"
+  },
+  {
+   "case": "31-unknown-role"
+  },
+  {
+   "case": "32-unknown-effort"
+  },
+  {
+   "case": "33-oversize-body",
+   "request_head_file": "33-oversize-body.request-head",
+   "body_length": 8388609,
+   "body_prefix": "{\"messages\":[{\"role\":\"user\",\"content\":\"a",
+   "body_rule": "the request is request-head followed by a body of body_length bytes: the 39 bytes {\"messages\":[{\"role\":\"user\",\"content\":\" then the letter a repeated, then the 4 bytes \"}]}"
+  },
+  {
+   "case": "34-prompt-too-long"
+  },
+  {
+   "case": "35-prompt-too-long-stream"
+  },
+  {
+   "case": "36-chat-basic"
+  },
+  {
+   "case": "37-chat-stream"
+  },
+  {
+   "case": "38-chat-query"
+  },
+  {
+   "case": "39-chat-chunked-request"
+  },
+  {
+   "case": "40-chat-no-content-type"
+  },
+  {
+   "case": "41-chat-max-tokens-zero"
+  },
+  {
+   "case": "42-chat-max-tokens-one-stream"
+  },
+  {
+   "case": "43-chat-max-completion-tokens"
+  },
+  {
+   "case": "44-chat-system-user"
+  },
+  {
+   "case": "45-chat-developer-role"
+  },
+  {
+   "case": "46-chat-assistant-history"
+  },
+  {
+   "case": "47-chat-tool-role"
+  },
+  {
+   "case": "48-chat-parts-content"
+  },
+  {
+   "case": "49-chat-parts-joined"
+  },
+  {
+   "case": "50-chat-parts-stream"
+  },
+  {
+   "case": "51-chat-unknown-fields"
+  },
+  {
+   "case": "52-chat-unicode"
+  },
+  {
+   "case": "53-chat-special-string"
+  },
+  {
+   "case": "54-effort-none"
+  },
+  {
+   "case": "55-effort-off"
+  },
+  {
+   "case": "56-effort-minimal"
+  },
+  {
+   "case": "57-effort-low"
+  },
+  {
+   "case": "58-effort-medium"
+  },
+  {
+   "case": "59-effort-high"
+  },
+  {
+   "case": "60-effort-xhigh"
+  },
+  {
+   "case": "61-chat-empty-messages"
+  },
+  {
+   "case": "62-chat-stop-early"
+  },
+  {
+   "case": "63-chat-long-prompt"
+  },
+  {
+   "case": "64-chat-long-prompt-stream"
+  }
+ ],
+ "files": "<case>.request holds the exact request bytes; <case>.response the exact response bytes, unmasked (Date, created, id and timings are those of the run that recorded them)",
+ "masking": "G5 masks Date, \"created\", the chatcmpl id and \"timings\". Content-Length and chunk-size lines depend on the length of the timings floats, so compare after dropping Content-Length and decoding the chunks (the S0 check compared two fresh runs: 0 differences on all 64 cases after this masking)",
+ "order_note": "cached_tokens in the usage depends on the earlier requests of the same server, so the order matters"
+}
