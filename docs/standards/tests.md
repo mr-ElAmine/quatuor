@@ -1,0 +1,173 @@
+# Tests
+
+Ce standard décrit les sortes de tests, leurs places et leurs noms, les doubles, le rejeu sans GPU, les tests live et les gates G0 à G9.
+
+## Les sortes, les places, les noms
+
+Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle `<sujet>_<rôle>.rs`.
+
+| Sorte | Fichier | Tourne dans | But |
+| --- | --- | --- | --- |
+| unitaire | `test/<sujet>_unit_test.rs` | `make check` | Un propriétaire, avec des doubles pour ses ports |
+| intégration | `test/<sujet>_integration_test.rs`, `test/<sujet>_replay_integration_test.rs` | `make check` | Plusieurs propriétaires réels ensemble ; le rejeu sans GPU |
+| live | `test/<sujet>_live_test.rs`, chaque test `#[ignore]` | `make live` | Le vrai GPU et les vrais fichiers de modèle |
+| mock | `test/<sujet>_mock.rs` | — | Les doubles |
+| fixture | `test/<sujet>_fixture.rs` | — | Les préparations partagées d'un dossier (fixtures `rstest`) |
+| factory | `test/<sujet>_factory.rs` | — | Les stratégies `proptest` et les constructeurs à graine |
+| enregistrement | `tests/**` (données seulement) | — | Les sorties et les traces de V1, suivies par git, jamais modifiées à la main |
+
+- Chaque dossier `test/` est déclaré `#[cfg(test)] mod test;` dans le `mod.rs` de son parent. Le contrôle `structure` le vérifie.
+- Hors des dossiers `test/`, la règle `Test.Location` refuse `#[test]`, `#[rstest]`, `proptest!`, `mock!` et `automock`. La lint clippy `tests_outside_test_module` le refuse aussi.
+- Un dossier dont les tests partagent une préparation a un seul `<sujet>_fixture.rs`.
+- `src/test/` contient le support commun :
+  - `seed_fixture.rs` : la seule graine aléatoire des factories et de `proptest` ;
+  - `recordings_fixture.rs` : charge les données de `tests/recordings/v1/` ;
+  - `live_models_fixture.rs` : lit `local.toml` et rend les chemins des modèles. Il échoue en nommant le fichier quand celui-ci manque.
+- `tests/` contient des données seulement, sans code Rust. Raison : une cible de `tests/` d'un crate binaire peut seulement lancer le binaire.
+
+```rust
+// src/domain/serving/test/serving_pending_text_types_unit_test.rs
+use rstest::rstest;
+
+use crate::domain::serving::serving_pending_text_types::PendingText;
+
+#[rstest]
+#[case(b"caf\xc3\xa9", "café")]
+fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
+    let mut text = PendingText::default();
+    assert_eq!(text.push(bytes), expected);
+}
+```
+
+## Le lanceur et les bibliothèques
+
+- Le lanceur est `cargo test --workspace --release`. Aucun autre lanceur.
+- Les tests live tournent avec `cargo test --release -- --ignored --test-threads=1`. Raison : ils partagent le GPU.
+- Bibliothèques :
+  - `rstest` pour les cas et les fixtures ;
+  - `proptest` pour les propriétés ;
+  - `mockall` pour les doubles des ports de la zone C ;
+  - `tempfile` pour les fichiers de sortie ;
+  - `allocation-counter` pour G9 ;
+  - `sha2` pour les hachages du rejeu ;
+  - `toml` pour `local.toml`.
+- Aucune bibliothèque de snapshot. Raison : les références sont les sorties de V1, suivies par git et comparées octet pour octet. Un snapshot serait une deuxième source de vérité.
+- Le code de test est hors des zones B et C. Il peut lire les données suivies avec `std::fs` et appeler `unwrap`, `expect` et `panic!`.
+
+## Les doubles
+
+| Port | Double | Forme |
+| --- | --- | --- |
+| `GpuInfrastructureInterface` | `GpuInfrastructureMock` : résultats scriptés, journal des appels | à la main |
+| `GpuInfrastructureInterface` | `GpuReplayMock` : mémoire de buffers paresseuse, relectures injectées | à la main |
+| `DecoderServiceInterface` | `DecoderScriptedMock` : jetons et propositions scriptés, appels enregistrés | à la main |
+| `TargetFileServiceInterface`, `DraftFileServiceInterface` | `TargetFileManifestMock`, `DraftFileManifestMock` : lus depuis `tests/model/*.manifest.json` ; `repack` et `dequantize` ne font rien, les lignes valent zéro | à la main |
+| Les autres ports de service de la zone C | `<Outil>ServiceMock` | `mockall::mock!` |
+| Les autres ports d'adaptateur | `<Outil>InfrastructureMock` | `mockall::mock!` |
+| `ApiRouteInterface`, `HttpExchangeInterface` | `ApiRouteMock`, `HttpExchangeMock` : statut, en-têtes et octets capturés | `mockall`, à la main |
+| `MappedRegionInterface` | `MappedRegionMock`, sur un `Vec<u8>` | à la main |
+
+- Un double `mockall` vit dans le `test/` du service, comme `<outil>_service_mock.rs`, par `mock!`. Raison : le fichier du trait reste sans attribut de test.
+- Les consommateurs importent le double du service depuis son dossier.
+- Les doubles du port GPU sont écrits à la main. Raison : `mockall` ne gère pas les types associés et les tranches empruntées de `Bind` de ce port.
+- Chaque port a au moins deux implémentations : la vraie et un double. Le contrôle `ports` le vérifie.
+
+## Les tests unitaires qui portent le comportement de V1
+
+| Sujet | Ce qui est fixé |
+| --- | --- |
+| `GpuService` | La table de vérité de la barrière (`dispatched`, `wait`, `overlap`) ; le filtre puis le dispatch ; la remise à zéro de `send` ; les lignes de liaison de l'enregistreur ; le texte de la limite de threads ; une seule construction paresseuse par noyau |
+| Les limites de threads | La propriété sur `n` dans `1..=1024` et tous les modes, contre `tests/metal/kernel-limits.m2-pro.json` |
+| `LinearService::choose` | Une ligne par branche du choix de V1 |
+| `TargetModelService` | Les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot`, `restore` et chaque vue |
+| `Threshold`, `Proposal::budget` | Les valeurs de V1 |
+| `PendingText` | Les deux tests de V1, plus une propriété : la concaténation des morceaux émis égale le décodage avec pertes de tous les octets |
+| L'admission du scheduler | La règle d'entrée, la réutilisation d'un préfixe strict, le plus ancien slot libre, le meilleur entre Live, Mark, Head et Fresh |
+| `TensorName`, `Ple::rows`, `GgmlType` | Les tests de quantification de V1, et les allers-retours de la grammaire des noms |
+| `abi!` | Taille et décalages des structures égaux à ceux de l'en-tête C (`abi_layout.json`) |
+| `Kernel` | La bijection `index` ↔ `0..248` ; 248 noms distincts |
+| `AppError` | Les rapports de V1 ([erreurs.md](erreurs.md)) |
+| Les schémas JSON | Le test d'octets de l'ordre des clés ; les textes d'erreur d'analyse de V1 ([api.md](api.md)) |
+| Les schémas CLI | Les valeurs par défaut, les plages, les messages de plage de V1, les textes d'aide (`tests/cli/v1/help/<commande>.txt`) |
+| Les types de trace | Une ligne d'exemple suivie par événement ; la fixture d'échange de liaisons |
+
+## Le rejeu sans GPU (G1)
+
+Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c, f), de `bench` (d, e) et de `serve` à travers le scheduler (g), sans GPU.
+
+### Les données suivies
+
+| Fichier de `tests/recordings/v1/` | Contenu |
+| --- | --- |
+| `<a..g>.tokens.jsonl` | Les lignes `cycle`, `cycle_end` et `accept` de chaque enregistrement de V1, dans l'ordre |
+| `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle les hachages `sha256_gpu` des lignes GPU |
+| `prompts.json` | Les ids de prompt de chaque scénario et les ids spéciaux ; pour g, les corps de requête dans l'ordre de V1 |
+| `answers/<a..f>.stdout`, `answers/g/*.json` | Les sorties de V1 pour les mêmes exécutions |
+| `weight-binds.json` | L'arène et le décalage de chaque tenseur de poids lié |
+| `coverage.txt` | Les noyaux de production qu'aucun scénario ne lance |
+
+`tests/model/target.manifest.json` et `draft.manifest.json` donnent les noms, types et dimensions des tenseurs, et les métadonnées que lisent la configuration et les chargeurs. `cargo xtask manifests` les régénère.
+
+Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seule la gate live G2 les lit.
+
+### Le mécanisme
+
+- Chaque test de rejeu construit le vrai use case, avec ces doubles : `GpuReplayMock`, les deux mocks de manifeste, un tokenizer qui rend les ids de `prompts.json`, une horloge fixe, et une écriture d'enregistrement en mémoire.
+- Pour g, les jobs entrent dans `JobQueue` un par un, chacun après le `End` du précédent, dans l'ordre de V1.
+- La comparaison découpe les lignes produites en segments de cycle. Elle compare le SHA-256 des lignes GPU de chaque segment à `sha256_gpu`. Elle exige que les lignes de jetons égalent `.tokens.jsonl`, ligne pour ligne.
+- `GpuReplayMock` injecte les valeurs que l'hôte relit :
+  - après l'attente de chaque cycle de cible, les jetons du `cycle_end` suivant vont dans la sortie du dernier `argmax` du cycle ;
+  - après chaque `propose` du brouillon, `chosen` et `chosen_probability` reçoivent les valeurs qui redonnent les nombres de lignes enregistrés.
+- Chaque relecture injectée cite sa ligne de V1.
+- La mémoire des buffers du mock vient de `alloc_zeroed`. Le rejeu ne touche aucune page d'arène, car les mocks de manifeste ne réarrangent rien.
+
+### Ce que le rejeu prouve
+
+- Il prouve, sans GPU : la suite des dispatches, les noyaux, les liaisons, les octets de paramètres, les lancements, les barrières, la place de `send`, `commit` et `wait`, et la place des événements de jetons.
+- Il ne prouve pas les valeurs numériques des noyaux ni les vraies relectures. G2 et G3 les couvrent.
+
+## Le test d'allocation (G9)
+
+`decoder_allocation_unit_test.rs` mesure les allocations avec `allocation_counter::measure`. Après 3 étapes de chauffe, il exige zéro allocation sur 10 étapes de spéculation ([chemin-chaud.md](chemin-chaud.md)). Il tourne dans `make check`.
+
+## Le rapport de couverture
+
+`kernel_types_unit_test.rs` calcule l'union des noyaux lancés par le rejeu de a à g. Il compare le complément à `tests/recordings/v1/coverage.txt`. Le test live du catalogue construit quand même les 248 noyaux.
+
+## Les tests live et les commandes de parité
+
+- Un test live porte `#[ignore]`. La règle `Test.Live.Ignored` refuse une fonction de test sans `#[ignore]` dans un `*_live_test.rs`.
+- Raison : `make check` tourne sans GPU et sans modèle.
+- Un test live lit les chemins des modèles dans `local.toml`, à la racine, ignoré par git.
+- Une seule exécution du modèle à la fois : il occupe environ 15 Go.
+
+| Commande | Fait |
+| --- | --- |
+| `make live` | Chaque test `#[ignore]` : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, oracle de référence |
+| `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4) |
+| `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
+| `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |
+| `make bench-ab` | Le protocole A/B de G6 et le test de charge de G8 |
+| `make kernels-ir` | G7 ([noyaux.md](noyaux.md)) |
+
+## Les gates
+
+Une gate est une condition de passage mesurable. Un changement passe les gates de ce qu'il touche avant le suivant.
+
+| Gate | Condition de passage |
+| --- | --- |
+| G0 | `make check` passe, rejeu (G1) et G9 compris |
+| G1 | Le rejeu sans GPU de a à g égale les hachages et les lignes de jetons suivis |
+| G2 | Le `--record` live des 7 scénarios est identique octet pour octet à `.cache/recordings/v1/` |
+| G3 | Les dumps de logits sont identiques bit à bit : 3 textes × {défaut, `--float-dense`} |
+| G4 | stdout de chaque scénario et de chaque commande de diagnostic, tous les textes d'aide, les réponses de `serve` et les rapports d'erreur sur stderr égalent ceux de V1 |
+| G5 | Les transcriptions HTTP brutes sont égales après masquage de `Date`, `created`, `id` et `timings` |
+| G6 | `bench` en A/B sur le M2 Pro, V1 et le dépôt en alternance ABAB, après une exécution de chauffe par binaire, 5 exécutions chacun (9 quand les 5 premières sont à 1 % de la limite). Médiane du débit à 1, 4, 8 et 16 flux ≥ 0,99 × V1 ; lecture du prompt ≥ 0,99 × V1 ; temps d'encodage par cycle ≤ médiane de V1 + 2 % ; démarrage ≤ 1,03 × V1 |
+| G7 | L'IR de chaque noyau de production égale celui de `v0.1.0` |
+| G8 | Le test de charge à 16 clients simultanés (`tools/load_test.py`) ≤ 71,57 s × 1,03, médiane de 3 |
+| G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
+
+- Un commit Metal passe G7.
+- Un changement du chemin chaud passe G6. La forme rapide fait 3 exécutions ABAB à 1 et 8 flux.
+- Une gate live demande le GPU seul. Lancez-la quand le GPU est libre.
+- Un écart voulu avec V1 met à jour sa référence dans un commit à part, relu.

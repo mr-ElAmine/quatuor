@@ -1,0 +1,215 @@
+# Chemin chaud
+
+Ce standard décrit les règles de la zone B, le service GPU, les pipelines, les vues hôte, les poids, le cycle, l'allocation et l'enregistreur.
+
+## La zone B
+
+La zone B est le code qui tourne une fois par dispatch ou une fois par cycle de décodage. Ses chemins sont exactement :
+
+- `src/application/services/infrastructure/gpu/gpu_service.rs` et `gpu_service_types.rs` ;
+- `src/infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs` ;
+- `src/application/services/model/target/**`, sauf `target_loader_service.rs` ;
+- `src/application/services/model/draft/**`, sauf `draft_loader_service.rs` ;
+- `src/application/services/model/linear/**` ;
+- `src/application/services/decoding/**` ;
+- `src/domain/kernel/**`, `src/domain/gpu/**`, `src/domain/decoding/**`.
+
+Les dossiers `test/` sont exclus. Les modes de mesure sont exclus aussi, car ils sont éteints dans un usage normal : `gpu_recorder_service.rs`, `gpu_profile_service.rs` et `gpu_skip_service.rs`.
+
+Un motif partagé d'ast-grep ne porte aucun chemin. Les cinq règles de zone B (`No.Hot.Allocation`, `No.Hot.Collection`, `No.Hot.Dyn`, `No.Hot.Console`, `No.Arrayvec.Library`) répètent donc cette liste dans leur champ `files`. Le contrôle `rule-scopes` vérifie que chaque glob trouve un fichier.
+
+### Les règles
+
+| Règle | Raison | Contrôle |
+| --- | --- | --- |
+| Dispatch statique seulement : le code est générique sur l'adaptateur GPU `A`. | Un appel dynamique par dispatch coûte du temps d'encodage. | `No.Hot.Dyn` |
+| Les seuls `dyn` permis sont `ClockServiceInterface` (4 appels par cycle) et `TargetFileServiceInterface` (une fois par ligne de prompt). | Ces appels sont rares devant les 1 180 dispatches d'un cycle. | `No.Hot.Dyn` |
+| Aucune allocation, aucun `format!`. | Une allocation par dispatch coûte du temps d'encodage. | `No.Hot.Allocation`, G9 |
+| Aucune table de hachage ni arbre : les noyaux sont des valeurs d'énumération, les poids des handles résolus au chargement. | Un hachage par dispatch coûte du temps d'encodage. | `No.Hot.Collection` |
+| Aucune sortie console. | Le use case affiche, hors de la zone B. | `No.Hot.Console` |
+| `unsafe` seulement dans l'adaptateur. | Un seul propriétaire de `unsafe` pour Metal. | `No.Unsafe.Code` |
+| L'indexation de tranches est permise. | Une vérification de bornes coûte moins qu'un `Result`, et un échec y est un bogue. | — |
+
+La seule exception à l'interdit d'allocation est le texte d'erreur : la closure de `or_fail` et les arguments de `AppError::new`. Ce code tourne seulement en cas d'échec.
+
+```rust
+// Accepted in zone B: the message is built only on failure.
+if threads > entry.max_threads {
+    let max = entry.max_threads;
+    return Err(AppError::new(GPU_THREADS_EXCEEDED, format!("{kernel}: {threads} threads per group, at most {max}")));
+}
+```
+
+## La propriété
+
+```
+DecoderService<A>                                  application/services/decoding/decoder
+├── gpu: GpuService<A>                             the only GPU handle; &mut lent per call
+├── target: TargetModelService<A>                  buffers, weight handles, history, committing
+├── draft: Option<DraftModelService<A>>            buffers, handles, head ids, codebook bytes
+├── linear: LinearService                          kernel choice per matrix shape
+├── target_file: Arc<dyn TargetFileServiceInterface>
+├── clock: Arc<dyn ClockServiceInterface>
+└── scratch: DecoderScratch                        buffers reserved at load
+```
+
+- `DecoderService<A>` possède `GpuService<A>`. Il le prête à la cible et au brouillon pour chaque appel.
+- Chaque appel passe par `&mut self`, depuis le seul thread GPU. Aucun `Rc`, `RefCell` ni `Mutex`.
+- Les emprunts séparés des champs permettent `target.cycle(&mut self.gpu, &self.linear, …)`.
+- Les consommateurs du décodeur sont génériques sur `D: DecoderServiceInterface`. Le chemin chaud ne paie aucune vtable.
+
+## `GpuService<A>`
+
+`GpuService<A>` vit dans `application/services/infrastructure/gpu/gpu_service.rs`.
+
+```rust
+pub struct GpuService<A: GpuInfrastructureInterface> {
+    adapter: A,
+    pipelines: Box<[Option<PipelineEntry<A::Pipeline>>]>,   // len = Kernel::COUNT
+    lab_pipelines: Box<[Option<PipelineEntry<A::Pipeline>>]>,
+    name: String,                                           // reused for kernel names on first build
+    recorder: Option<GpuRecorderService>,                   // --record
+    profile: Option<GpuProfileService>,                     // --profile
+    skip: Option<GpuSkipService>,                           // bench --skip
+}
+```
+
+- Les méthodes sont `commands`, `dispatch`, `send`, `finish`, `commit`, `settle`, `max_threads`, `floats`, `read`, `write` et `dispatch_lab`.
+- Les trois modes de mesure sont des champs `Option`. Raison : un seul type en production. Le coût est une branche prévisible par dispatch.
+
+### `dispatch`
+
+`dispatch` suit ces étapes, dans l'ordre de V1 :
+
+1. **Filtre.** Si `skip` est `Some`, le label s'écrit dans le tampon réutilisé. S'il contient un motif filtré, `commands.skip()` est appelé, et le dispatch s'arrête.
+2. **Pipeline.** `pipelines[kernel.index()]`. Sur `None`, le nom se rend dans le tampon, `adapter.pipeline(Production, &name)` construit le pipeline, et `max_threads` se lit une fois. Les deux sont gardés.
+3. **Limite de threads.** Si `launch.threads.product() > entry.max_threads`, le dispatch rend `GPU_THREADS_EXCEEDED` avec le texte de V1. C'est une comparaison de `u32` par dispatch.
+4. **Passe chronométrée.** Si `profile` est `Some`, `adapter.next_pass` reçoit le label.
+5. **Barrière.** `let barrier = commands.dispatched && (commands.wait || !commands.overlap)`. Si `barrier`, `adapter.barrier` est appelé. Ensuite `dispatched = true`, `overlap = false`, `wait = false`.
+6. **Dispatch.** `adapter.dispatch(&mut commands.raw, &entry.pipeline, step.binds, bytemuck::bytes_of(step.params), step.launch)`.
+7. **Enregistrement.** Si `recorder` est `Some`, l'enregistreur écrit le dispatch.
+
+```rust
+gpu.dispatch(&mut commands, GpuStep { kernel, binds: &binds, params: &step, launch, label })?;
+```
+
+### Envoi, attente, point d'attente
+
+- `send` garde la règle de V1 : après un découpage, `dispatched = false` et `wait = false`. En mode chronométré, `send` ne fait rien.
+- `finish` soumet puis attend. `commit` soumet sans attendre et rend un `GpuPending`. `settle` attend un `GpuPending` éventuel.
+- `finish` et `settle` vérifient l'état de chaque command buffer du groupe. L'heure de départ GPU est celle du premier buffer envoyé.
+- `GpuCommands::overlap()` et `GpuCommands::skip()` gardent les règles de V1.
+
+## Les pipelines
+
+- Un pipeline se construit au premier usage, comme en V1. Raison : la mesure de `bench` démarre après la lecture du prompt, donc V1 paie ses premières constructions dans la fenêtre mesurée. Une construction anticipée fausserait la comparaison A/B.
+- La table est un `Box<[Option<PipelineEntry>]>` de taille `Kernel::COUNT`, remplie par `&mut self`. Aucun `OnceCell`.
+- Le chargement de la cible vérifie trois noyaux à l'avance, comme V1 : `gdn_step` (512 threads), `qsa_prep` (576) et `argmax` (1024).
+- Le nombre de threads de `top_k` du brouillon se calcule une fois au chargement : `(max_threads(TopK).min(1024) / 32) * 32`.
+- Aucun travail de texte par dispatch : la table s'indexe par `kernel.index()`. Le nom d'un noyau se rend une seule fois, à la première construction.
+
+## Les limites de threads
+
+- La vérification par dispatch reste (étape 3 de `dispatch`).
+- Un test de propriété (`gpu_service_thread_limit_unit_test.rs`) parcourt chaque nombre de lignes `n` de `1..=1024` et chaque mode du moteur. Il vérifie que chaque lancement tient dans la limite enregistrée pour son noyau dans `tests/metal/kernel-limits.m2-pro.json`.
+- `kernel_catalog_live_test.rs` écrit ce fichier sur le M2 Pro. Il construit les 248 noyaux de production et garde chaque `maxTotalThreadsPerThreadgroup`.
+
+## Les vues hôte
+
+Tous les buffers utilisent un stockage partagé. Le CPU lit et écrit un buffer seulement par une vue hôte, après un point d'attente.
+
+- `GpuPending<A>` et `GpuSettled` ont des constructeurs privés, visibles seulement dans `services/infrastructure/gpu/`.
+- Seuls `finish` et `settle` créent un `GpuSettled`. `read` et `write` exigent cette preuve.
+
+```rust
+pub fn read<'b, T: Pod>(&self, buffer: &'b A::Buffer, proof: &GpuSettled) -> &'b [T];
+pub fn write<'b, T: Pod>(&self, buffer: &'b mut A::Buffer, proof: &GpuSettled) -> &'b mut [T];
+```
+
+### La cible
+
+- `TargetModelService` garde `committing: Option<GpuPending<A>>`.
+- Sa seule entrée hôte est `settled(&mut self, gpu) -> Result<TargetViews<'_, A>, AppError>`. Elle attend d'abord, puis rend des vues qui empruntent les buffers de la cible.
+- Tant que des vues vivent, le vérificateur d'emprunts interdit d'encoder du travail de cible.
+- `cycle` écrit l'événement `cycle`, puis appelle `settled()`. `reset`, `snapshot`, `restore`, `logits`, `taps`, `hidden`, `routes` et `captures` passent tous par `settled()`.
+
+### Le brouillon
+
+- `DraftModelService` ne garde jamais de `GpuPending`. La règle `Only.Target.Pending` permet un champ `GpuPending` seulement dans `target_model_service.rs`.
+- Son entrée hôte est `idle(&mut self, settled: &GpuSettled) -> DraftViews<'_, A>`. Elle prend la preuve rendue par son propre `finish`, sans attente de plus.
+- Raison : un commit latéral de la cible peut tourner pendant que le brouillon lit ses buffers. Ce commit écrit seulement l'état GDN et PLE, disjoint des buffers du brouillon. Ce recouvrement vaut +4,4 % à 8 flux.
+
+### Les arènes de poids
+
+Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write`, avec la preuve d'un `settle(None)`, avant toute commande.
+
+## Les poids
+
+`weights_service.rs` charge les poids en six étapes :
+
+1. **Disposition**, sur un seul thread, dans l'ordre des noms des tenseurs. Chaque tenseur reçoit son arène et son décalage, avec `ALIGN = 256` et les tailles par format de V1. Chaque tenseur reçoit un `WeightHandle { arena, offset, rows, columns, format }`.
+2. **Allocation** des trois arènes par `GpuService`.
+3. **Découpage** des vues d'écriture des arènes, par `split_at_mut`, en une tranche disjointe par job.
+4. **Réarrangement** : `ParallelServiceInterface::for_each_disjoint` appelle `TargetFileServiceInterface::repack` pour chaque job, droit dans les tranches du job. Aucun `Vec` intermédiaire, aucun canal.
+5. **Vecteurs** déquantifiés en série, comme V1.
+6. **Handles** : les chargeurs de la cible et du brouillon transforment les handles en tables typées (`LayerWeights`, `HeadWeights`), avec un champ nommé par tenseur. Un dispatch lit un champ.
+
+- L'ordre des noms est l'ordre de V1. `weights_service_unit_test.rs` compare chaque décalage à `tests/recordings/v1/weight-binds.json`.
+- Le brouillon trie les noms de ses tenseurs. Il quantifie en Q8_0 là où V1 le fait, et résout une seule fois les octets du codebook prédécesseur.
+
+## Le cycle et le commit
+
+- Un cycle est un command buffer sur la file principale. Il se découpe avant les couches 1, 4, 10 et 20 : `SEND_BEFORE_LAYERS: [usize; 4] = [1, 4, 10, 20]`. Raison : ce découpage vaut +12 à +19 % à 1 flux.
+- L'ordre des blocs, et l'ordre des dispatches dans chaque couche, sont ceux de V1, instruction pour instruction. Chaque méthode de V1 devient une méthode de bloc du même nom. Les enregistrements vérifient l'ordre (G1, G2).
+- Le commit utilise la file latérale quand `groups.len() >= SIDE_COMMIT_SLOTS` (8) et que le profil est éteint. Le commit va dans `committing`, et le prochain point d'attente l'attend.
+- Les sorties sont réservées au chargement :
+  - `cycle` rend `&[u32]` depuis un `Vec` réservé à `MAX_ROWS` ;
+  - `propose` rend `&[Proposal]` depuis un `Vec` réservé au nombre de slots ;
+  - `CycleRows` est un `ArrayVec<(usize, u32), MAX_ROWS>`, possédé par l'appelant et réutilisé ;
+  - `send` garde ses buffers envoyés dans un `ArrayVec<_, 8>`.
+
+## Les modes du moteur
+
+| Réglage | Défaut |
+| --- | --- |
+| `half_experts` | `!exact` |
+| `tile_rows` | 8 (`GROUPED_ROWS`) |
+| `half_dense` | éteint |
+| lot large (`_b8`) | `n >= WIDE_ROWS` (96) |
+| seuil d'acceptation | 0,6 sous 8 flux, sinon 0,7 |
+
+`LinearService::choose(matrix, n, modes) -> Kernel` contient le choix de noyau de V1. C'est une fonction pure de la forme, du format, du nombre de lignes et du mode. Un test de table couvre chaque branche.
+
+## L'allocation
+
+- **Règle statique.** `No.Hot.Allocation` couvre toute la zone B. Elle refuse `Vec::new`, `Vec::with_capacity`, `vec!`, `String::new`, `format!`, `.to_string()`, `.to_owned()`, `.to_vec()`, `.collect()`, `Box::new` et `.clone()` sur un type qui n'est pas `Copy`. `No.Hot.Collection` refuse `HashMap`, `HashSet`, `BTreeMap` et `BTreeSet`.
+- **Test dynamique (G9).** `decoder_allocation_unit_test.rs` utilise `allocation_counter::measure`. Après 3 étapes de chauffe, il exige zéro allocation sur 10 étapes de `SpeculationService::step`, sur `GpuReplayMock`, avec 4 slots, le brouillon actif et l'enregistreur éteint.
+- Les chargeurs (`*_loader_service.rs`) sont hors de la zone B. Ils réservent ce que le chemin chaud réutilise.
+
+```rust
+// Rejected in zone B: one allocation per cycle.
+let rows: Vec<(usize, u32)> = slots.iter().map(|s| (s.index, s.token)).collect();
+
+// Accepted: the caller's ArrayVec is cleared and refilled.
+rows.clear();
+for slot in slots {
+    rows.push((slot.index, slot.token));
+}
+```
+
+## L'enregistreur
+
+`gpu_recorder_service.rs` est un mode de mesure, hors de la zone B. `--record <file>` l'active sur `run`, `bench` et `serve`.
+
+- Il écrit le format des enregistrements de V1 : des lignes JSON, clés triées, séparateurs compacts.
+- Les événements sont `begin`, `dispatch`, `send`, `commit` et `wait`, plus les événements de jetons `cycle`, `cycle_end` et `accept`.
+- Les types d'événement vivent dans `domain/trace/trace_types.rs`. Leurs champs serde sont déclarés dans l'ordre trié.
+- Une liaison s'écrit `[index, length, offset, id]`. `id` est le rang de la première liaison du buffer, indexé par `adapter.buffer_identity`, dans un `BTreeMap<u64, u32>`.
+- Les numéros `cb` comptent les command buffers depuis 0, sur les deux files, dans l'ordre de création. `send` garde le numéro.
+- `wait` s'écrit avant l'attente.
+- Les événements de jetons passent par `DecoderServiceInterface` :
+  - `cycle` par `TargetModelService::cycle`, après la vérification des arguments et avant le point d'attente ;
+  - `cycle_end` après l'attente du cycle ;
+  - `accept` par `record_accept(slot, tokens)`, appelé par `run`, `bench` et le scheduler aux places de V1.
+- Les lignes vont dans une écriture tamponnée de l'outil `files`, vidée à la sortie.
+- L'enregistreur change par `&mut GpuService`. Aucune mutabilité intérieure.

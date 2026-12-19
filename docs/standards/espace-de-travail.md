@@ -1,0 +1,150 @@
+# Espace de travail
+
+Ce standard décrit le workspace Cargo, `make check` et ses étapes, les outils, les versions épinglées et la chaîne d'outils.
+
+## Le workspace
+
+- Le dépôt est un workspace Cargo avec deux membres : le crate d'application `quatuor` (la racine, `.`) et le crate `xtask`. `resolver = "3"`.
+  - Raison : un seul crate porte l'application. Les règles de couche et de propriétaire vivent dans des chemins, pas dans des frontières de crates.
+- `[workspace.package]` fixe `edition = "2024"`, `rust-version = "1.100"`, `license = "MIT"` et `publish = false`. Les deux membres en héritent.
+- `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json`, `toml` et `sha2`.
+- `[workspace.lints.rust]` et `[workspace.lints.clippy]` fixent les niveaux de lint. Chaque membre écrit `[lints] workspace = true`. Les niveaux et leurs raisons sont dans [regles.md](regles.md).
+- Les profils restent ceux de V1 :
+  - `[profile.release]` : `opt-level = 3`, `lto = "thin"`, `codegen-units = 4`, `debug = "line-tables-only"` ;
+  - `[profile.dev]` : `opt-level = 1`.
+- Le script de build du crate `quatuor` est `builder/main.rs` (`build = "builder/main.rs"`). Le dossier s'appelle `builder/`, car `build/` est le dossier cible de Cargo, ignoré par git.
+- `Cargo.lock` est suivi par git.
+
+Voir [Cargo.toml](../../Cargo.toml).
+
+## Les dossiers de la racine
+
+| Chemin | Contenu |
+| --- | --- |
+| `src/` | L'application, en couches ([arbre-et-noms.md](arbre-et-noms.md)) |
+| `builder/` | Le script de build : la directive Cargo, l'en-tête `abi.h`, la compilation des deux bibliothèques Metal ([noyaux.md](noyaux.md)) |
+| `kernels/` | Les sources Metal : `include/`, `production/`, `lab/` ([noyaux.md](noyaux.md)) |
+| `lint/ast-grep/` | Les règles ast-grep (`rules/`), leurs fixtures (`rule-tests/`) et les motifs partagés (`utils/`) |
+| `tests/` | Des données suivies seulement, sans code Rust : les enregistrements de V1, les manifestes, les limites des noyaux ([tests.md](tests.md)) |
+| `tools/` | Les scripts Python, dont `tools/parity/` pour les enregistrements |
+| `docs/` | La documentation en français : `experiences.md`, `recherche/` et `standards/` |
+| `mesures/journal.jsonl` | Le journal des mesures, une ligne JSON par mesure |
+| `xtask/` | Les commandes de projet : `check`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests`, `tools` |
+
+- `tests/` ne contient aucun fichier `.rs`. Raison : dans un crate binaire, une cible de `tests/` peut seulement lancer le binaire. Chaque test qui touche le code interne vit dans `src/**/test/`.
+- `local.toml`, à la racine, donne les chemins des modèles aux tests live (`target = "…"`, `draft = "…"`). git l'ignore. Un test live lancé sans ce fichier échoue et nomme le fichier.
+
+## Les caches restent dans le projet
+
+- Tout cache et tout produit de build reste dans le dossier du projet.
+  - `CARGO_HOME` vaut `.cache/cargo`. Le `Makefile` l'exporte. Pour un appel direct à `cargo`, exportez-le vous-même.
+  - `.cargo/config.toml` fixe `[build] target-dir = "build"` et l'alias `xtask = "run --package xtask --release --"`.
+  - Les binaires des outils sont dans `.cache/tools/bin`.
+- Aucune installation globale, aucun changement du système.
+- Raison : le build est reproductible et ne dépend pas de l'état de la machine.
+
+## La chaîne d'outils
+
+- La chaîne d'outils est épinglée à `rustc`, `cargo`, `clippy` et `rustfmt` 1.100.1, en Rust stable seulement.
+- `xtask/tools.toml` donne ces versions et celles des binaires d'outils.
+- Le contrôle `toolchain` compare `rustc -V`, `cargo -V`, `cargo clippy -V` et `rustfmt -V` avec `xtask/tools.toml`. Il échoue à la moindre différence.
+  - Raison : un `rust-toolchain.toml` est ignoré hors de rustup. Sans contrôle, une nouvelle chaîne changerait l'ensemble des lints en silence.
+- Une nouvelle chaîne d'outils est un commit à part. Ce commit passe G2 et G6 ([tests.md](tests.md)).
+- `rust-version = "1.100"` : la version minimale déclarée est celle sur laquelle les contrôles tournent.
+
+## Les outils épinglés
+
+| Outil | Version | Rôle |
+| --- | --- | --- |
+| ast-grep | 0.51.4 | Les règles de chemin, de couche et de propriétaire |
+| cargo-deny | 0.22.3 | Licences, crates interdits, sources, avis de sécurité |
+| cargo-shear | 1.14.1 | Les dépendances déclarées et inutilisées |
+| jscpd | 5.4.4 | Les copies de code Rust |
+| clang-format | la version fixée dans `xtask/tools.toml` | Le format des sources Metal |
+
+`cargo xtask tools` installe ces binaires dans `.cache/tools`. Le contrôle `toolchain` vérifie leurs versions.
+
+## Les versions des dépendances
+
+- Chaque dépendance s'écrit avec une version exacte : `=x.y.z`. Cela vaut pour toutes les sections : `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]` et `[workspace.dependencies]`.
+- Le contrôle `pins` refuse toute autre forme, une section `[patch]`, et une dépendance git ou de chemin autre que `xtask`.
+- Ajoutez une dépendance seulement quand le code l'utilise. cargo-shear refuse une dépendance déclarée et inutilisée.
+- Chaque nouvelle dépendance entre dans `THIRD_PARTY_NOTICES.md`, et sa licence doit figurer dans la liste de `deny.toml`.
+- Le builder n'a aucune dépendance de build. Il utilise `std` seulement.
+
+```toml
+[dependencies]
+rayon = "=1.12.0"
+rand = { version = "=0.10.5", default-features = false, features = ["std", "std_rng"] }
+```
+
+Les crates de l'application et leurs propriétaires sont dans [outils.md](outils.md).
+
+Dépendances de test du crate `quatuor` : `mockall`, `rstest`, `proptest`, `tempfile`, `allocation-counter`, `sha2`, `toml` ([tests.md](tests.md)).
+
+Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata`, `syn`, `ignore`, `sha2`, `pulldown-cmark`, `serde-saphyr`. `serde-saphyr` lit les règles ast-grep en YAML pour le contrôle `rule-scopes` : c'est le lecteur YAML d'ast-grep lui-même.
+
+## Les cibles du `Makefile`
+
+| Cible | Fait |
+| --- | --- |
+| `make build`, `make release` | Compile en profil dev ou release |
+| `make check` | `cargo xtask check` : toutes les étapes ci-dessous |
+| `make test` | `cargo test --workspace --release` |
+| `make fmt` | Formate le code |
+| `make live` | Les tests `#[ignore]` : GPU réel, modèles réels |
+| `make parity-live` | G2 et G4 : les 7 scénarios avec `--record`, comparés à V1 |
+| `make logits` | G3 : les logits comparés bit à bit à V1 |
+| `make http-parity` | G5 : les transcriptions HTTP comparées à V1 |
+| `make kernels-ir` | G7 : l'IR de chaque noyau comparé à V1 |
+| `make bench-ab` | G6 et G8 : le débit et le test de charge, en A/B contre V1 |
+| `make audit` | `cargo deny --workspace check advisories` (réseau requis) |
+| `make tools` | `cargo xtask tools` |
+
+Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
+
+**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+
+## `make check`
+
+`make check` lance `cargo xtask check`. Les étapes tournent dans cet ordre :
+
+1. `toolchain` : versions de la chaîne d'outils et des binaires d'outils.
+2. `suppression` : aucun marqueur de suppression.
+3. `wording` : aucun mot interdit.
+4. `cargo fmt --all --check` sur `src`, `builder` et `xtask`.
+5. `pins` : versions exactes.
+6. `structure` : rôles de fichier, noms, agrégateurs de codes d'erreur.
+7. `ports` : chaque port a au moins deux implémentations.
+8. `rule-scopes` : chaque glob de règle trouve un fichier.
+9. `ast-grep test`, puis `ast-grep scan`.
+10. clippy : `cargo clippy --workspace --all-targets --release -- -D warnings`.
+11. `cargo deny --workspace check bans licenses sources`.
+12. `cargo shear`.
+13. jscpd.
+14. `clang-format --dry-run --Werror` sur `kernels/**/*.{metal,h}`.
+15. `cargo test --workspace --release`, rejeu et test d'allocation compris.
+16. `links` : chaque lien relatif de la documentation se résout.
+
+- La commande s'arrête à la première étape en échec. Elle affiche l'étape, la sortie de l'outil et la correction que donne la `note` de la règle.
+- Le contrôle complet reste sous 6 minutes, cache chaud. Raison : chaque étape de travail le lance.
+- Les avis de sécurité tournent dans `make audit`, pas dans `make check`. Raison : ils demandent le réseau, et `make check` marche hors ligne.
+- Le détail de chaque contrôle est dans [regles.md](regles.md).
+
+**Temporaire (migration).** Pendant la migration, trois étapes ont un mode réduit. Ce mode disparaît avec `src/legacy/` :
+
+- étape 8 : un glob qui ne trouve aucun fichier est listé, mais n'échoue pas, car son dossier n'existe pas encore. Un glob hors de `src/` ou mal formé échoue toujours ;
+- étape 10 : clippy passe par le filtre `strict_clippy`. Le filtre échoue sur tout diagnostic hors de `src/legacy/**`, et sur toute hausse du nombre de diagnostics de `src/legacy/` ;
+- étape 13 : xtask lit le rapport JSON de jscpd. Il échoue sur chaque copie dont au moins un côté est hors de `src/legacy/`. Les copies internes à V1 passent ;
+- étape 14 : elle n'existe pas encore. Elle arrive avec le formatage des sources Metal.
+
+xtask compte ses étapes autrement : `ast-grep test` et `ast-grep scan` sont deux étapes. Ses numéros affichés diffèrent donc de cette liste.
+
+## Le code de V1 pendant la migration
+
+**Temporaire (migration).** Le code de V1 vit dans `src/legacy/`, déplacé tel quel.
+
+- Les règles ast-grep et le contrôle `structure` ignorent `src/legacy/**`.
+- Une étape sort du code de `src/legacy/` et supprime ce qu'elle remplace. Elle ne copie jamais de code : jscpd refuse une copie entre `src/legacy/` et le nouveau code.
+- `src/legacy/legacy_shim.rs` convertit les erreurs à la frontière ([erreurs.md](erreurs.md)).
+- `anyhow` reste une dépendance tant que `src/legacy/` existe.
