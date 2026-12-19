@@ -49,6 +49,7 @@ Le code de V1 atteint les noyaux de labo par `Gpu::lab_pipeline` (`src/legacy/gp
 - Il fait un seul appel `metal` par bibliothèque.
 - Options : `-std=metal4.0 -O3 -Wall -Wextra -Werror -I kernels/include -I $OUT_DIR`, plus l'option de cache de modules de V1.
 - `-Werror` transforme chaque avertissement en erreur. Une option qui coupe un avertissement et un `#pragma` de diagnostic de clang sont des marqueurs de suppression, refusés ([regles.md](regles.md)).
+- **En attente.** Le builder ne passe pas encore `-Werror`. Les sources de V1 donnent 28 avertissements `-Wunused-parameter` (17 en production, 11 au labo), et chaque correction change une source de noyau hors des changements permis. Le propriétaire décide de la suite.
 - L'adaptateur GPU inclut les deux bibliothèques par `include_bytes!`. C'est le seul usage permis de `include_bytes!`.
 
 ## L'ABI : une seule source, `abi!`
