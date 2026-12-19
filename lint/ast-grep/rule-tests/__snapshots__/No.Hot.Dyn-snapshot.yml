@@ -12,3 +12,15 @@ snapshots:
       style: primary
       start: 24
       end: 51
+  "struct A { device: Box<dyn MTLDevice> }\n":
+    labels:
+    - source: dyn MTLDevice
+      style: primary
+      start: 23
+      end: 36
+  "struct A { x: ProtocolObject<Box<dyn Fn()>> }\n":
+    labels:
+    - source: dyn Fn()
+      style: primary
+      start: 33
+      end: 41

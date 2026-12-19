@@ -4,8 +4,16 @@ valid:
     struct A { clock: Arc<dyn ClockServiceInterface>, file: Arc<dyn TargetFileServiceInterface + Send> }
   - |
     fn f<A: GpuInfrastructureInterface>(a: &A) {}
+  - |
+    struct A { device: Retained<ProtocolObject<dyn MTLDevice>>, sent: ArrayVec<Retained<ProtocolObject<dyn MTLCommandBuffer>>, 8> }
+  - |
+    fn f(queue: &objc2::runtime::ProtocolObject<dyn MTLCommandQueue>) {}
 invalid:
   - |
     struct A { console: Arc<dyn ConsoleServiceInterface> }
   - |
     fn f(g: &dyn Fn(u32)) {}
+  - |
+    struct A { device: Box<dyn MTLDevice> }
+  - |
+    struct A { x: ProtocolObject<Box<dyn Fn()>> }
