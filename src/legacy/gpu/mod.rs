@@ -25,6 +25,8 @@ use objc2_metal::{
 pub mod recorder;
 
 static KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor.metallib"));
+/// The kernels of the lab experiments only, loaded on their first use.
+static LAB_KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor-lab.metallib"));
 
 fn describe(error: &NSError) -> String {
     error.localizedDescription().to_string()
@@ -38,6 +40,9 @@ pub struct Gpu {
     side: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     library: Retained<ProtocolObject<dyn MTLLibrary>>,
     pipelines: RefCell<HashMap<String, Pipeline>>,
+    /// The lab library and its pipelines, apart from the production ones.
+    lab: RefCell<Option<Retained<ProtocolObject<dyn MTLLibrary>>>>,
+    lab_pipelines: RefCell<HashMap<String, Pipeline>>,
     /// The seconds of one tick of the timestamp counters, measured once.
     tick: OnceCell<f64>,
 }
@@ -59,7 +64,16 @@ impl Gpu {
         let side = device.newCommandQueue().context("cannot create the side command queue")?;
         let data = DispatchData::from_static_bytes(KERNELS);
         let library = device.newLibraryWithData_error(&data).map_err(|e| anyhow!("cannot load the kernel library: {}", describe(&e)))?;
-        Ok(Self { device, queue, side, library, pipelines: RefCell::new(HashMap::new()), tick: OnceCell::new() })
+        Ok(Self {
+            device,
+            queue,
+            side,
+            library,
+            pipelines: RefCell::new(HashMap::new()),
+            lab: RefCell::new(None),
+            lab_pipelines: RefCell::new(HashMap::new()),
+            tick: OnceCell::new(),
+        })
     }
 
     pub fn info(&self) -> DeviceInfo {
@@ -77,13 +91,36 @@ impl Gpu {
         if let Some(found) = self.pipelines.borrow().get(name) {
             return Ok(found.clone());
         }
-        let function = self.library.newFunctionWithName(&NSString::from_str(name)).with_context(|| format!("no kernel named {name}"))?;
-        let state =
-            self.device.newComputePipelineStateWithFunction_error(&function).map_err(|e| anyhow!("cannot build the pipeline of {name}: {}", describe(&e)))?;
-        let pipeline = Pipeline { state };
+        let pipeline = self.build_pipeline(&self.library, name)?;
         recorder::with(|recorder| recorder.kernel(&pipeline, name));
         self.pipelines.borrow_mut().insert(name.to_owned(), pipeline.clone());
         Ok(pipeline)
+    }
+
+    /// The compute pipeline of the lab kernel `name`, from the lab library, compiled once.
+    pub fn lab_pipeline(&self, name: &str) -> Result<Pipeline> {
+        if let Some(found) = self.lab_pipelines.borrow().get(name) {
+            return Ok(found.clone());
+        }
+        let mut lab = self.lab.borrow_mut();
+        let library = if let Some(library) = lab.take() {
+            library
+        } else {
+            let data = DispatchData::from_static_bytes(LAB_KERNELS);
+            self.device.newLibraryWithData_error(&data).map_err(|e| anyhow!("cannot load the lab kernel library: {}", describe(&e)))?
+        };
+        let pipeline = self.build_pipeline(&library, name);
+        *lab = Some(library);
+        let pipeline = pipeline?;
+        self.lab_pipelines.borrow_mut().insert(name.to_owned(), pipeline.clone());
+        Ok(pipeline)
+    }
+
+    fn build_pipeline(&self, library: &ProtocolObject<dyn MTLLibrary>, name: &str) -> Result<Pipeline> {
+        let function = library.newFunctionWithName(&NSString::from_str(name)).with_context(|| format!("no kernel named {name}"))?;
+        let state =
+            self.device.newComputePipelineStateWithFunction_error(&function).map_err(|e| anyhow!("cannot build the pipeline of {name}: {}", describe(&e)))?;
+        Ok(Pipeline { state })
     }
 
     /// A zero-filled buffer of `bytes` bytes.

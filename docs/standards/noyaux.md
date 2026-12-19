@@ -16,7 +16,7 @@ kernels/
 │   └── column.metal              210 kernels
 └── lab/                          → quatuor-lab.metallib
     ├── lab.metal                 10 kernels
-    ├── linear.metal              8 kernels
+    ├── linear.metal              80 kernels
     ├── column_mma.metal          10 kernels
     └── lab.h                     LinearParams
 ```
@@ -30,13 +30,15 @@ kernels/
 | Bibliothèque | Sources | Noyaux | Identifiant Rust |
 | --- | --- | --- | --- |
 | `quatuor.metallib` | `kernels/production/*.metal` | 248 | `Kernel` |
-| `quatuor-lab.metallib` | `kernels/lab/*.metal` | 28 | `LabKernel` |
+| `quatuor-lab.metallib` | `kernels/lab/*.metal` | 100 | `LabKernel` |
 
 - Un noyau de production sert à `run`, `bench`, `serve` ou aux diagnostics. Un noyau de labo sert seulement aux expériences de `lab`.
 - Raison : les expériences ne touchent pas la bibliothèque de production ni la table de ses pipelines.
 - L'adaptateur GPU charge la bibliothèque de production à l'ouverture. Il charge la bibliothèque de labo au premier noyau de labo demandé.
 - La règle `No.Lab.Kernel` refuse `LabKernel` et `dispatch_lab` hors de `usecases/lab/**`, `domain/kernel/**` et `services/infrastructure/gpu/**`.
 - Le code n'a aucune variante de diagnostic de noyau (`MODE`, `*_nodecode`, `*_nox`, `*_noweights`, `*_hx`, `*_hg`). Une mesure de diagnostic est une expérience de labo.
+
+**Temporaire (migration).** Jusqu'à l'étape S4c, les sources de production restent à la racine de `kernels/`, et le builder compile `kernels/*.metal` en `quatuor.metallib`. `kernels/lab/column_mma.metal` inclut `column.metal` entier, car `column_formats.h` n'existe pas encore : `quatuor-lab.metallib` contient donc aussi une copie des noyaux de colonne de production, que le labo n'appelle pas. Le code de V1 atteint les noyaux de labo par `Gpu::lab_pipeline` (`src/legacy/gpu/mod.rs`).
 
 ## La compilation
 

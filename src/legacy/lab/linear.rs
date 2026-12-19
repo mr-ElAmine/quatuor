@@ -84,7 +84,7 @@ pub fn measure(gpu: &Gpu, gguf: &Gguf, tensor: &str, rows: &[usize], repeats: us
     for &count in rows {
         for (nt, rt) in shapes(count) {
             let (kernel, launch) = plan(info.ty, count, out_dim, nt, rt)?;
-            let pipeline = gpu.pipeline(&kernel)?;
+            let pipeline = gpu.lab_pipeline(&kernel)?;
             let params =
                 LinearParams { in_dim: in_dim as u32, out_dim: out_dim as u32, rows: count as u32, in_stride: in_dim as u32, out_stride: out_dim as u32 };
             let dispatches = 2 * copies;

@@ -32,7 +32,7 @@ pub struct BandwidthPoint {
 
 /// Read bandwidth of the GPU over a buffer of `buffer_bytes`, for several thread grains.
 pub fn bandwidth(gpu: &Gpu, buffer_bytes: usize, repeats: usize) -> Result<Vec<BandwidthPoint>> {
-    let pipeline = gpu.pipeline("lab_read_stream")?;
+    let pipeline = gpu.lab_pipeline("lab_read_stream")?;
     let mut source = gpu.buffer(buffer_bytes)?;
     // Real pages: an untouched zero-filled buffer would not exercise the memory.
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
@@ -70,7 +70,7 @@ pub struct DispatchCost {
 
 /// Fixed cost of a dispatch inside a command buffer, and of a whole command buffer round trip.
 pub fn dispatch_cost(gpu: &Gpu, dispatches: usize, repeats: usize) -> Result<DispatchCost> {
-    let pipeline = gpu.pipeline("lab_noop")?;
+    let pipeline = gpu.lab_pipeline("lab_noop")?;
     let target = gpu.buffer(32 * 4)?;
     let run = |count: usize| -> Result<(f64, f64)> {
         let started = Instant::now();
@@ -117,7 +117,7 @@ pub struct Fluidity {
 /// work waits about as long behind the work already queued, so this is a proxy of how fluid
 /// the display and the other applications stay. Prints the worst waits every 5 seconds.
 pub fn fluidity(gpu: &Gpu, seconds: f64, interval: Duration) -> Result<Fluidity> {
-    let pipeline = gpu.pipeline("lab_noop")?;
+    let pipeline = gpu.lab_pipeline("lab_noop")?;
     let target = gpu.buffer(32 * 4)?;
     let summary = |waits: &[f64], seconds: f64| {
         let mut sorted = waits.to_vec();
@@ -193,7 +193,7 @@ pub fn arithmetic_peak(gpu: &Gpu, repeats: usize) -> Result<Vec<ArithmeticPeak>>
         ("lab_mma_peak4_half", 16.0),
         ("lab_mma_peak4_mixed", 16.0),
     ] {
-        let pipeline = gpu.pipeline(kernel)?;
+        let pipeline = gpu.lab_pipeline(kernel)?;
         let mut samples = Vec::with_capacity(repeats);
         for _ in 0..repeats {
             let mut commands = gpu.commands()?;
@@ -213,7 +213,7 @@ pub fn arithmetic_peak(gpu: &Gpu, repeats: usize) -> Result<Vec<ArithmeticPeak>>
 
 /// For each lane of a SIMD group, the (row, column) of the first of its two matrix elements.
 pub fn lane_map(gpu: &Gpu) -> Result<Vec<(usize, usize)>> {
-    let pipeline = gpu.pipeline("lab_lane_probe")?;
+    let pipeline = gpu.lab_pipeline("lab_lane_probe")?;
     let output = gpu.buffer(64 * 4)?;
     let mut commands = gpu.commands()?;
     commands.dispatch::<u32>(&pipeline, &[Bind::from(&output)], None, Launch::linear(1, 32));

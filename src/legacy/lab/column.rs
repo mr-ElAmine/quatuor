@@ -68,9 +68,15 @@ struct Setup<'a> {
     lists: (usize, usize),
     params: &'a ColumnParams,
     launch: Launch,
+    /// Whether the kernels are lab kernels, in the lab library.
+    lab: bool,
 }
 
 impl Setup<'_> {
+    fn pipeline(&self, gpu: &Gpu, kernel: &str) -> Result<Pipeline> {
+        if self.lab { gpu.lab_pipeline(kernel) } else { gpu.pipeline(kernel) }
+    }
+
     /// GPU seconds per dispatch of one command buffer of `dispatches` dispatches: dispatch
     /// i reads copy i of the weights and pair list i.
     fn run(&self, gpu: &Gpu, pipeline: &Pipeline, dispatches: usize) -> Result<f64> {
@@ -93,7 +99,7 @@ impl Setup<'_> {
     /// 0.3 s of warm-up, so that the GPU clock settles, the kernels take turns, so that a
     /// change of load touches them alike.
     fn time(&self, gpu: &Gpu, kernels: &[String], repeats: usize) -> Result<Vec<(Timing, usize)>> {
-        let pipelines = kernels.iter().map(|k| gpu.pipeline(k)).collect::<Result<Vec<_>>>()?;
+        let pipelines = kernels.iter().map(|k| self.pipeline(gpu, k)).collect::<Result<Vec<_>>>()?;
         let least = 2 * self.prepared.codes.len();
         let counts = pipelines.iter().map(|p| Ok(((3e-3 / self.run(gpu, p, least)?).ceil() as usize).clamp(least, 2048))).collect::<Result<Vec<_>>>()?;
         let warm = Instant::now();
@@ -194,10 +200,10 @@ pub fn dense(bench: &Bench<'_>, rows: &[usize], family: Family, tiles: Option<us
             Family::Stage => Launch { groups: [count.div_ceil(64), (total_out / 32).div_ceil(2), 1], threads: [128, 1, 1], shared: 0 },
         };
         let kernels: Vec<String> = variants.iter().map(|v| if v == "base" { base.clone() } else { format!("{base}_{v}") }).collect();
-        let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (1, 0), params: &params, launch };
+        let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (1, 0), params: &params, launch, lab: family == Family::Mma };
         let timings = setup.time(gpu, &kernels, repeats)?;
         for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
-            setup.run(gpu, &gpu.pipeline(&kernel)?, dispatches)?;
+            setup.run(gpu, &setup.pipeline(gpu, &kernel)?, dispatches)?;
             let out = y.as_slice::<f32>();
             let expected_row = |n: usize| if experts == 1 { n } else { (n / prepared.out_dim) * (out_rows / experts) + n % prepared.out_dim };
             let relative_error = check(gguf, info, &input, count, |r, n| out[r * total_out + n], total_out, expected_row);
@@ -250,14 +256,14 @@ pub fn experts(bench: &Bench<'_>, rows: usize, per_row: usize) -> Result<Vec<Col
         used: per_row as u32,
     };
     let launch = Launch { groups: [prepared.out_dim / 32, count, 1], threads: [32 * simd_groups, 1, 1], shared: simd_groups * 32 * 4 };
-    let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (LISTS, count * 8), params: &params, launch };
+    let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (LISTS, count * 8), params: &params, launch, lab: false };
     let timings = setup.time(gpu, &kernels, repeats)?;
     let bytes_per_expert = gguf.bytes(info).len() / experts;
     let mut points = Vec::new();
     for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
         // One more buffer of this kernel: the outputs of its last dispatch, whose pair list
         // is known, stay in y.
-        setup.run(gpu, &gpu.pipeline(&kernel)?, dispatches)?;
+        setup.run(gpu, &setup.pipeline(gpu, &kernel)?, dispatches)?;
         let last = (dispatches - 1) % LISTS;
         let list = &list[last * 2 * count..(last + 1) * 2 * count];
         let out = y.as_slice::<f32>();

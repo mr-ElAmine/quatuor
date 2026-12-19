@@ -1,9 +1,11 @@
-//! Compiles the Metal kernels of `kernels/` into one library embedded in the binary.
+//! Compiles the Metal kernels into two libraries embedded in the binary: the production kernels of `kernels/`, and the
+//! lab kernels of `kernels/lab/`.
 
 use std::env;
 use std::fmt;
 use std::fs;
 use std::io::Write;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -45,16 +47,22 @@ fn main() -> Result<(), BuildError> {
     let mut cargo = std::io::stdout();
     writeln!(cargo, "cargo:rerun-if-changed=kernels").or_fail("cannot write a cargo directive")?;
     writeln!(cargo, "cargo:rerun-if-changed=builder/main.rs").or_fail("cannot write a cargo directive")?;
+    let compiler = metal_compiler(&mut cargo)?;
+    compile(&compiler, &out, Path::new("kernels"), "quatuor.metallib")?;
+    compile(&compiler, &out, Path::new("kernels/lab"), "quatuor-lab.metallib")
+}
 
-    let mut sources: Vec<PathBuf> = fs::read_dir("kernels")
+/// Compiles the `.metal` files of `folder` into the library `name`, with one call of the Metal compiler.
+fn compile(compiler: &Path, out: &Path, folder: &Path, name: &str) -> Result<(), BuildError> {
+    let mut sources: Vec<PathBuf> = fs::read_dir(folder)
         .or_fail("the kernels folder exists")?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "metal"))
         .collect();
     sources.sort();
 
-    let library = out.join("quatuor.metallib");
-    let status = Command::new(metal_compiler(&mut cargo)?)
+    let library = out.join(name);
+    let status = Command::new(compiler)
         .args(["-std=metal4.0", "-O3", "-Wall", "-Wextra", "-I", "kernels"])
         .arg(format!("-fmodules-cache-path={}", out.join("metal-modules").display()))
         .args(&sources)
@@ -62,7 +70,7 @@ fn main() -> Result<(), BuildError> {
         .arg(&library)
         .status()
         .or_fail("the Metal compiler runs: the Xcode Metal toolchain is required")?;
-    if status.success() { Ok(()) } else { Err(BuildError(String::from("the Metal kernels do not compile"))) }
+    if status.success() { Ok(()) } else { Err(BuildError(format!("the Metal kernels of {} do not compile", folder.display()))) }
 }
 
 /// The Metal compiler of the Metal toolchain component.
