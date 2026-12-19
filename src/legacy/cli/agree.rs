@@ -8,9 +8,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::engine::{Engine, Heads, VERIFY_ROWS};
-use crate::formats::gguf::Gguf;
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::engine::{Engine, Heads, VERIFY_ROWS};
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {

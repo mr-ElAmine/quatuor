@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use serde::Serialize;
 
 use super::Timing;
-use crate::gpu::{Bind, Gpu, Launch};
+use crate::legacy::gpu::{Bind, Gpu, Launch};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

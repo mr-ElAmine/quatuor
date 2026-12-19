@@ -19,9 +19,9 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
-use crate::engine::draft::{BLOCK, Draft, DraftSnapshot, default_threshold};
-use crate::engine::{Engine, Heads, MAX_ROWS, Snapshot};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::engine::draft::{BLOCK, Draft, DraftSnapshot, default_threshold};
+use crate::legacy::engine::{Engine, Heads, MAX_ROWS, Snapshot};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 /// Head snapshots kept, the least recently used dropped first.
 const HEADS: usize = 4;

@@ -6,9 +6,9 @@ use bytemuck::{Pod, Zeroable};
 use serde::Serialize;
 
 use super::{Timing, noise};
-use crate::formats::gguf::Gguf;
-use crate::formats::quant::{GgmlType, dequantize};
-use crate::gpu::{Bind, Buffer, Gpu, Launch};
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::formats::quant::{GgmlType, dequantize};
+use crate::legacy::gpu::{Bind, Buffer, Gpu, Launch};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

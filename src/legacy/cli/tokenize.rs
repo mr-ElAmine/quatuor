@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::formats::gguf::Gguf;
-use crate::text::chat::{self, Effort, Message, Role};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::text::chat::{self, Effort, Message, Role};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {

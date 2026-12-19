@@ -10,9 +10,9 @@ use std::thread;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::formats::gguf::{Gguf, TensorInfo};
-use crate::formats::quant::dequantize;
-use crate::model::config::{Config, Ple};
+use crate::legacy::formats::gguf::{Gguf, TensorInfo};
+use crate::legacy::formats::quant::dequantize;
+use crate::legacy::model::config::{Config, Ple};
 
 fn workers() -> usize {
     thread::available_parallelism().map(usize::from).unwrap_or(4)

@@ -6,12 +6,12 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use serde::Serialize;
 
-use crate::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
-use crate::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
-use crate::formats::gguf::Gguf;
-use crate::lab::journal;
-use crate::text::chat::{self, Effort, Message, Role};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
+use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::lab::journal;
+use crate::legacy::text::chat::{self, Effort, Message, Role};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 /// Short coding tasks, one per stream: as many as the streams of a speculative cycle, so
 /// that no two streams generate the same rows (they would share all their experts).

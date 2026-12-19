@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use super::scheduler::{Event, Finish, Job, Summary};
-use crate::text::chat::{self, Effort, Message, Role};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::text::chat::{self, Effort, Message, Role};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 /// Largest request body read, in bytes.
 const MAX_BODY: usize = 8 << 20;

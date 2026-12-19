@@ -11,9 +11,9 @@ use bytemuck::{Pod, Zeroable};
 
 use super::weights::{Source, Weights};
 use super::{Engine, MAX_ROWS, Step, VERIFY_ROWS};
-use crate::formats::quant::{GgmlType, dequantize, quantize_q8_0};
-use crate::formats::safetensors::Safetensors;
-use crate::gpu::{Bind, Buffer, Commands, Launch};
+use crate::legacy::formats::quant::{GgmlType, dequantize, quantize_q8_0};
+use crate::legacy::formats::safetensors::Safetensors;
+use crate::legacy::gpu::{Bind, Buffer, Commands, Launch};
 
 /// Rows of a draft block: the anchor, then the positions it proposes.
 pub const BLOCK: usize = 8;

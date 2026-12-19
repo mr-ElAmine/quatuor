@@ -5,11 +5,11 @@ use serde::Serialize;
 use std::time::{Duration, Instant};
 
 use super::{Timing, noise};
-use crate::engine::ColumnParams;
-use crate::formats::gguf::{Gguf, TensorInfo};
-use crate::formats::quant::dequantize;
-use crate::formats::repack;
-use crate::gpu::{Bind, Buffer, Gpu, Launch, Pipeline};
+use crate::legacy::engine::ColumnParams;
+use crate::legacy::formats::gguf::{Gguf, TensorInfo};
+use crate::legacy::formats::quant::dequantize;
+use crate::legacy::formats::repack;
+use crate::legacy::gpu::{Bind, Buffer, Gpu, Launch, Pipeline};
 
 #[derive(Debug, Serialize)]
 pub struct ColumnPoint {

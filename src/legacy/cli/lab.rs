@@ -4,11 +4,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::engine::{Engine, VERIFY_ROWS};
-use crate::formats::gguf::Gguf;
-use crate::gpu::Gpu;
-use crate::lab::{column, journal, linear, machine, snapshot};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::engine::{Engine, VERIFY_ROWS};
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::gpu::Gpu;
+use crate::legacy::lab::{column, journal, linear, machine, snapshot};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -213,7 +213,7 @@ pub fn run(args: &Args) -> Result<()> {
             engine.set_half_dense(true);
             let mut last = 0;
             for chunk in ids.chunks(*rows) {
-                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, crate::engine::Heads::Last)?;
+                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, crate::legacy::engine::Heads::Last)?;
                 last = chunk.len();
             }
             let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>())?;
@@ -236,7 +236,7 @@ pub fn run(args: &Args) -> Result<()> {
                 chunks.push(last);
             }
             for (c, chunk) in chunks.iter().enumerate() {
-                let heads = if dump.is_some() && c + 1 == chunks.len() { crate::engine::Heads::Every } else { crate::engine::Heads::Last };
+                let heads = if dump.is_some() && c + 1 == chunks.len() { crate::legacy::engine::Heads::Every } else { crate::legacy::engine::Heads::Last };
                 engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, heads)?;
             }
             if let Some(path) = dump {

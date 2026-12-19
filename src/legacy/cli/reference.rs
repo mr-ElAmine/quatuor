@@ -7,9 +7,9 @@ use std::time::Instant;
 use anyhow::Result;
 
 use super::prompt::PromptArgs;
-use crate::formats::gguf::Gguf;
-use crate::reference::{self, Reference};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::reference::{self, Reference};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {

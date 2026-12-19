@@ -13,11 +13,11 @@ use std::time::Instant;
 use anyhow::{Context, Result, ensure};
 use bytemuck::{Pod, Zeroable};
 
-use crate::formats::gguf::Gguf;
-use crate::formats::quant::dequantize;
-use crate::gpu::{Bind, Buffer, Commands, Gpu, GpuTiming, Launch, Pending};
-use crate::model::config::Config;
-use crate::reference::ple_rows;
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::formats::quant::dequantize;
+use crate::legacy::gpu::{Bind, Buffer, Commands, Gpu, GpuTiming, Launch, Pending};
+use crate::legacy::model::config::Config;
+use crate::legacy::reference::ple_rows;
 use weights::{Matrix, Weights};
 
 /// Rows of one cycle: the column kernels take at most 8.

@@ -7,6 +7,7 @@ description = "Local inference engine for Qwen4-35B-A3B with its DFlash2 draft o
 license = "MIT"
 repository = "https://github.com/mr-ElAmine/quatuor"
 publish = false
+build = "builder/main.rs"
 
 [dependencies]
 anyhow = "=1.0.105"

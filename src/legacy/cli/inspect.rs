@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
-use crate::formats::gguf::{Gguf, Value};
-use crate::formats::quant::dequantize;
-use crate::formats::safetensors::Safetensors;
+use crate::legacy::formats::gguf::{Gguf, Value};
+use crate::legacy::formats::quant::dequantize;
+use crate::legacy::formats::safetensors::Safetensors;
 
 #[derive(clap::Args)]
 pub struct Args {

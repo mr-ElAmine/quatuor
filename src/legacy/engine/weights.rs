@@ -11,10 +11,10 @@ use std::thread;
 
 use anyhow::{Context, Result};
 
-use crate::formats::gguf::{Gguf, TensorInfo};
-use crate::formats::quant::{GgmlType, dequantize};
-use crate::formats::repack;
-use crate::gpu::{Buffer, Gpu};
+use crate::legacy::formats::gguf::{Gguf, TensorInfo};
+use crate::legacy::formats::quant::{GgmlType, dequantize};
+use crate::legacy::formats::repack;
+use crate::legacy::gpu::{Buffer, Gpu};
 
 /// Byte alignment of every matrix and vector inside its arena.
 const ALIGN: usize = 256;

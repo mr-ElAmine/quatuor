@@ -2,8 +2,8 @@
 
 use anyhow::Result;
 
-use crate::text::chat::{self, Effort, Message, Role};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::text::chat::{self, Effort, Message, Role};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub enum EffortArg {

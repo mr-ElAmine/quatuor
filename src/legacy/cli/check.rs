@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::formats::gguf::Gguf;
-use crate::reference::{self, Reference};
-use crate::text::chat::{self, Effort, Message, Role};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::reference::{self, Reference};
+use crate::legacy::text::chat::{self, Effort, Message, Role};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {

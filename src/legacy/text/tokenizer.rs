@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, ensure};
 use fancy_regex::Regex;
 
-use crate::formats::gguf::{Gguf, Value};
+use crate::legacy::formats::gguf::{Gguf, Value};
 
 /// The pre-tokenizer pattern of Qwen 3.5 and Qwen4 (`qwen35` and `qwen4` in llama.cpp).
 const QWEN_SPLIT: &str =

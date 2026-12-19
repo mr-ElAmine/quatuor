@@ -8,7 +8,7 @@ use std::process::Command;
 fn main() {
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=kernels");
-    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=builder/main.rs");
 
     let mut sources: Vec<PathBuf> = fs::read_dir("kernels")
         .expect("the kernels folder exists")

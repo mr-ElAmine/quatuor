@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 
-use crate::formats::gguf::{Gguf, Value};
+use crate::legacy::formats::gguf::{Gguf, Value};
 
 #[derive(Clone, Debug)]
 pub struct Config {

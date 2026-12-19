@@ -8,12 +8,12 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use super::prompt::PromptArgs;
-use crate::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
-use crate::engine::{CycleTime, Engine, Heads, MAX_ROWS};
-use crate::formats::gguf::Gguf;
-use crate::model::config::Config;
-use crate::reference::{Reference, argmax};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
+use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::model::config::Config;
+use crate::legacy::reference::{Reference, argmax};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {

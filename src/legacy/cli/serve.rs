@@ -7,12 +7,12 @@ use std::time::Instant;
 use anyhow::{Result, anyhow, ensure};
 
 use super::prompt::EffortArg;
-use crate::engine::draft::{BLOCK, Draft, DraftConfig};
-use crate::engine::{Engine, VERIFY_ROWS};
-use crate::formats::gguf::Gguf;
-use crate::serve::{Api, Scheduler};
-use crate::text::chat::{self, Message, Role};
-use crate::text::tokenizer::Tokenizer;
+use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig};
+use crate::legacy::engine::{Engine, VERIFY_ROWS};
+use crate::legacy::formats::gguf::Gguf;
+use crate::legacy::serve::{Api, Scheduler};
+use crate::legacy::text::chat::{self, Message, Role};
+use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
