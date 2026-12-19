@@ -7,7 +7,8 @@ use std::time::Instant;
 use anyhow::{Result, anyhow, ensure};
 
 use super::prompt::EffortArg;
-use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig};
+use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::draft::{Draft, DraftConfig};
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::serve::{Api, Scheduler};
@@ -58,7 +59,7 @@ pub struct Args {
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    ensure!((1..=VERIFY_ROWS / BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / BLOCK);
+    ensure!((1..=VERIFY_ROWS / D_BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / D_BLOCK);
     if let Some(path) = &args.record {
         crate::legacy::gpu::recorder::start(path)?;
     }

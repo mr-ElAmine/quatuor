@@ -4,6 +4,8 @@ use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
+use cargo_metadata::Message;
+
 use crate::check::check_constants::BUILD_DIRECTORY;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
@@ -44,7 +46,13 @@ impl KernelsIrCommand {
     /// The folder of the lab library's sources, inside the kernel folder.
     const LAB_FOLDER: &str = "lab";
 
-    /// The builder's compiler options (`builder/main.rs`), without its include folder and module cache.
+    /// Runs the builder, which writes `abi.h`, and reports its `OUT_DIR` (§9.3).
+    const ABI_BUILD: [&str; 6] = ["check", "--release", "--package", "quatuor", "--message-format=json", "--quiet"];
+
+    /// The header the builder writes from the `abi!` invocation; the working tree's kernels include it.
+    const ABI_HEADER: &str = "abi.h";
+
+    /// The builder's compiler options (`builder/main.rs`), without its include folders and module cache.
     const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
 
     /// The diagnostic variants deleted by D4 (§9.2): the only V1 kernels the working tree may lack.
@@ -94,7 +102,7 @@ impl KernelsIrCommand {
         let stamp = folder.join(Self::REFERENCE_STAMP);
         if fs::read_to_string(&stamp).ok().as_deref() != Some(version) {
             self.check_reference_sources(&sources)?;
-            self.rebuild(toolchain, &sources, &folder)?;
+            self.rebuild(toolchain, &sources, &folder, None)?;
             fs::write(&stamp, version).or_fail(|| format!("cannot write {}", stamp.display()))?;
         }
         Self::tree(&sources, &folder, false)
@@ -104,8 +112,26 @@ impl KernelsIrCommand {
     fn working(&self, toolchain: &MetalToolchain) -> Result<KernelTree, CheckError> {
         let sources = self.workspace.path(&self.kernels);
         let folder = self.workspace.path(BUILD_DIRECTORY).join(Self::WORKING_IR);
-        self.rebuild(toolchain, &sources, &folder)?;
+        let abi = self.abi_folder()?;
+        self.rebuild(toolchain, &sources, &folder, Some(&abi))?;
         Self::tree(&sources, &folder, true)
+    }
+
+    /// The folder where the builder wrote `abi.h`: cargo runs the build script and reports its `OUT_DIR`.
+    fn abi_folder(&self) -> Result<PathBuf, CheckError> {
+        let output = self.workspace.run("cargo", &Self::ABI_BUILD)?;
+        if !output.success() {
+            return Err(CheckError::new(format!("cargo {} failed:\n{}", Self::ABI_BUILD.join(" "), output.printed())));
+        }
+        for message in Message::parse_stream(output.stdout().as_bytes()) {
+            if let Message::BuildScriptExecuted(script) = message.or_fail(|| String::from("cannot read cargo's JSON output"))? {
+                let folder = script.out_dir.into_std_path_buf();
+                if folder.join(Self::ABI_HEADER).is_file() {
+                    return Ok(folder);
+                }
+            }
+        }
+        Err(CheckError::new(format!("cargo {} reported no build script that wrote {}", Self::ABI_BUILD.join(" "), Self::ABI_HEADER)))
     }
 
     /// The reference sources must be `v0.1.0`'s, byte for byte.
@@ -163,14 +189,18 @@ impl KernelsIrCommand {
         folder.join(format!("{}.ll", flat.join(".")))
     }
 
-    /// Compiles every `.metal` file of `sources` to `.air`, then to IR text in `folder`, emptied first.
-    fn rebuild(&self, toolchain: &MetalToolchain, sources: &Path, folder: &Path) -> Result<(), CheckError> {
+    /// Compiles every `.metal` file of `sources` to `.air`, then to IR text in `folder`, emptied first. `abi` is the
+    /// folder of the generated `abi.h`; the `v0.1.0` sources have none.
+    fn rebuild(&self, toolchain: &MetalToolchain, sources: &Path, folder: &Path, abi: Option<&Path>) -> Result<(), CheckError> {
         if folder.exists() {
             fs::remove_dir_all(folder).or_fail(|| format!("cannot remove {}", folder.display()))?;
         }
         fs::create_dir_all(folder).or_fail(|| format!("cannot create {}", folder.display()))?;
         let mut flags: Vec<String> = Self::FLAGS.iter().map(|flag| (*flag).to_owned()).collect();
         flags.extend([String::from("-I"), sources.to_string_lossy().into_owned()]);
+        if let Some(abi) = abi {
+            flags.extend([String::from("-I"), abi.to_string_lossy().into_owned()]);
+        }
         let cache = self.workspace.path(BUILD_DIRECTORY).join("kernels-ir-modules");
         flags.push(format!("-fmodules-cache-path={}", cache.display()));
         let air = folder.join("current.air");

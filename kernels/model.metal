@@ -7,57 +7,6 @@
 // group; the recurrent kernels walk a group's rows in order.
 #include "common.h"
 
-constant constexpr uint EMBD = 2048;
-constant constexpr uint STREAMS = 4;
-constant constexpr uint WIDTH = EMBD * STREAMS; // the streams of one row, side by side
-
-constant constexpr uint HEAD = 128;      // Gated DeltaNet head
-constant constexpr uint KEY_HEADS = 16;
-constant constexpr uint VALUE_HEADS = 32;
-constant constexpr uint CONV = 8192;     // q, k and v channels
-constant constexpr uint QKVZ = 12288;    // q, k, v, then z
-constant constexpr uint GDN_OUT = 4096;
-
-constant constexpr uint Q_HEADS = 16;    // QSA
-constant constexpr uint KV_HEADS = 2;
-constant constexpr uint Q_HEAD = 256;
-constant constexpr uint KV_WIDTH = KV_HEADS * Q_HEAD;
-
-// The QSA indexer: past IDX_TOP complete blocks of IDX_BLOCK tokens, a row attends to the
-// IDX_TOP blocks it scores highest and to its tail (the tokens after its last complete block).
-constant constexpr uint IDX_HEADS = 4;
-constant constexpr uint IDX_DIM = 128;
-constant constexpr uint IDX_BLOCK = 4;
-constant constexpr uint IDX_TOP = 512;
-
-constant constexpr uint EXPERTS = 256;
-constant constexpr uint USED = 8;
-
-constant constexpr uint PLE_TAPS = 9;    // (kernel - 1) * dilation rows of history
-
-struct Row {
-    uint slot;
-    uint pos;
-};
-
-struct Group {
-    uint slot;
-    uint first;
-    uint count;
-    uint unused;
-};
-
-struct Step {
-    uint width;   // the row length a kernel reads, see each kernel
-    uint rank;    // HC: the low rank; the inject weights follow it
-    uint layer;   // the layer's index among the layers of its kind
-    uint layers;  // layers of that kind
-    uint context; // positions per stream in the KV cache
-    float eps;
-    float scale;
-    uint verify;  // 1: the cycle verifies a draft, the recurrent states stay as they are
-};
-
 inline float sigmoid(float x) {
     return 1.0f / (1.0f + exp(-x));
 }
@@ -234,8 +183,6 @@ kernel void gdn_conv_commit(device const float *qkvz [[buffer(0)]],
         h[k * CONV] = next[k];
     }
 }
-
-constant constexpr uint GDN_COLUMNS = 8; // state columns per SIMD group
 
 // The inputs of the delta rule that do not depend on the state, for every row of the cycle
 // at once: SIMD group kh normalizes q and k of key head kh in place in co and gives their dot
@@ -657,9 +604,6 @@ kernel void qsa_index_select(device const float *scores [[buffer(0)]],
     }
 }
 
-// The chunks a row's positions split into at most: the size of the partial results that
-// qsa_combine merges.
-constant constexpr uint ATT_CHUNKS = 9;
 // Query heads that share a key head.
 constant constexpr uint GQA = Q_HEADS / KV_HEADS;
 
@@ -1047,9 +991,6 @@ kernel void gather_rows(device const float *src [[buffer(0)]],
     const uint d = tg.x * 256 + tid, i = tg.y;
     dst[i * EMBD + d] = src[index[i] * EMBD + d];
 }
-
-// The pairs of the route that one threadgroup of moe_count and moe_place takes: a slice.
-constant constexpr uint GROUP_SLICE = 256;
 
 // The plan of the grouped expert kernels from the p.width (row, expert) pairs of the route,
 // in three steps over the whole GPU (moe_count, moe_scan, moe_place). The active experts get

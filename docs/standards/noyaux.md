@@ -54,19 +54,47 @@ kernels/
 
 Les constantes et les structures partagées par l'hôte et les noyaux ont une seule source : l'invocation `abi! { … }` de `src/domain/kernel/kernel_abi_types.rs`.
 
-- Elle couvre les constantes de géométrie du modèle et du brouillon (`EMBD`, `HEAD`, `EXPERTS`, `D_EMBD`, `D_BLOCK`, …), les constantes de plan de `common.h` et `STAGE_STRIDE`.
+- Elle couvre les constantes de géométrie du modèle et du brouillon (`EMBD`, `HEAD`, `EXPERTS`, `D_EMBD`, `D_BLOCK`, …), `GDN_COLUMNS`, `ATT_CHUNKS`, `GROUP_SLICE`, les constantes de plan de `common.h` et `STAGE_STRIDE`.
 - Elle couvre les structures `Row`, `Group`, `Step`, `DraftStep`, `DraftRow` et `ColumnParams`.
+- Une valeur peut être une expression d'autres constantes : `WIDTH = EMBD * STREAMS`. Le texte de l'expression passe tel quel dans l'en-tête C.
 
-Deux expansions lisent le même fichier :
+```rust
+abi! {
+    constants {
+        /// Rows of a draft block: the anchor, then the positions it proposes.
+        shared const D_BLOCK = 8;
+        kernel const WIDTH = EMBD * STREAMS;
+    }
+    structs {
+        struct Row {
+            slot: u32,
+            pos: u32,
+        }
+    }
+}
+```
 
-| Expansion | Fichier | Produit |
+Chaque constante porte son lecteur :
+
+- `shared const` : l'hôte et les noyaux la lisent. Elle devient aussi un `pub const NAME: usize` en Rust.
+- `kernel const` : seuls les noyaux la lisent. Elle va seulement dans `abi.h`.
+- Raison : rustc refuse une constante inutilisée. Une constante passe de `kernel` à `shared` quand l'hôte la lit pour la première fois.
+
+Une seule macro lit l'invocation : `abi!`, dans `src/domain/kernel/abi_macro.rs`. Sa grammaire existe une seule fois. Elle écrit deux expansions, chacune dans un groupe de jetons, et les passe à `abi_expansion!`, qui garde celle de son crate :
+
+| Expansion | Gardée par | Produit |
 | --- | --- | --- |
-| Rust | `src/domain/kernel/abi_macro.rs` | Des `pub const`, des structures `#[repr(C)]` qui dérivent `bytemuck::Pod` et `Zeroable`, et un `const _: () = assert!(size_of::<T>() == N)` par structure |
-| C | `builder/abi_header.rs` | `$OUT_DIR/abi.h` : des lignes `constant constexpr uint NAME = value;` et les structures C. `builder/abi_header.rs` définit sa propre `macro_rules! abi` et fait `include!` du même fichier. |
+| Rust | `src/domain/kernel/abi_expansion_macro.rs`, dans l'application | Un `pub const` par constante `shared`, des structures `#[repr(C)]` qui dérivent `Clone`, `Copy`, `Default`, `bytemuck::Pod` et `Zeroable`, et un `const _: () = assert!(size_of::<T>() == …)` par structure : sa taille est la somme de ses champs, donc elle n'a aucun octet de remplissage |
+| C | le module `domain::kernel::abi_expansion_macro` de `builder/main.rs` | Les tables `CONSTANTS` et `STRUCTS`, d'où `builder/abi_header.rs` écrit `$OUT_DIR/abi.h` : des lignes `constant constexpr uint NAME = value;`, les structures C, puis un `static_assert` par taille et par décalage de champ |
 
-- Les noyaux font `#include "abi.h"`. Ils n'ont aucune copie à la main de ces constantes et de ces structures.
+- `builder/main.rs` fait `include!` de `abi_macro.rs` et de `kernel_abi_types.rs` dans des modules aux mêmes chemins que dans l'application (`crate::domain::kernel::…`). Les chemins `$crate::domain::kernel::…` de la macro se résolvent donc dans les deux crates.
+- Raison : deux `macro_rules!` qui lisent la même invocation répètent sa grammaire, et jscpd refuse cette copie. Le groupe C nomme les types du builder ; l'application ne l'analyse jamais.
+- Les champs des structures de `abi!` sont `pub`, par exception à la règle des champs privés ([arbre-et-noms.md](arbre-et-noms.md)). Raison : ce sont des octets de paramètres, écrits champ par champ par l'hôte et lus par les noyaux, sans invariant à protéger.
+- Les champs ont le type `u32` ou `f32` (`uint` ou `float` en C). Le builder refuse un autre type.
+- Les noyaux font `#include "abi.h"` : `common.h` l'inclut, et `draft.metal`, qui n'inclut pas `common.h`, l'inclut aussi. Le builder compile avec `-I $OUT_DIR`. Les noyaux n'ont aucune copie à la main de ces constantes et de ces structures.
 - Une deuxième définition ne compile pas : Metal refuse de redéfinir une constante ou une structure. Une copie oubliée casse donc le build.
-- Le builder écrit aussi `abi_layout.json` à côté de `abi.h`. Un test unitaire compare la taille et les décalages de chaque structure Rust à ceux de l'en-tête C.
+- Le builder écrit aussi `abi_layout.json` à côté de `abi.h` : la taille et les décalages de chaque structure, selon les règles de C. Les `static_assert` de `abi.h` font vérifier ces nombres par le compilateur Metal. Le test `kernel_abi_types_unit_test.rs` compare la taille et les décalages de chaque structure Rust (`LAYOUTS`, produit par la macro en test seulement) à ce fichier.
+- `cargo xtask kernels-ir` lance `cargo check --release --package quatuor` pour faire écrire `abi.h`, lit le `OUT_DIR` du builder dans la sortie JSON de cargo, et compile l'arbre de travail avec `-I` vers ce dossier.
 - Raison : ast-grep ne lit pas Metal. Le compilateur Metal est le contrôle de duplication entre les deux langages. jscpd analyse donc seulement le Rust.
 
 ## Les identifiants de noyau

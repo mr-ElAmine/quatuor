@@ -5,38 +5,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-constant constexpr uint D_EMBD = 2048;
-constant constexpr uint D_HEAD = 128;
-constant constexpr uint D_KV = 256;      // 2 key-value heads of 128
-constant constexpr uint D_Q_PER_KV = 8;  // query heads per key-value head
-constant constexpr uint D_BLOCK = 8;
-constant constexpr uint D_GROUPS = 128;  // convolution groups of 16 channels
-constant constexpr uint D_TAPS = 2;
-constant constexpr uint D_TOP = 16;
-
-struct DraftStep {
-    uint layer;      // draft layer
-    uint layers;     // draft layers
-    uint context;    // positions per slot in the KV cache
-    uint side;       // convolution: 0 before the block, 1 after it
-    uint accumulate; // convolution: add to y
-    uint heads;      // head_norm_rope: heads per row
-    uint stride;     // head_norm_rope: floats per row; top_k: logits per row
-    uint window;     // attention: a query sees the keys less than `window` positions back
-    float eps;
-    float scale;
-    uint unused0;
-    uint unused1;
-};
-
-// A row of the draft: its stream's slot, its position, and (block rows) the first row of
-// its block, whose position is the anchor's: the context ends before it.
-struct DraftRow {
-    uint slot;
-    uint pos;
-    uint first;
-    uint unused;
-};
+#include "abi.h"
 
 inline float draft_sum(float v, threadgroup float *part, ushort sg, ushort sgs, ushort lane) {
     v = simd_sum(v);

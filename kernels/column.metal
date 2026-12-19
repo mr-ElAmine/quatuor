@@ -13,17 +13,6 @@
 // accumulators in memory.
 #define COLUMN_INLINE inline __attribute__((always_inline))
 
-struct ColumnParams {
-    uint in_dim;
-    uint out_dim;      // outputs to store (the padded rows are skipped)
-    uint rows;         // activation rows, at most the kernel's R
-    uint in_stride;    // floats between activation rows
-    uint out_stride;   // floats between output rows
-    uint expert_words; // code words of one expert matrix
-    uint expert_meta;  // scales of one expert matrix
-    uint used;         // experts per activation row
-};
-
 // The threadgroup's SIMD groups split the super-blocks; the host picks how many, from 1 to
 // 32, and binds 4 * groups * R * 32 bytes of threadgroup memory for their sums.
 template <int R>
@@ -1270,10 +1259,6 @@ kernel void column_frag_h(device const uint *codes [[buffer(0)]],
         }
     }
 }
-// Halves per column of column_stage's stage: the 8 columns of a matrix tile fall in distinct
-// banks.
-constant constexpr uint STAGE_STRIDE = 40;
-
 // The sink of column_stage's decoders: inputs k .. k + 7 of a step, scaled, go to the staged
 // column in the order of the matrix tiles (input l = 8 j + c of a step is input 4 c + j), so
 // inputs k + j and k + 4 + j land side by side at 8 j + k / 4.

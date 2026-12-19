@@ -11,8 +11,11 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
-use bytemuck::{Pod, Zeroable};
+use bytemuck::Pod;
 
+use crate::domain::kernel::kernel_abi_types::{
+    ATT_CHUNKS, ColumnParams, GROUP_SLICE, Group, IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, PLAN_PAIRS, Row, Step, TILE_PAIRS,
+};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::formats::quant::dequantize;
 use crate::legacy::gpu::{Bind, Buffer, Commands, Gpu, GpuTiming, Launch, Pending};
@@ -44,24 +47,10 @@ const PROFILED_DISPATCHES: usize = 2048;
 /// streams (about 18 rows a cycle, some under 16), -1 % at 2, the same at 1.
 const GROUPED_ROWS: usize = 8;
 
-/// The pairs of the route that one threadgroup of `moe_count` and `moe_place` takes
-/// (kernels/model.metal, GROUP_SLICE).
-const GROUP_SLICE: usize = 256;
-
-/// The pairs of one tile of `expert_stage_*` (kernels/common.h, TILE_PAIRS).
-const TILE_PAIRS: usize = 32;
-
 /// The weight formats with a matrix-tile kernel (`column_frag_*`).
 const TILE_FORMATS: [&str; 5] = ["f32", "bf16", "q8_0", "q4_k", "q5_k"];
 
-/// The shape of the QSA indexer the kernels are built for (kernels/model.metal, IDX_*).
-const INDEX_HEADS: usize = 4;
-const INDEX_DIM: usize = 128;
-const INDEX_BLOCK: usize = 4;
-const INDEX_TOP: usize = 512;
-/// The chunks the positions a row attends split into at most, in whole steps of 32
-/// (kernels/model.metal).
-const ATT_CHUNKS: usize = 9;
+/// The positions a row attends split into at most `ATT_CHUNKS` chunks, in whole steps of 32.
 const ATT_STEP: usize = 32;
 /// The SIMD groups `qsa_attend` aims at, one per chunk of a row and a key head: a cycle of
 /// many rows splits their positions in fewer chunks (measured best at 1024 rows: 2 chunks).
@@ -107,51 +96,6 @@ fn stage_rows(n: usize, out_dim: usize) -> bool {
 
 /// Threads of `gdn_step`: one SIMD group per 8 state columns of a 128-column head.
 const GDN_THREADS: usize = 512;
-
-/// Parameters of the column kernels (kernels/column.metal).
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-pub struct ColumnParams {
-    pub in_dim: u32,
-    pub out_dim: u32,
-    pub rows: u32,
-    pub in_stride: u32,
-    pub out_stride: u32,
-    pub expert_words: u32,
-    pub expert_meta: u32,
-    pub used: u32,
-}
-
-/// Parameters of the model kernels (kernels/model.metal).
-#[repr(C)]
-#[derive(Clone, Copy, Default, Pod, Zeroable)]
-pub(crate) struct Step {
-    pub(crate) width: u32,
-    rank: u32,
-    layer: u32,
-    layers: u32,
-    context: u32,
-    eps: f32,
-    scale: f32,
-    /// 1 when the cycle verifies a draft: the recurrent states stay as they are.
-    verify: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct Row {
-    slot: u32,
-    pos: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct Group {
-    slot: u32,
-    first: u32,
-    count: u32,
-    unused: u32,
-}
 
 /// The recurrent states and KV caches of every slot.
 struct State {
@@ -375,10 +319,10 @@ impl<'a> Engine<'a> {
         if indexer {
             let at = &config.attn;
             ensure!(
-                at.indexer_heads == INDEX_HEADS && at.indexer_head == INDEX_DIM && at.pool == INDEX_BLOCK && at.indexer_top_k == INDEX_TOP * INDEX_BLOCK,
-                "the indexer kernels are built for {INDEX_HEADS} heads of {INDEX_DIM} and {INDEX_TOP} blocks of {INDEX_BLOCK}"
+                at.indexer_heads == IDX_HEADS && at.indexer_head == IDX_DIM && at.pool == IDX_BLOCK && at.indexer_top_k == IDX_TOP * IDX_BLOCK,
+                "the indexer kernels are built for {IDX_HEADS} heads of {IDX_DIM} and {IDX_TOP} blocks of {IDX_BLOCK}"
             );
-            ensure!(context.is_multiple_of(INDEX_BLOCK), "a context past {} positions is a multiple of {INDEX_BLOCK}", at.indexer_top_k);
+            ensure!(context.is_multiple_of(IDX_BLOCK), "a context past {} positions is a multiple of {IDX_BLOCK}", at.indexer_top_k);
         }
         let gpu = Gpu::new()?;
         for (kernel, threads) in [("gdn_step", GDN_THREADS), ("qsa_prep", 576), ("argmax", 1024)] {
@@ -411,8 +355,8 @@ impl<'a> Engine<'a> {
             ssm: gpu.buffer(slots * gdn_layers * g.value_heads * g.head * g.head * 2)?,
             keys: gpu.buffer(slots * qsa_layers * context * at.kv_heads * at.head * 2)?,
             values: gpu.buffer(slots * qsa_layers * context * at.kv_heads * at.head * 2)?,
-            index_keys: gpu.buffer(if indexer { slots * qsa_layers * context * INDEX_DIM * 2 } else { 16 })?,
-            index_blocks: gpu.buffer(if indexer { slots * qsa_layers * context / INDEX_BLOCK * INDEX_DIM * 2 } else { 16 })?,
+            index_keys: gpu.buffer(if indexer { slots * qsa_layers * context * IDX_DIM * 2 } else { 16 })?,
+            index_blocks: gpu.buffer(if indexer { slots * qsa_layers * context / IDX_BLOCK * IDX_DIM * 2 } else { 16 })?,
             ple: floats(&gpu, slots * (config.ple.conv_kernel - 1) * config.ple.ngram * width)?,
         };
         let r = MAX_ROWS;
@@ -442,11 +386,11 @@ impl<'a> Engine<'a> {
             attn: floats(&gpu, r * at.heads * at.head)?,
             attn_part: floats(&gpu, r * at.heads * ATT_CHUNKS * at.head)?,
             attn_ml: floats(&gpu, r * at.heads * ATT_CHUNKS * 2)?,
-            index_qraw: floats(&gpu, if indexer { r * INDEX_HEADS * INDEX_DIM } else { 4 })?,
-            index_kraw: floats(&gpu, if indexer { r * INDEX_DIM } else { 4 })?,
-            index_q: gpu.buffer(if indexer { r * INDEX_HEADS * INDEX_DIM * 2 } else { 16 })?,
-            index_scores: floats(&gpu, if indexer { r * context / INDEX_BLOCK } else { 4 })?,
-            index_lists: gpu.buffer(if indexer { r * INDEX_TOP * 4 } else { 16 })?,
+            index_qraw: floats(&gpu, if indexer { r * IDX_HEADS * IDX_DIM } else { 4 })?,
+            index_kraw: floats(&gpu, if indexer { r * IDX_DIM } else { 4 })?,
+            index_q: gpu.buffer(if indexer { r * IDX_HEADS * IDX_DIM * 2 } else { 16 })?,
+            index_scores: floats(&gpu, if indexer { r * context / IDX_BLOCK } else { 4 })?,
+            index_lists: gpu.buffer(if indexer { r * IDX_TOP * 4 } else { 16 })?,
             router: floats(&gpu, r * config.moe.experts)?,
             route: floats(&gpu, config.layers * r * config.moe.used * 2)?,
             head_rows: gpu.buffer(VERIFY_ROWS * 4)?,
@@ -457,7 +401,7 @@ impl<'a> Engine<'a> {
             moe: floats(&gpu, r * e)?,
             shared_h: floats(&gpu, r * config.moe.shared_ffn)?,
             shared_u: floats(&gpu, r * config.moe.shared_ffn)?,
-            plan: floats(&gpu, 769 + r * config.moe.used)?,
+            plan: floats(&gpu, PLAN_PAIRS + r * config.moe.used)?,
             group_counts: floats(&gpu, (r * config.moe.used).div_ceil(GROUP_SLICE) * config.moe.experts)?,
             group_base: floats(&gpu, (r * config.moe.used).div_ceil(GROUP_SLICE) * config.moe.experts)?,
             group_ranks: floats(&gpu, r * config.moe.used)?,
@@ -566,10 +510,10 @@ impl<'a> Engine<'a> {
                 keys.extend_from_slice(&self.state.keys.as_slice::<u16>()[at..at + len]);
                 values.extend_from_slice(&self.state.values.as_slice::<u16>()[at..at + len]);
                 if self.indexer {
-                    let at = (slot * self.qsa_layers + layer) * self.context * INDEX_DIM;
-                    index_keys.extend_from_slice(&self.state.index_keys.as_slice::<u16>()[at..at + positions * INDEX_DIM]);
-                    let at = at / INDEX_BLOCK;
-                    index_blocks.extend_from_slice(&self.state.index_blocks.as_slice::<u16>()[at..at + positions / INDEX_BLOCK * INDEX_DIM]);
+                    let at = (slot * self.qsa_layers + layer) * self.context * IDX_DIM;
+                    index_keys.extend_from_slice(&self.state.index_keys.as_slice::<u16>()[at..at + positions * IDX_DIM]);
+                    let at = at / IDX_BLOCK;
+                    index_blocks.extend_from_slice(&self.state.index_blocks.as_slice::<u16>()[at..at + positions / IDX_BLOCK * IDX_DIM]);
                 }
             }
         }
@@ -605,9 +549,9 @@ impl<'a> Engine<'a> {
                 self.state.keys.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
                 self.state.values.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.values[from]);
                 if self.indexer {
-                    let (len, at) = (positions * INDEX_DIM, (slot * self.qsa_layers + layer) * self.context * INDEX_DIM);
+                    let (len, at) = (positions * IDX_DIM, (slot * self.qsa_layers + layer) * self.context * IDX_DIM);
                     self.state.index_keys.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.index_keys[layer * len..(layer + 1) * len]);
-                    let (len, at) = (positions / INDEX_BLOCK * INDEX_DIM, at / INDEX_BLOCK);
+                    let (len, at) = (positions / IDX_BLOCK * IDX_DIM, at / IDX_BLOCK);
                     self.state.index_blocks.as_mut_slice::<u16>()[at..at + len].copy_from_slice(&snapshot.index_blocks[layer * len..(layer + 1) * len]);
                 }
             }
@@ -622,7 +566,7 @@ impl<'a> Engine<'a> {
     /// GPU's, as counts of differences. No cycle may be in flight.
     pub fn check_indexer(&self, slot: usize, positions: usize, rows: &[usize]) -> Result<IndexerCheck> {
         ensure!(self.indexer, "the indexer runs past {} positions", self.config.attn.indexer_top_k);
-        let (dim, heads, layer) = (INDEX_DIM, INDEX_HEADS, self.qsa_layers - 1);
+        let (dim, heads, layer) = (IDX_DIM, IDX_HEADS, self.qsa_layers - 1);
         let il = (0..self.config.layers).filter(|&il| !self.config.recurrent[il]).last().context("a QSA layer")?;
         let vectors = self.weights.vectors.as_slice::<f32>();
         let vector = |name: &str| -> Result<&[f32]> {
@@ -664,11 +608,11 @@ impl<'a> Engine<'a> {
             }
         }
         let keys = &self.state.index_keys.as_slice::<u16>()[(slot * self.qsa_layers + layer) * self.context * dim..];
-        let blocks = &self.state.index_blocks.as_slice::<u16>()[(slot * self.qsa_layers + layer) * self.context / INDEX_BLOCK * dim..];
-        for b in 0..positions / INDEX_BLOCK {
+        let blocks = &self.state.index_blocks.as_slice::<u16>()[(slot * self.qsa_layers + layer) * self.context / IDX_BLOCK * dim..];
+        for b in 0..positions / IDX_BLOCK {
             let mut v: Vec<f32> =
-                (0..dim).map(|d| (0..INDEX_BLOCK).map(|j| widen(keys[(b * INDEX_BLOCK + j) * dim + d])).fold(0.0, |s, k| s + k) / INDEX_BLOCK as f32).collect();
-            prepare(&mut v, k_norm, b * INDEX_BLOCK);
+                (0..dim).map(|d| (0..IDX_BLOCK).map(|j| widen(keys[(b * IDX_BLOCK + j) * dim + d])).fold(0.0, |s, k| s + k) / IDX_BLOCK as f32).collect();
+            prepare(&mut v, k_norm, b * IDX_BLOCK);
             for (d, &x) in v.iter().enumerate() {
                 check.block_values += 1;
                 check.block_ulps += usize::from(blocks[b * dim + d] != bf(x));
@@ -677,10 +621,10 @@ impl<'a> Engine<'a> {
         }
         let scores = self.a.index_scores.as_slice::<f32>();
         let lists = self.a.index_lists.as_slice::<u32>();
-        let width = self.context / INDEX_BLOCK;
+        let width = self.context / IDX_BLOCK;
         for &t in rows {
-            let complete = (infos[t].pos as usize + 1) / INDEX_BLOCK;
-            if complete <= INDEX_TOP {
+            let complete = (infos[t].pos as usize + 1) / IDX_BLOCK;
+            if complete <= IDX_TOP {
                 continue;
             }
             check.sparse_rows += 1;
@@ -696,12 +640,12 @@ impl<'a> Engine<'a> {
             // The top blocks of the GPU's own scores, ties to the earlier block, in order.
             let mut order: Vec<usize> = (0..complete).collect();
             order.sort_by(|&a, &b| row_scores[b].total_cmp(&row_scores[a]).then(a.cmp(&b)));
-            let mut top: Vec<u32> = order[..INDEX_TOP].iter().map(|&b| b as u32).collect();
+            let mut top: Vec<u32> = order[..IDX_TOP].iter().map(|&b| b as u32).collect();
             top.sort_unstable();
-            check.list_differences += usize::from(top != lists[t * INDEX_TOP..(t + 1) * INDEX_TOP]);
+            check.list_differences += usize::from(top != lists[t * IDX_TOP..(t + 1) * IDX_TOP]);
         }
         // The gated attention output of every 8th row: over the positions of its list and its
-        // tail past INDEX_TOP complete blocks, else over every position up to its own.
+        // tail past IDX_TOP complete blocks, else over every position up to its own.
         let at = &self.config.attn;
         let (q_heads, head, kv_width) = (at.heads, at.head, at.kv_heads * at.head);
         let queries = self.a.queries.as_slice::<f32>();
@@ -713,12 +657,12 @@ impl<'a> Engine<'a> {
         let vc: Vec<f32> = self.state.values.as_slice::<u16>()[cache..cache + positions * kv_width].iter().map(half).collect();
         for &t in rows.iter().step_by(8) {
             let pos = infos[t].pos as usize;
-            let complete = (pos + 1) / INDEX_BLOCK;
-            let positions: Vec<usize> = if complete <= INDEX_TOP {
+            let complete = (pos + 1) / IDX_BLOCK;
+            let positions: Vec<usize> = if complete <= IDX_TOP {
                 (0..=pos).collect()
             } else {
-                let list = &lists[t * INDEX_TOP..(t + 1) * INDEX_TOP];
-                list.iter().flat_map(|&b| b as usize * INDEX_BLOCK..(b as usize + 1) * INDEX_BLOCK).chain(complete * INDEX_BLOCK..=pos).collect()
+                let list = &lists[t * IDX_TOP..(t + 1) * IDX_TOP];
+                list.iter().flat_map(|&b| b as usize * IDX_BLOCK..(b as usize + 1) * IDX_BLOCK).chain(complete * IDX_BLOCK..=pos).collect()
             };
             for h in 0..q_heads {
                 let q = &queries[(t * q_heads + h) * head..(t * q_heads + h + 1) * head];
@@ -822,8 +766,8 @@ impl<'a> Engine<'a> {
 
         let n = rows.len();
         let verify = u32::from(verify);
-        // The most complete blocks of a row: past INDEX_TOP, the row attends sparsely.
-        let blocks = infos.iter().map(|r| (r.pos as usize + 1) / INDEX_BLOCK).max().unwrap_or(0);
+        // The most complete blocks of a row: past IDX_TOP, the row attends sparsely.
+        let blocks = infos.iter().map(|r| (r.pos as usize + 1) / IDX_BLOCK).max().unwrap_or(0);
         let mut cmd = self.commands()?;
         for il in 0..self.config.layers {
             if matches!(il, 1 | 4 | 10 | 20) {
@@ -1296,7 +1240,7 @@ impl<'a> Engine<'a> {
                 (&self.state.index_keys).into(),
                 (&a.rows).into(),
             ];
-            self.dispatch(cmd, "qsa_index_prep", &binds, step, Launch::linear(n, 32 * (INDEX_HEADS + 1)))?;
+            self.dispatch(cmd, "qsa_index_prep", &binds, step, Launch::linear(n, 32 * (IDX_HEADS + 1)))?;
             let binds = [
                 (&self.state.index_keys).into(),
                 self.vector(&format!("{p}indexer.k_norm.weight"))?,
@@ -1305,7 +1249,7 @@ impl<'a> Engine<'a> {
                 (&a.rows).into(),
             ];
             self.dispatch(cmd, "qsa_index_pool", &binds, step, Launch::linear(n, 32))?;
-            if blocks > INDEX_TOP {
+            if blocks > IDX_TOP {
                 let binds = [(&a.index_q).into(), (&self.state.index_blocks).into(), (&a.index_scores).into(), (&a.rows).into()];
                 let launch = Launch { groups: [blocks.div_ceil(128), n, 1], threads: [128, 1, 1], shared: 0 };
                 self.dispatch(cmd, "qsa_index_score", &binds, step, launch)?;
@@ -1315,7 +1259,7 @@ impl<'a> Engine<'a> {
         }
         // The positions of the longest row, in chunks of whole steps: no more chunks than it
         // has steps, nor than ATT_SIMD_GROUPS asks. A single chunk writes the attention itself.
-        let positions = (blocks * INDEX_BLOCK + INDEX_BLOCK).min(INDEX_TOP * INDEX_BLOCK + INDEX_BLOCK - 1);
+        let positions = (blocks * IDX_BLOCK + IDX_BLOCK).min(IDX_TOP * IDX_BLOCK + IDX_BLOCK - 1);
         let chunks = positions.div_ceil(ATT_STEP).min(ATT_CHUNKS).min(ATT_SIMD_GROUPS.div_ceil(at.kv_heads * n));
         let step = Step { width: chunks as u32, ..step };
         let binds = [

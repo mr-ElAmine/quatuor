@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::time::{Duration, Instant};
 
 use super::{Timing, noise};
-use crate::legacy::engine::ColumnParams;
+use crate::domain::kernel::kernel_abi_types::ColumnParams;
 use crate::legacy::formats::gguf::{Gguf, TensorInfo};
 use crate::legacy::formats::quant::dequantize;
 use crate::legacy::formats::repack;

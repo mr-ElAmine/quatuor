@@ -7,7 +7,8 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
+use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::lab::journal;
@@ -167,7 +168,7 @@ fn speculative(
         let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens[..p.budget(threshold)]).collect();
         drafting += at.elapsed().as_secs_f64();
         let at = Instant::now();
-        let mut rows = Vec::with_capacity(active.len() * BLOCK);
+        let mut rows = Vec::with_capacity(active.len() * D_BLOCK);
         for (&s, proposal) in active.iter().zip(&proposals) {
             rows.push((s, next[s]));
             rows.extend(proposal.iter().map(|&t| (s, t)));
@@ -243,9 +244,9 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let prompts: Vec<Vec<u32>> =
         TASKS.iter().map(|t| chat::prompt(&tokenizer, &[Message::new(Role::User, (*t).to_owned())], Effort::Off)).collect::<Result<_>>()?;
     let slots = args.streams.iter().copied().max().unwrap_or(1).min(VERIFY_ROWS);
-    let context = (prompts.iter().map(Vec::len).max().unwrap_or(0) + args.tokens + 2 * BLOCK).next_multiple_of(256);
+    let context = (prompts.iter().map(Vec::len).max().unwrap_or(0) + args.tokens + 2 * D_BLOCK).next_multiple_of(256);
     if let Some(dir) = &args.draft {
-        let slots = slots.min(VERIFY_ROWS / BLOCK);
+        let slots = slots.min(VERIFY_ROWS / D_BLOCK);
         let mut engine = Engine::new(&gguf, slots, context, Vec::new(), DraftConfig::read(dir)?.targets, |_, _| ())?;
         engine.set_half_experts(!args.exact);
         engine.set_half_dense(!args.exact);

@@ -9,7 +9,8 @@ use anyhow::{Context, Result};
 use serde_json::json;
 
 use super::prompt::PromptArgs;
-use crate::legacy::engine::draft::{BLOCK, Draft, DraftConfig, default_threshold};
+use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
 use crate::legacy::formats::gguf::Gguf;
 use crate::legacy::model::config::Config;
@@ -106,7 +107,7 @@ fn speculate(
     let begun = Instant::now();
     let (mut cycles, mut accepted_sum, mut verified) = (0usize, 0usize, 0usize);
     let (mut drafting, mut verifying, mut keeping) = (0.0, 0.0, 0.0);
-    let mut histogram = [0usize; BLOCK];
+    let mut histogram = [0usize; D_BLOCK];
     // Per tenth of the draft's probability: drafted tokens verified after an accepted prefix,
     // and how many of them the target accepted.
     let mut calibration = [(0usize, 0usize); 10];
@@ -190,7 +191,7 @@ fn verify_test(engine: &mut Engine<'_>, prompt: &[u32], generated: &[u32], vocab
     let (mut cycles, mut accepted_sum) = (0usize, 0usize);
     while kept.len() < generated.len() {
         let i = kept.len() - 1;
-        let length = lengths[cycles % lengths.len()].min(BLOCK - 1);
+        let length = lengths[cycles % lengths.len()].min(D_BLOCK - 1);
         let mut draft: Vec<u32> = (1..=length).map(|k| generated.get(i + k).copied().unwrap_or(0)).collect();
         if cycles % 4 != 3 && length > 0 {
             let wrong = (cycles * 5 + 2) % length;

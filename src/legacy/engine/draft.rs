@@ -7,44 +7,13 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use bytemuck::{Pod, Zeroable};
 
 use super::weights::{Source, Weights};
-use super::{Engine, MAX_ROWS, Step, VERIFY_ROWS};
+use super::{Engine, MAX_ROWS, VERIFY_ROWS};
+use crate::domain::kernel::kernel_abi_types::{D_BLOCK, D_EMBD, D_GROUPS, D_HEAD, D_KV, D_Q_PER_KV, D_TAPS, D_TOP, DraftRow, DraftStep, Step};
 use crate::legacy::formats::quant::{GgmlType, dequantize, quantize_q8_0};
 use crate::legacy::formats::safetensors::Safetensors;
 use crate::legacy::gpu::{Bind, Buffer, Commands, Launch};
-
-/// Rows of a draft block: the anchor, then the positions it proposes.
-pub const BLOCK: usize = 8;
-/// Candidates kept per position.
-const TOP: usize = 16;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct DraftStep {
-    layer: u32,
-    layers: u32,
-    context: u32,
-    side: u32,
-    accumulate: u32,
-    heads: u32,
-    stride: u32,
-    window: u32,
-    eps: f32,
-    scale: f32,
-    unused0: u32,
-    unused1: u32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Default, Pod, Zeroable)]
-struct DraftRow {
-    slot: u32,
-    pos: u32,
-    first: u32,
-    unused: u32,
-}
 
 /// The name of the draft's vocabulary head among its weights.
 const HEAD: &str = "head.weight";
@@ -53,8 +22,8 @@ const HEAD: &str = "head.weight";
 /// softmax, before the selector's transitions).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Proposal {
-    pub tokens: [u32; BLOCK - 1],
-    pub probabilities: [f32; BLOCK - 1],
+    pub tokens: [u32; D_BLOCK - 1],
+    pub probabilities: [f32; D_BLOCK - 1],
 }
 
 /// The threshold of `Proposal::budget` for a verify cycle of `streams` streams. Below 8, the
@@ -128,11 +97,14 @@ impl DraftConfig {
             window: int(&c, "sliding_window")?,
             rank: int(d, "selector_rank")?,
         };
-        ensure!(int(d, "block_size")? == BLOCK, "the draft's block is not {BLOCK} rows");
-        ensure!(int(d, "selector_top_k")? == TOP, "the selector does not keep {TOP} candidates");
-        ensure!(int(d, "conv_kernel_size")? == 2 && int(d, "conv_group_size")? == 16, "the kernels take two-tap convolutions in groups of 16");
+        ensure!(int(d, "block_size")? == D_BLOCK, "the draft's block is not {D_BLOCK} rows");
+        ensure!(int(d, "selector_top_k")? == D_TOP, "the selector does not keep {D_TOP} candidates");
         ensure!(
-            config.embd == 2048 && config.head == 128 && config.kv_heads == 2 && config.heads == 16,
+            int(d, "conv_kernel_size")? == D_TAPS && int(d, "conv_group_size")? == D_EMBD / D_GROUPS,
+            "the kernels take two-tap convolutions in groups of 16"
+        );
+        ensure!(
+            config.embd == D_EMBD && config.head == D_HEAD && config.kv_heads == D_KV / D_HEAD && config.heads == D_Q_PER_KV * D_KV / D_HEAD,
             "kernels/draft.metal takes 2048 wide rows, 16 query heads and 2 key-value heads of 128"
         );
         Ok(config)
@@ -271,13 +243,13 @@ impl Draft {
             gate: floats(engine, v * config.ffn)?,
             up: floats(engine, v * config.ffn)?,
             logits: floats(engine, v * head_rows)?,
-            top_index: floats(engine, v * TOP)?,
-            top_value: floats(engine, v * TOP)?,
+            top_index: floats(engine, v * D_TOP)?,
+            top_value: floats(engine, v * D_TOP)?,
             log_sum: floats(engine, v)?,
             select: floats(engine, v * config.rank)?,
             predecessor,
             successor,
-            anchor_rows: engine.gpu().buffer(v / BLOCK * config.rank * 2)?,
+            anchor_rows: engine.gpu().buffer(v / D_BLOCK * config.rank * 2)?,
             chosen: floats(engine, v)?,
             chosen_probability: floats(engine, v)?,
             rows: engine.gpu().buffer(v * size_of::<DraftRow>())?,
@@ -404,20 +376,20 @@ impl Draft {
     /// token after the last one ingested for the slot. Each proposal comes with the draft's
     /// probability of each of its tokens.
     pub fn propose(&mut self, engine: &Engine<'_>, requests: &[(usize, u32)]) -> Result<Vec<Proposal>> {
-        let n = requests.len() * BLOCK;
-        ensure!(n <= VERIFY_ROWS, "a draft runs up to {} blocks at once", VERIFY_ROWS / BLOCK);
+        let n = requests.len() * D_BLOCK;
+        ensure!(n <= VERIFY_ROWS, "a draft runs up to {} blocks at once", VERIFY_ROWS / D_BLOCK);
         let e = self.config.embd;
         {
             let h = self.h.as_mut_slice::<f32>();
             let rows = self.rows.as_mut_slice::<DraftRow>();
             for (b, &(slot, anchor)) in requests.iter().enumerate() {
-                ensure!(self.filled[slot] + BLOCK <= self.context, "the draft's cache of slot {slot} is full");
-                engine.embedding(anchor, &mut h[b * BLOCK * e..(b * BLOCK + 1) * e])?;
-                for r in 0..BLOCK {
+                ensure!(self.filled[slot] + D_BLOCK <= self.context, "the draft's cache of slot {slot} is full");
+                engine.embedding(anchor, &mut h[b * D_BLOCK * e..(b * D_BLOCK + 1) * e])?;
+                for r in 0..D_BLOCK {
                     if r > 0 {
-                        h[(b * BLOCK + r) * e..(b * BLOCK + r + 1) * e].copy_from_slice(&self.mask_row);
+                        h[(b * D_BLOCK + r) * e..(b * D_BLOCK + r + 1) * e].copy_from_slice(&self.mask_row);
                     }
-                    rows[b * BLOCK + r] = DraftRow { slot: slot as u32, pos: (self.filled[slot] + r) as u32, first: (b * BLOCK) as u32, unused: 0 };
+                    rows[b * D_BLOCK + r] = DraftRow { slot: slot as u32, pos: (self.filled[slot] + r) as u32, first: (b * D_BLOCK) as u32, unused: 0 };
                 }
             }
         }
@@ -460,9 +432,9 @@ impl Draft {
         Ok((0..requests.len())
             .map(|b| {
                 let mut path = Proposal::default();
-                for k in 0..BLOCK - 1 {
-                    path.tokens[k] = self.head_ids[chosen[b * (BLOCK - 1) + k] as usize];
-                    path.probabilities[k] = probability[b * (BLOCK - 1) + k];
+                for k in 0..D_BLOCK - 1 {
+                    path.tokens[k] = self.head_ids[chosen[b * (D_BLOCK - 1) + k] as usize];
+                    path.probabilities[k] = probability[b * (D_BLOCK - 1) + k];
                 }
                 path
             })

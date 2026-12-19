@@ -3,6 +3,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
+#include "abi.h"
+
 // One 8x8 simdgroup matrix is spread over the 32 lanes of a SIMD group: a lane owns two
 // adjacent elements, M[row][col] and M[row][col + 1]. The layout below is the one
 // `quatuor lab device` probes on the GPU.
@@ -31,17 +33,6 @@ __attribute__((always_inline)) inline void mma(thread float2 &c, vec<TA, 2> a, v
     simdgroup_multiply_accumulate(D, A, B, C);
     c = reinterpret_cast<thread float2 &>(D.thread_elements());
 }
-
-// The plan of a grouped expert product (model.metal, moe_count to moe_place): [0] the active
-// experts, then for each its expert, the first entry of its pairs in the list and their
-// count, then that list of pair indices (pair t * used + k is the k-th expert of row t).
-constant constexpr uint PLAN_EXPERTS = 1, PLAN_START = 257, PLAN_COUNT = 513, PLAN_PAIRS = 769;
-
-// The pairs of one tile of expert_stage (column.metal), listed by moe_scan.
-constant constexpr uint TILE_PAIRS = 32;
-// The tiles of THIN_PAIRS pairs or fewer, which expert_thin multiplies pair by pair
-// (measured: 2, 4 and 8 within 2 % of each other on verify cycles).
-constant constexpr uint THIN_PAIRS = 4;
 
 inline float half_at(device const uchar *p) {
     return float(as_type<half>(ushort(ushort(p[0]) | (ushort(p[1]) << 8))));

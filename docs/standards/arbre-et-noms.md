@@ -109,7 +109,7 @@ mod test;
 - Dans un crate binaire, rustc signale un élément `pub` inutilisé. Une exportation morte casse donc le build.
 - Aucune réexportation : la lint clippy `pub_use` refuse `pub use`. Raison : chaque élément a un seul chemin.
 - Une `macro_rules!` s'importe par chemin d'une seule façon : `pub(crate) use <macro>;` juste après sa définition, dans son `_macro.rs` (`pub(crate) use error_codes;`). Ce n'est pas une réexportation : la macro n'a pas d'autre chemin.
-- Les champs de structure sont privés.
+- Les champs de structure sont privés. Exception : les structures de `abi!` ont des champs `pub`, car ce sont des octets de paramètres partagés avec les noyaux ([noyaux.md](noyaux.md)).
 - Un type réparti sur plusieurs fichiers d'un même dossier déclare ses champs `pub(super)`. Cela vaut seulement pour les `blocks/` de la cible et du brouillon.
 - Le contrôle `structure` refuse un `impl` d'un type hors de son propre dossier, sauf dans `blocks/`.
 - `GpuPending` et `GpuSettled` ont des constructeurs privés. Seul `services/infrastructure/gpu/` peut les créer ([chemin-chaud.md](chemin-chaud.md)).

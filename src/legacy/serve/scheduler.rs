@@ -19,7 +19,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
-use crate::legacy::engine::draft::{BLOCK, Draft, DraftSnapshot, default_threshold};
+use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::draft::{Draft, DraftSnapshot, default_threshold};
 use crate::legacy::engine::{Engine, Heads, MAX_ROWS, Snapshot};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -149,7 +150,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
     /// touched before the first client waits on them.
     pub fn warm(&mut self, prompt: Vec<u32>) -> Result<()> {
         let (events, receiver) = std::sync::mpsc::channel();
-        self.admit(Job { prompt, head: 0, max_tokens: 2 * BLOCK, events, received: Instant::now() })?;
+        self.admit(Job { prompt, head: 0, max_tokens: 2 * D_BLOCK, events, received: Instant::now() })?;
         while self.slots[0].is_some() {
             self.read()?;
             self.write()?;
@@ -187,7 +188,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
 
     /// Puts `job` in a free slot, from the longest prefix of its prompt whose state is kept.
     fn admit(&mut self, job: Job) -> Result<()> {
-        let fits = !job.prompt.is_empty() && job.prompt.len() + BLOCK < self.context;
+        let fits = !job.prompt.is_empty() && job.prompt.len() + D_BLOCK < self.context;
         if !fits {
             let message = format!("the prompt has {} tokens; a slot holds {} positions", job.prompt.len(), self.context);
             drop(job.events.send(Event::Error(message)));
@@ -372,7 +373,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
         let proposals = self.draft.propose(self.engine, &requests)?;
         let threshold = self.threshold.unwrap_or_else(|| default_threshold(requests.len()));
         let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens[..p.budget(threshold)]).collect();
-        let mut rows = Vec::with_capacity(requests.len() * BLOCK);
+        let mut rows = Vec::with_capacity(requests.len() * D_BLOCK);
         for (&(slot, next), proposal) in requests.iter().zip(&proposals) {
             rows.push((slot, next));
             rows.extend(proposal.iter().map(|&t| (slot, t)));
@@ -419,7 +420,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
         let mut gone = !text.is_empty() && stream.job.events.send(Event::Text(text)).is_err();
         let finish = if stop.is_some_and(|s| s < take) {
             Some(Finish::Stop)
-        } else if stream.produced >= stream.job.max_tokens || self.engine.history(slot).len() + BLOCK + 1 > self.context {
+        } else if stream.produced >= stream.job.max_tokens || self.engine.history(slot).len() + D_BLOCK + 1 > self.context {
             Some(Finish::Length)
         } else {
             None
