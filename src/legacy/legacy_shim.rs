@@ -67,7 +67,6 @@ impl LegacyShim {
         self.files.append_line(&FilePath::new(path.to_path_buf()), line).map_err(Self::into_anyhow)
     }
 
-    /// An `AppError` that crosses V1 code: `convert` gives it back unchanged.
     /// The clock, for the engine's profile.
     pub fn clock(&self) -> Arc<dyn ClockServiceInterface> {
         Arc::clone(&self.clock)
@@ -82,6 +81,7 @@ impl LegacyShim {
         Ok(Some(GpuRecorderService::new(writer)))
     }
 
+    /// An `AppError` that crosses V1 code: `convert` gives it back unchanged.
     pub fn into_anyhow(error: AppError) -> anyhow::Error {
         anyhow::Error::new(LegacyFailure(error))
     }

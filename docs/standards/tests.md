@@ -66,13 +66,14 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Le port d'adaptateur et le port de service d'un autre outil de la zone C | `Mock<Outil>Infrastructure`, `Mock<Outil>Service` (`MockConsoleService`, `MockClockService`, `MockFilesService`) : attentes exactes | `mockall::mock!` |
 | `ApiRouteInterface` | `MockApiRoute` : attentes exactes | `mockall::mock!` |
 | `HttpExchangeInterface` | `HttpExchangeMock` : statut, en-têtes et octets capturés | à la main |
+| `FileWriterServiceInterface` | `FileWriterMock` : lignes et vidages capturés, dans l'ordre | à la main |
 | `MappedRegionInterface` | `MappedRegionMock`, sur un `Vec<u8>` | à la main |
 
 - Un port de la zone C a un double `mockall::mock!`. `mockall` nomme le double `Mock<Nom>`.
 - Un double s'écrit à la main dans deux cas seulement :
   - un port statique ou générique, comme le GPU (types associés, tranches `Bind` empruntées) ;
-  - un faux qui sert des données : le rejeu, les manifestes, une région mappée, un échange HTTP.
-- Les doubles d'un outil vivent dans le `test/` de son service, dans un seul `<outil>_mock.rs`. Le fichier contient deux `mock!` : le port d'adaptateur, pour le test du service, et le port de service, pour les tests des consommateurs.
+  - un faux qui sert ou capture des données : le rejeu, les manifestes, une région mappée, un échange HTTP, les lignes de l'enregistreur.
+- Les doubles d'un outil vivent dans le `test/` de son service, dans un seul `<outil>_mock.rs`. Le fichier contient un `mock!` par port d'adaptateur, pour le test du service, et un double par port de service, pour les tests des consommateurs. Exemple : `files_mock.rs` a `MockFilesInfrastructure`, `MockFileWriterInfrastructure`, `MockFilesService`, et le faux `FileWriterMock`.
 - Un test fixe des attentes exactes : `.with(eq(…))` pour chaque argument, `.times(n)` pour chaque appel attendu. Un double sans attente refuse tout appel.
 - Un test échoue donc sur un appel inattendu, un mauvais argument ou un appel manquant. Exemple : `a_failure_prints_its_block_report_and_exits_with_1` échoue quand le rapport imprimé change, ou quand un autre texte s'y ajoute.
 - Un double peut utiliser `RefCell`, `Cell`, `Mutex` et `RwLock` dans un dossier `test/`. La règle `No.Interior.Mutability` les refuse ailleurs. Raison : `mock!` enregistre les appels derrière un `std::sync::Mutex`.

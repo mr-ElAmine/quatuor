@@ -75,8 +75,8 @@ pub struct GpuService<A: GpuInfrastructureInterface> {
 }
 ```
 
-- Les méthodes sont `commands`, `dispatch`, `send`, `finish`, `commit`, `settle`, `max_threads`, `floats`, `read`, `write` et `dispatch_lab`.
-- Les trois modes de mesure sont des champs `Option`. Raison : un seul type en production. Le coût est une branche prévisible par dispatch.
+- Les méthodes sont `commands`, `dispatch`, `send`, `finish`, `commit`, `settle`, `max_threads`, `buffer`, `floats`, `buffer_from`, `buffer_length`, `read`, `write`, `device` et `dispatch_lab`.
+- Les trois modes de mesure sont des champs `Option`. Raison : un seul type en production. Le coût est une branche prévisible par dispatch. `profile` et `skip` les changent, `profiling` dit si le profil tourne, `recorder` donne l'enregistreur aux événements de jetons.
 - Les deux tables et le tampon de nom ont une taille fixe. Raison : la zone B refuse toute allocation, `GpuService::new` compris. Le plus long nom de noyau a 32 octets. Un test vérifie que chaque nom arrive entier à l'adaptateur.
 
 ### `dispatch`
