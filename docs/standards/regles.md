@@ -1,6 +1,6 @@
 # Règles
 
-Ce standard donne chaque niveau de lint avec sa raison, les interdits de `clippy.toml`, les 49 règles ast-grep, les contrôles xtask, cargo-deny, cargo-shear, jscpd et les contrôles de suppression et de vocabulaire.
+Ce standard donne chaque niveau de lint avec sa raison, les interdits de `clippy.toml`, les 50 règles ast-grep, les contrôles xtask, cargo-deny, cargo-shear, jscpd et les contrôles de suppression et de vocabulaire.
 
 `make check` lance tous ces contrôles, dans l'ordre donné par [espace-de-travail.md](espace-de-travail.md).
 
@@ -118,11 +118,12 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 | `disallowed-methods` | `std::thread::available_parallelism` | Le pool de `rayon` possède le nombre de threads | `ParallelServiceInterface` |
 | `disallowed-methods` | `std::mem::transmute` | Les conversions d'octets passent par `bytemuck` | `bytemuck::cast_slice`, `bytes_of` |
 | `disallowed-methods` | `std::panic::catch_unwind` | Aucune récupération de panique | Une `AppError` |
-| `disallowed-types` | `std::cell::RefCell`, `Cell`, `OnceCell` | Propriété par `&mut` ; une table paresseuse est un `Option` | `&mut self` |
+| `disallowed-types` | `std::cell::OnceCell` | Propriété par `&mut` ; une table paresseuse est un `Option` | `&mut self` |
 | `disallowed-types` | `std::sync::OnceLock`, `LazyLock` | Aucun état global | Un paramètre de constructeur |
-| `disallowed-types` | `std::sync::Mutex`, `RwLock` | Un seul thread GPU ; les canaux relient les threads | La file de jobs |
 | `disallowed-types` | `std::rc::Rc` | Un seul propriétaire par valeur | La propriété directe, ou `Arc` pour un service partagé |
 | `disallowed-macros` | `std::thread_local` | Aucun état global | Un paramètre de constructeur |
+
+`RefCell`, `Cell`, `Mutex` et `RwLock` ne sont pas dans `clippy.toml`. Raison : `mockall::mock!` produit un `std::sync::Mutex`, et `disallowed-types` n'exempte pas les tests. La règle ast-grep `No.Interior.Mutability` les refuse hors des dossiers `test/`.
 
 `std::env::var` n'est pas dans `clippy.toml`. Raison : clippy analyse aussi `builder/main.rs`, qui lit `OUT_DIR` et `QUATUOR_METAL`. Dans `src/`, la règle ast-grep `No.Std.Env` refuse tout chemin `std::env`.
 
@@ -147,7 +148,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 
 **Temporaire (migration).** Les règles ignorent `src/legacy/**` jusqu'à la fin de la migration.
 
-### Les propriétaires (28 règles)
+### Les propriétaires (29 règles)
 
 | Règle | Refuse | Correction |
 | --- | --- | --- |
@@ -179,6 +180,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 | `No.Std.Process` | `std::process`, partout | Rendez une `AppError` ; `main` rend l'`ExitCode`. |
 | `No.Std.Env` | `std::env`, partout dans `src/` | Déclarez la valeur dans le schéma clap de la commande, puis passez-la en réglage à son propriétaire. |
 | `No.Include.Bytes` | `include_bytes!` et `include_str!` hors de l'adaptateur `objc2_metal` | Lisez un fichier par `FilesServiceInterface`. |
+| `No.Interior.Mutability` | `std::cell::RefCell`, `Cell`, `std::sync::Mutex` et `RwLock` hors de `**/test/**` | Passez l'état par `&mut self`, et les messages entre threads par la file de jobs. Seul un double de test enregistre ses appels ainsi. |
 
 ### L'architecture (10 règles)
 
@@ -213,7 +215,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 | `Test.Live.Ignored` | `**/*_live_test.rs` | Une fonction de test sans `#[ignore]` | Ajoutez `#[ignore]`. |
 | `Test.Location` | `src/**`, sauf `**/test/**` | `#[test]`, `#[rstest]`, `proptest!`, `mock!`, `automock` | Placez le test ou le double dans le dossier `test/` du sujet. |
 
-Total : 28 + 10 + 11 = 49 règles.
+Total : 29 + 10 + 11 = 50 règles.
 
 ### Ajouter ou changer une règle
 

@@ -76,7 +76,9 @@ Un propriétaire unique vaut aussi pour les concepts :
 
 ## Aucune mutabilité intérieure
 
-- `RefCell`, `Cell`, `OnceCell`, `OnceLock`, `LazyLock`, `Mutex`, `RwLock` et `Rc` sont interdits partout.
+- Le code de production n'a aucune mutabilité intérieure : `RefCell`, `Cell`, `OnceCell`, `OnceLock`, `LazyLock`, `Mutex`, `RwLock` et `Rc` y sont interdits.
+- clippy refuse `OnceCell`, `OnceLock`, `LazyLock`, `Rc` et `thread_local!` partout (`disallowed-types`, `disallowed-macros`).
+- La règle ast-grep `No.Interior.Mutability` refuse `RefCell`, `Cell`, `Mutex` et `RwLock` hors des dossiers `test/`. Raison : un double `mockall` enregistre ses appels derrière un `Mutex` ([tests.md](tests.md)).
 - Un état qui change passe par `&mut self`. Un état rempli au premier usage est un `Option`, rempli par `&mut self`.
 - Raison : un seul thread pilote le GPU. Entre threads, la file de jobs transmet les messages.
 
@@ -134,7 +136,8 @@ impl Threshold {
 - Il construit les outils une fois. Il construit `GpuService<Objc2MetalInfrastructure>` une fois par commande.
 - C'est le seul fichier qui nomme un type d'adaptateur. `No.Tool.Crossing` refuse `crate::infrastructure` hors de `configuration/`.
 - Raison : Rust n'a pas d'injection de dépendances à l'exécution. Le compilateur vérifie un câblage explicite.
-- `src/main.rs` construit `AppContainer`, lance `CliRootEntrypoint` et rend un `ExitCode` ([erreurs.md](erreurs.md)).
+- `src/main.rs` construit `AppContainer`, lance `CliRootEntrypoint` et rend le `ExitCode` de `AppContainer::exit_code` ([erreurs.md](erreurs.md)).
+- **Temporaire (migration).** Tant que `src/legacy/` existe, `main.rs` lance la CLI de V1 par `LegacyShim::run`, que la racine construit avec les outils `clock` et `files`.
 
 ## Les réglages
 

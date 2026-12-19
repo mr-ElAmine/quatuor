@@ -84,7 +84,7 @@ Un fichier s'appelle `<sujet>[_<partie>]_<rôle>.rs`. Le rôle vient d'une liste
   - `health_route.rs` contient `HealthRoute`.
 - Un port d'adaptateur s'appelle `<Outil>InfrastructureInterface`. Un port de service s'appelle `<Sujet>ServiceInterface`.
 - Un adaptateur s'appelle `<Lib>Infrastructure` : `Objc2MetalInfrastructure`, `RayonInfrastructure`.
-- Un double s'appelle `<Sujet>Mock` : `ConsoleServiceMock`, `GpuReplayMock`.
+- Un double écrit à la main s'appelle `<Sujet>Mock` : `GpuReplayMock`. `mockall::mock!` nomme le sien `Mock<Nom>` : `mock! { pub ConsoleService {} … }` donne `MockConsoleService`.
 - Un code d'erreur commence par le sujet de son propriétaire, en majuscules : `gpu_error_code.rs` déclare `GPU_…` ([erreurs.md](erreurs.md)).
 - Les identifiants sont en anglais et en ASCII. La lint `non_ascii_idents` refuse le reste.
 
@@ -108,6 +108,7 @@ mod test;
 - Un fichier expose seulement ce que d'autres modules utilisent.
 - Dans un crate binaire, rustc signale un élément `pub` inutilisé. Une exportation morte casse donc le build.
 - Aucune réexportation : la lint clippy `pub_use` refuse `pub use`. Raison : chaque élément a un seul chemin.
+- Une `macro_rules!` s'importe par chemin d'une seule façon : `pub(crate) use <macro>;` juste après sa définition, dans son `_macro.rs` (`pub(crate) use error_codes;`). Ce n'est pas une réexportation : la macro n'a pas d'autre chemin.
 - Les champs de structure sont privés.
 - Un type réparti sur plusieurs fichiers d'un même dossier déclare ses champs `pub(super)`. Cela vaut seulement pour les `blocks/` de la cible et du brouillon.
 - Le contrôle `structure` refuse un `impl` d'un type hors de son propre dossier, sauf dans `blocks/`.

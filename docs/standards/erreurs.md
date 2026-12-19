@@ -22,7 +22,7 @@ pub struct ErrorCode { name: &'static str, owner: &'static str }
 - `AppError` est un seul pointeur. Raison : `Result<T, AppError>` reste petit sur le chemin chaud.
 - `AppError::new(code, message)` crée une erreur.
 - `.public(kind)` rend l'erreur lisible par un client HTTP. `PublicKind` a deux valeurs : `InvalidRequest` (400) et `NotFound` (404). Rien d'autre n'est public.
-- `code()` rend le code. `public_message()` rend le message public, s'il existe.
+- `code()` rend le code. Il existe sous `#[cfg(test)]` seulement, car aucune sortie ne montre un code. `public_message()` rend le message public, s'il existe.
 - `report_inline()` et `report_block()` rendent les deux formes de rapport (voir plus bas).
 
 ### Aucune implémentation de `std::error::Error`
@@ -86,12 +86,16 @@ error_codes! { GPU_PIPELINE_FAILED, GPU_THREADS_EXCEEDED }
 ```
 
 - Pour chaque nom, la macro produit `pub const NAME: ErrorCode = ErrorCode { name: "NAME", owner: module_path!() };`.
-- Elle produit aussi `pub const ALL: &[ErrorCode]`, la liste des codes du fichier.
+- Elle produit aussi `pub const ALL: &[ErrorCode]`, la liste des codes du fichier, sous `#[cfg(test)]`. Raison : seul le test du registre lit la liste, et rustc refuse une constante inutilisée.
+- Les champs de `ErrorCode` sont publics, car la macro construit la valeur dans le module du propriétaire.
 - La règle `No.Manual.Error.Code` refuse un littéral `ErrorCode { … }` hors de `error_codes_macro.rs`.
 
 ### Où vit un code
 
 - Un code appartient au module qui détecte l'échec.
+- Un adaptateur qui détecte un échec déclare son code dans le dossier de son outil : `infrastructure/<outil>/<outil>_error_code.rs`. `infrastructure/infrastructure_error_code.rs` le liste. Raison : la couche `infrastructure/` ne peut pas importer `application/`. Le code ne dépend pas de la bibliothèque : chaque adaptateur de l'outil l'utilise.
+- Un service qui détecte un échec déclare son code dans son propre dossier : `application/services/<…>/<sujet>_error_code.rs`. `application/application_error_code.rs` le liste.
+- Un outil peut avoir les deux fichiers. Exemple : l'adaptateur `objc2_metal` détecte `GPU_PIPELINE_FAILED`, et `GpuService` détecte `GPU_THREADS_EXCEEDED`. Les deux fichiers s'appellent `gpu_error_code.rs` et donnent le préfixe `GPU_`. Le test du registre garde les noms uniques.
 - Un use case qui propage seulement ne déclare aucun code.
 - Un code commence par le sujet de son propriétaire, en majuscules : `gpu_error_code.rs` donne `GPU_`, `chat_completion_error_code.rs` donne `CHAT_COMPLETION_`.
 
@@ -103,6 +107,7 @@ error_codes! { GPU_PIPELINE_FAILED, GPU_THREADS_EXCEEDED }
   - `entrypoints/entrypoints_error_code.rs` ;
   - `configuration/configuration_error_code.rs`.
 - `configuration/app_error_code.rs` est le registre unique. Il liste les couches, domaine compris.
+- Les agrégateurs et le registre sont déclarés `#[cfg(test)] pub mod …;` dans leur `mod.rs`. Raison : seul le test du registre les lit.
 - `configuration/container/test/app_container_unit_test.rs` échoue quand :
   - un nom de code se répète ;
   - un nom ne commence pas par le sujet de son propriétaire ;
@@ -115,16 +120,22 @@ error_codes! { GPU_PIPELINE_FAILED, GPU_THREADS_EXCEEDED }
 
 ### Les propriétaires de codes
 
+Les chemins partent de `src/`. `services/` et `usecases/` sont dans `application/`. Une ligne `infrastructure/<outil>/` porte les échecs que l'adaptateur détecte ; une ligne `services/infrastructure/<outil>/` porte ceux que le service détecte.
+
 | Fichier propriétaire | Codes |
 | --- | --- |
-| `services/infrastructure/gpu/gpu_error_code.rs` | `GPU_DEVICE_MISSING`, `GPU_LIBRARY_FAILED`, `GPU_KERNEL_MISSING`, `GPU_PIPELINE_FAILED`, `GPU_BUFFER_FAILED`, `GPU_COMMANDS_FAILED`, `GPU_EXECUTION_FAILED`, `GPU_THREADS_EXCEEDED`, `GPU_TIMER_FAILED`, `GPU_RECORD_FAILED` |
-| `services/infrastructure/mmap/mmap_error_code.rs` | `MMAP_OPEN_FAILED`, `MMAP_ADVICE_FAILED` |
-| `services/infrastructure/gguf/gguf_error_code.rs` | `GGUF_MAGIC_INVALID`, `GGUF_FORMAT_INVALID`, `GGUF_KEY_MISSING`, `GGUF_TENSOR_MISSING`, `GGUF_SHARD_INVALID` |
-| `services/infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_INVALID`, `TENSOR_FILE_TENSOR_MISSING` |
-| `services/infrastructure/tokenizer/tokenizer_error_code.rs` | `TOKENIZER_MODEL_UNSUPPORTED`, `TOKENIZER_VOCABULARY_INVALID`, `TOKENIZER_ENCODE_FAILED` |
-| `services/infrastructure/server/server_error_code.rs` | `SERVER_LISTEN_FAILED`, `SERVER_IO_FAILED` |
-| `services/infrastructure/files/files_error_code.rs` | `FILES_READ_FAILED`, `FILES_WRITE_FAILED` |
-| `services/infrastructure/console/console_error_code.rs` | `CONSOLE_WRITE_FAILED` |
+| `infrastructure/gpu/gpu_error_code.rs` | `GPU_DEVICE_MISSING`, `GPU_LIBRARY_FAILED`, `GPU_KERNEL_MISSING`, `GPU_PIPELINE_FAILED`, `GPU_BUFFER_FAILED`, `GPU_COMMANDS_FAILED`, `GPU_EXECUTION_FAILED`, `GPU_TIMER_FAILED` |
+| `services/infrastructure/gpu/gpu_error_code.rs` | `GPU_THREADS_EXCEEDED`, `GPU_RECORD_FAILED` |
+| `infrastructure/mmap/mmap_error_code.rs` | `MMAP_OPEN_FAILED`, `MMAP_ADVICE_FAILED` |
+| `infrastructure/gguf/gguf_error_code.rs` | `GGUF_MAGIC_INVALID`, `GGUF_FORMAT_INVALID` |
+| `services/infrastructure/gguf/gguf_error_code.rs` | `GGUF_KEY_MISSING`, `GGUF_TENSOR_MISSING`, `GGUF_SHARD_INVALID` |
+| `infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_INVALID` |
+| `services/infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_TENSOR_MISSING` |
+| `infrastructure/tokenizer/tokenizer_error_code.rs` | `TOKENIZER_VOCABULARY_INVALID`, `TOKENIZER_ENCODE_FAILED` |
+| `services/infrastructure/tokenizer/tokenizer_error_code.rs` | `TOKENIZER_MODEL_UNSUPPORTED` |
+| `infrastructure/server/server_error_code.rs` | `SERVER_LISTEN_FAILED`, `SERVER_IO_FAILED` |
+| `infrastructure/files/files_error_code.rs` | `FILES_READ_FAILED`, `FILES_WRITE_FAILED` |
+| `infrastructure/console/console_error_code.rs` | `CONSOLE_WRITE_FAILED` |
 | `services/journal/journal_error_code.rs` | `JOURNAL_ENCODE_FAILED` |
 | `services/model/model_config/model_config_error_code.rs` | `MODEL_CONFIG_INVALID` |
 | `services/model/target_file/target_file_error_code.rs` | `TARGET_FILE_TENSOR_INVALID` |
@@ -164,7 +175,7 @@ Un prompt trop long n'est pas une `AppError`. Le scheduler envoie le texte de V1
 | Cas | Code | Sortie |
 | --- | --- | --- |
 | Succès | 0 | `ExitCode::SUCCESS` |
-| Erreur d'une commande | 1 | `main` écrit `report_block()` sur stderr par la console. Si cette écriture échoue, `main` rend quand même 1. |
+| Erreur d'une commande | 1 | `main` passe le résultat à `AppContainer::exit_code`, qui écrit `report_block()` sur stderr par la console. Si cette écriture échoue, le code reste 1. |
 | Erreur d'usage clap, `--help`, `--version` | 2 ou 0 | clap écrit et sort lui-même, dans la bibliothèque |
 | Erreur fatale du scheduler dans `serve` | 1 | `work` rend l'erreur. L'adaptateur serveur débloque l'écoute et attend les threads de requête. Les requêtes en attente reçoivent `QUEUE_DROPPED`. `main` écrit `report_block()` et sort avec 1. |
 | Panique | 101 | Le crochet par défaut de Rust. Aucun crochet propre. |
@@ -193,7 +204,8 @@ Un prompt trop long n'est pas une `AppError`. Le scheduler envoie le texte de V1
 
 **Temporaire (migration).** `src/legacy/legacy_shim.rs` convertit les erreurs entre le code de V1 et le nouveau code :
 
-- `anyhow::Error` devient `AppError::new(LEGACY_FAILED, format!("{e:#}"))` ;
-- `AppError` devient `anyhow::Error::msg(e.report_inline())`.
+- `anyhow::Error` devient une `AppError` de code `LEGACY_FAILED`. Son message est le texte le plus externe, et le reste de la chaîne d'anyhow devient ses causes. `report_block()` écrit donc le bloc « Caused by: » de V1. La chaîne n'est jamais aplatie en une ligne.
+- `AppError` traverse le code de V1 dans un `anyhow::Error`, qui s'affiche comme `report_inline()`. Au retour, la frontière rend l'`AppError` d'origine, intacte.
+- Le code de V1 atteint les outils par la frontière : le journal de mesure lit l'heure par l'outil `clock` et ajoute sa ligne par l'outil `files`.
 
-Les textes restent ceux de V1. Ce fichier, le code `LEGACY_FAILED` et `anyhow` disparaissent avec `src/legacy/`.
+Les textes restent ceux de V1. Un test compare `report_block()` et `report_inline()` aux formes `Debug` et `{:#}` d'anyhow 1.0.105, pour plusieurs chaînes. Ce fichier, le code `LEGACY_FAILED` et `anyhow` disparaissent avec `src/legacy/`.

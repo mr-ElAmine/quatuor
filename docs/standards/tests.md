@@ -45,8 +45,8 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 - Les tests live tournent avec `cargo test --release -- --ignored --test-threads=1`. Raison : ils partagent le GPU.
 - Bibliothèques :
   - `rstest` pour les cas et les fixtures ;
-  - `proptest` pour les propriétés ;
   - `mockall` pour les doubles des ports de la zone C ;
+  - `proptest` pour les propriétés ;
   - `tempfile` pour les fichiers de sortie ;
   - `allocation-counter` pour G9 ;
   - `sha2` pour les hachages du rejeu ;
@@ -62,14 +62,21 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | `GpuInfrastructureInterface` | `GpuReplayMock` : mémoire de buffers paresseuse, relectures injectées | à la main |
 | `DecoderServiceInterface` | `DecoderScriptedMock` : jetons et propositions scriptés, appels enregistrés | à la main |
 | `TargetFileServiceInterface`, `DraftFileServiceInterface` | `TargetFileManifestMock`, `DraftFileManifestMock` : lus depuis `tests/model/*.manifest.json` ; `repack` et `dequantize` ne font rien, les lignes valent zéro | à la main |
-| Les autres ports de service de la zone C | `<Outil>ServiceMock` | `mockall::mock!` |
-| Les autres ports d'adaptateur | `<Outil>InfrastructureMock` | `mockall::mock!` |
-| `ApiRouteInterface`, `HttpExchangeInterface` | `ApiRouteMock`, `HttpExchangeMock` : statut, en-têtes et octets capturés | `mockall`, à la main |
+| Le port d'adaptateur et le port de service d'un autre outil de la zone C | `Mock<Outil>Infrastructure`, `Mock<Outil>Service` (`MockConsoleService`, `MockClockService`, `MockFilesService`) : attentes exactes | `mockall::mock!` |
+| `ApiRouteInterface` | `MockApiRoute` : attentes exactes | `mockall::mock!` |
+| `HttpExchangeInterface` | `HttpExchangeMock` : statut, en-têtes et octets capturés | à la main |
 | `MappedRegionInterface` | `MappedRegionMock`, sur un `Vec<u8>` | à la main |
 
-- Un double `mockall` vit dans le `test/` du service, comme `<outil>_service_mock.rs`, par `mock!`. Raison : le fichier du trait reste sans attribut de test.
+- Un port de la zone C a un double `mockall::mock!`. `mockall` nomme le double `Mock<Nom>`.
+- Un double s'écrit à la main dans deux cas seulement :
+  - un port statique ou générique, comme le GPU (types associés, tranches `Bind` empruntées) ;
+  - un faux qui sert des données : le rejeu, les manifestes, une région mappée, un échange HTTP.
+- Les doubles d'un outil vivent dans le `test/` de son service, dans un seul `<outil>_mock.rs`. Le fichier contient deux `mock!` : le port d'adaptateur, pour le test du service, et le port de service, pour les tests des consommateurs.
+- Un test fixe des attentes exactes : `.with(eq(…))` pour chaque argument, `.times(n)` pour chaque appel attendu. Un double sans attente refuse tout appel.
+- Un test échoue donc sur un appel inattendu, un mauvais argument ou un appel manquant. Exemple : `a_failure_prints_its_block_report_and_exits_with_1` échoue quand le rapport imprimé change, ou quand un autre texte s'y ajoute.
+- Un double peut utiliser `RefCell`, `Cell`, `Mutex` et `RwLock` dans un dossier `test/`. La règle `No.Interior.Mutability` les refuse ailleurs. Raison : `mock!` enregistre les appels derrière un `std::sync::Mutex`.
+- Les codes d'erreur des réponses scriptées vivent dans `src/test/error_code_fixture.rs` : `TEST_FAILED`, `TEST_CONTEXT`.
 - Les consommateurs importent le double du service depuis son dossier.
-- Les doubles du port GPU sont écrits à la main. Raison : `mockall` ne gère pas les types associés et les tranches empruntées de `Bind` de ce port.
 - Chaque port a au moins deux implémentations : la vraie et un double. Le contrôle `ports` le vérifie.
 
 ## Les tests unitaires qui portent le comportement de V1

@@ -54,7 +54,7 @@ DecoderService<A>                                  application/services/decoding
 ```
 
 - `DecoderService<A>` possède `GpuService<A>`. Il le prête à la cible et au brouillon pour chaque appel.
-- Chaque appel passe par `&mut self`, depuis le seul thread GPU. Aucun `Rc`, `RefCell` ni `Mutex`.
+- Chaque appel passe par `&mut self`, depuis le seul thread GPU. Aucun `Rc`, `RefCell` ni `Mutex` dans le code de production.
 - Les emprunts séparés des champs permettent `target.cycle(&mut self.gpu, &self.linear, …)`.
 - Les consommateurs du décodeur sont génériques sur `D: DecoderServiceInterface`. Le chemin chaud ne paie aucune vtable.
 
@@ -212,4 +212,4 @@ for slot in slots {
   - `cycle_end` après l'attente du cycle ;
   - `accept` par `record_accept(slot, tokens)`, appelé par `run`, `bench` et le scheduler aux places de V1.
 - Les lignes vont dans une écriture tamponnée de l'outil `files`, vidée à la sortie.
-- L'enregistreur change par `&mut GpuService`. Aucune mutabilité intérieure.
+- L'enregistreur change par `&mut GpuService`. Aucune mutabilité intérieure dans le code de production.

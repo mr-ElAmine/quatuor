@@ -102,7 +102,7 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 ### `files`
 
 - Le service lit, écrit, ajoute une ligne (le journal), liste un dossier trié (les fragments GGUF, le dossier du brouillon) et ouvre des écritures tamponnées (l'enregistreur).
-- `FilePath` (`domain/files/files_types.rs`) enveloppe un chemin UTF-8. Toute couche peut manipuler un chemin par ses méthodes (`join`, `parent`, `file_name`).
+- `FilePath` (`domain/files/files_types.rs`) enveloppe un `std::path::PathBuf`. Toute couche peut manipuler un chemin par ses méthodes (`join`, `parent`, `file_name`).
 - Les entrées et sorties sur un chemin (`exists`, `read_dir`, `metadata`, `canonicalize`) restent dans les adaptateurs `files` et `mmap`.
 - Un chemin ne se construit jamais en concaténant du texte avec `/`. Utilisez `FilePath::join`.
 
@@ -121,7 +121,7 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 | Le texte généré, vidé à chaque cycle | stdout | `run_use_case.rs` |
 | `request: {report_inline}` | stderr | `api_root_entrypoint.rs` |
 | Les sorties de `bench`, `inspect`, `tokenize`, `check`, `agree`, `reference` et `lab` | comme V1 | leurs use cases |
-| `Error: …` | stderr | `main.rs` |
+| `Error: …` | stderr | `app_container.rs` (`AppContainer::exit_code`, appelé par `main.rs`) |
 
 ### `clock`
 
@@ -182,7 +182,8 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 | `std::env` | Nulle part dans `src/`. `builder/` lit `OUT_DIR` et `QUATUOR_METAL`. | `No.Std.Env`, clippy `disallowed-methods` |
 | `std::process` | Nulle part | `No.Std.Process`, clippy `exit` |
 | `std::net` | Nulle part : `tiny_http` possède le socket | `No.Std.Net` |
-| `RefCell`, `Cell`, `OnceCell`, `OnceLock`, `LazyLock`, `Mutex`, `RwLock`, `Rc` | Nulle part | clippy `disallowed-types` |
+| `OnceCell`, `OnceLock`, `LazyLock`, `Rc` | Nulle part | clippy `disallowed-types` |
+| `RefCell`, `Cell`, `Mutex`, `RwLock` | Les dossiers `test/` seulement (les doubles) | `No.Interior.Mutability` |
 
 ## Les crates de l'application
 
@@ -215,7 +216,7 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 
 1. Choisissez la bibliothèque. Épinglez sa version exacte ([espace-de-travail.md](espace-de-travail.md)).
 2. Écrivez le port d'adaptateur, l'adaptateur, le service et le port de service, aux chemins du patron.
-3. Écrivez les doubles : `<Outil>InfrastructureMock` pour le test du service, `<Outil>ServiceMock` pour les tests des consommateurs ([tests.md](tests.md)).
+3. Écrivez les doubles dans `test/<outil>_mock.rs`, par `mockall::mock!` : `Mock<Outil>Infrastructure` pour le test du service, `Mock<Outil>Service` pour les tests des consommateurs ([tests.md](tests.md)).
 4. Ajoutez la règle de propriétaire `No.<Outil>.Library`, avec sa fixture, et sa ligne dans [regles.md](regles.md).
 5. Câblez l'adaptateur dans la racine de composition.
 6. Ajoutez la bibliothèque à `THIRD_PARTY_NOTICES.md`.

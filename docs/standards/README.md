@@ -17,7 +17,7 @@ Les règles qui ne plient jamais sont dans [AGENTS.md](../../AGENTS.md). Chaque 
 | [noyaux.md](noyaux.md) | Les noyaux Metal, les bibliothèques de production et de labo, `abi!`, la gate de l'IR |
 | [api.md](api.md) | Le contrat HTTP gardé de V1, les routes, les schémas, l'identité des octets |
 | [tests.md](tests.md) | Les sortes de tests, leurs places et leurs noms, les doubles, le rejeu, les tests live, les gates G0 à G9 |
-| [regles.md](regles.md) | Chaque lint et sa raison, les interdits de `clippy.toml`, les 49 règles ast-grep, les contrôles xtask, cargo-deny, cargo-shear, jscpd |
+| [regles.md](regles.md) | Chaque lint et sa raison, les interdits de `clippy.toml`, les 50 règles ast-grep, les contrôles xtask, cargo-deny, cargo-shear, jscpd |
 
 ## Vocabulaire
 
