@@ -63,7 +63,8 @@ impl KernelsIrCommand {
     /// The header the builder writes from the `abi!` invocation; the working tree's kernels include it.
     const ABI_HEADER: &str = "abi.h";
 
-    /// The builder's compiler options (`builder/metal_compiler.rs`), without its include folders and module cache.
+    /// The builder's compiler options (`builder/metal_compiler.rs`), without `-Werror`, its include folders and module
+    /// cache. The `v0.1.0` sources warn, and no warning option changes the IR.
     const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
 
     /// The diagnostic variants deleted by D4 (§9.2): the only V1 kernels the working tree may lack.

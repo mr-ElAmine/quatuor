@@ -146,7 +146,7 @@ struct F32 {
         }
     }
     template <class S>
-    COLUMN_INLINE static void eighth(threadgroup Shared &t, device const uint *wq, ushort meta, ushort e, thread S &sink) {
+    COLUMN_INLINE static void eighth([[maybe_unused]] threadgroup Shared &t, device const uint *wq, [[maybe_unused]] ushort meta, ushort e, thread S &sink) {
         for (ushort i = 4 * e; i < 4 * e + 4; ++i) {
             device const uint *w = wq + 8 * i * 32;
             const float4 w0 = float4(as_type<float>(w[0]), as_type<float>(w[32]), as_type<float>(w[64]), as_type<float>(w[96]));
@@ -181,7 +181,7 @@ struct BF16 {
         }
     }
     template <class S>
-    COLUMN_INLINE static void eighth(threadgroup Shared &t, device const uint *wq, ushort meta, ushort e, thread S &sink) {
+    COLUMN_INLINE static void eighth([[maybe_unused]] threadgroup Shared &t, device const uint *wq, [[maybe_unused]] ushort meta, ushort e, thread S &sink) {
         for (ushort i = 4 * e; i < 4 * e + 4; ++i) {
             device const uint *w = wq + 4 * i * 32;
             const uint u0 = w[0], u1 = w[32], u2 = w[64], u3 = w[96];
@@ -216,7 +216,7 @@ struct Q8_0 {
         }
     }
     template <class S>
-    COLUMN_INLINE static void eighth(threadgroup Shared &t, device const uint *wq, ushort meta, ushort e, thread S &sink) {
+    COLUMN_INLINE static void eighth([[maybe_unused]] threadgroup Shared &t, device const uint *wq, [[maybe_unused]] ushort meta, ushort e, thread S &sink) {
         const float d = float(as_type<half2>(wq[(e / 2) * 32])[e % 2]);
         for (ushort i = 0; i < 4; ++i) {
             const uint c0 = wq[(4 + 8 * e + 2 * i) * 32], c1 = wq[(4 + 8 * e + 2 * i + 1) * 32];
@@ -260,7 +260,7 @@ struct Q4K {
     }
     // Sub-block e holds the low nibbles (e even) or the high nibbles (e odd) of codes 8 (e / 2) ..
     template <class S>
-    COLUMN_INLINE static void eighth(threadgroup Shared &t, device const uint *wq, ushort meta, ushort e, thread S &sink) {
+    COLUMN_INLINE static void eighth([[maybe_unused]] threadgroup Shared &t, device const uint *wq, [[maybe_unused]] ushort meta, ushort e, thread S &sink) {
         const float2 dm = float2(as_type<half2>(wq[0]));
         const float2 sm = k_scale_min(wq[32], wq[64], wq[96], e);
         const float sc = dm.x * sm.x, mn = dm.y * sm.y;
@@ -314,7 +314,7 @@ struct Q5K {
         }
     }
     template <class S>
-    COLUMN_INLINE static void eighth(threadgroup Shared &t, device const uint *wq, ushort meta, ushort e, thread S &sink) {
+    COLUMN_INLINE static void eighth([[maybe_unused]] threadgroup Shared &t, device const uint *wq, [[maybe_unused]] ushort meta, ushort e, thread S &sink) {
         const float2 dm = float2(as_type<half2>(wq[0]));
         const float2 sm = k_scale_min(wq[32], wq[64], wq[96], e);
         const float sc = dm.x * sm.x, mn = dm.y * sm.y;

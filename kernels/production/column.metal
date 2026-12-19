@@ -408,10 +408,10 @@ COLUMN_INLINE void frag_step(thread simdgroup_float8x8 (&c)[RB][4], device const
 
 template <class F, int RB>
 kernel void column_frag(device const uint *codes [[buffer(0)]],
-                        device const ushort *meta [[buffer(1)]],
+                        [[maybe_unused]] device const ushort *meta [[buffer(1)]],
                         device const float *x [[buffer(2)]],
                         device float *y [[buffer(3)]],
-                        device const uint *route [[buffer(4)]],
+                        [[maybe_unused]] device const uint *route [[buffer(4)]],
                         constant ColumnParams &p [[buffer(5)]],
                         threadgroup float *shared [[threadgroup(0)]],
                         uint2 tg [[threadgroup_position_in_grid]],
@@ -561,14 +561,14 @@ struct Q8_0H {
 // not change), the products summed in float.
 template <class F, int RB>
 kernel void column_frag_h(device const uint *codes [[buffer(0)]],
-                          device const ushort *meta [[buffer(1)]],
+                          [[maybe_unused]] device const ushort *meta [[buffer(1)]],
                           device const float *x [[buffer(2)]],
                           device float *y [[buffer(3)]],
-                          device const uint *route [[buffer(4)]],
+                          [[maybe_unused]] device const uint *route [[buffer(4)]],
                           constant ColumnParams &p [[buffer(5)]],
                           threadgroup float *shared [[threadgroup(0)]],
                           uint2 tg [[threadgroup_position_in_grid]],
-                          ushort tid [[thread_index_in_threadgroup]],
+                          [[maybe_unused]] ushort tid [[thread_index_in_threadgroup]],
                           ushort sg [[simdgroup_index_in_threadgroup]],
                           ushort sgs [[simdgroups_per_threadgroup]],
                           ushort lane [[thread_index_in_simdgroup]]) {

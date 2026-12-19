@@ -39,7 +39,7 @@ fn compile(compiler: &Path, out: &Path, folder: &Path, name: &str) -> Result<(),
 
     let library = out.join(name);
     let status = Command::new(compiler)
-        .args(["-std=metal4.0", "-O3", "-Wall", "-Wextra", "-I", INCLUDE, "-I"])
+        .args(["-std=metal4.0", "-O3", "-Wall", "-Wextra", "-Werror", "-I", INCLUDE, "-I"])
         .arg(out)
         .arg(format!("-fmodules-cache-path={}", out.join("metal-modules").display()))
         .args(&sources)
