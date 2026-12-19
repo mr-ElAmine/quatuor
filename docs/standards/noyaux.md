@@ -149,8 +149,10 @@ impl Display for Kernel { /* writes the Metal function name, no allocation */ }
 | `kernel_types_unit_test.rs` | `index` est une bijection sur `0..248`, et `Display` donne 248 noms distincts, égaux à `kernels-production.txt` |
 | `lab_kernel_types_unit_test.rs` | `index` est une bijection sur `0..100`, et `Display` donne 100 noms distincts, égaux à `kernels-lab.txt` |
 | `cargo xtask kernels-ir` (G7) | Les noyaux de chaque bibliothèque construite égalent sa liste |
-| `kernel_catalog_live_test.rs` (GPU, `#[ignore]`) | Chaque fonction des bibliothèques a un `Kernel` ou un `LabKernel`, et chaque `Kernel` a une fonction. Il écrit aussi `tests/metal/kernel-limits.m2-pro.json`. |
-| Le rapport de couverture | Le rejeu calcule les noyaux de production qu'aucun scénario n'atteint, et les compare à `tests/recordings/v1/coverage.txt` |
+| `kernel_catalog_live_test.rs` (GPU, `#[ignore]`, `make live`) | Les fonctions de la bibliothèque de production égalent les noms des `Kernel`. Celles de la bibliothèque de labo égalent `kernels-lab.txt`. Chaque pipeline de production et de labo se construit. La limite de threads de chaque noyau de production égale `tests/metal/kernel-limits.m2-pro.json` ; le test écrit ce fichier quand il manque ([chemin-chaud.md](chemin-chaud.md)). |
+| Le rapport de couverture | Le rejeu calcule les noyaux de production qu'aucun scénario n'atteint, et les compare à `tests/recordings/v1/coverage.txt`. **Temporaire (migration).** Il arrive avec le rejeu, à S9. |
+
+Le test du catalogue vit dans `src/infrastructure/gpu/objc2_metal/test/`, avec le test live de l'adaptateur. Raison : seul ce dossier peut appeler objc2 pour lister les fonctions d'une bibliothèque (`No.Gpu.Library`). La règle `No.Lab.Kernel` y refuse le nom `LabKernel`. Le test compare donc la bibliothèque de labo à `kernels-lab.txt`, et `lab_kernel_types_unit_test.rs` compare cette liste aux noms des `LabKernel`.
 
 Un noyau qui gagne ou perd de la couverture change `coverage.txt`. Le changement se voit donc en revue.
 

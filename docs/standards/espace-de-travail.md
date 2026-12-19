@@ -29,7 +29,7 @@ Voir [Cargo.toml](../../Cargo.toml).
 | `tools/` | Les scripts Python, dont `tools/parity/` pour les enregistrements |
 | `docs/` | La documentation en français : `experiences.md`, `recherche/` et `standards/` |
 | `mesures/journal.jsonl` | Le journal des mesures, une ligne JSON par mesure |
-| `xtask/` | Les commandes de projet : `check`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests`, `tools` |
+| `xtask/` | Les commandes de projet : `check`, `live`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests`, `tools` |
 
 - `tests/` ne contient aucun fichier `.rs`. Raison : dans un crate binaire, une cible de `tests/` peut seulement lancer le binaire. Chaque test qui touche le code interne vit dans `src/**/test/`.
 - `local.toml`, à la racine, donne les chemins des modèles aux tests live (`target = "…"`, `draft = "…"`). git l'ignore. Un test live lancé sans ce fichier échoue et nomme le fichier.
@@ -94,7 +94,7 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make check` | `cargo xtask check` : toutes les étapes ci-dessous |
 | `make test` | `cargo test --workspace --release` |
 | `make fmt` | Formate le Rust (`cargo fmt`), puis les sources Metal (`xcrun clang-format -i`) |
-| `make live` | Les tests `#[ignore]` : GPU réel, modèles réels |
+| `make live` | `cargo xtask live` : les tests `#[ignore]` (GPU réel, modèles réels) sur un seul fil de test |
 | `make parity-live` | G2 et G4 : les 7 scénarios avec `--record`, comparés à V1 |
 | `make logits` | G3 : les logits comparés bit à bit à V1 |
 | `make http-parity` | G5 : les transcriptions HTTP comparées à V1 |
@@ -105,7 +105,9 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
-**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `live`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+
+`make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus `quatuor` tourne. Elle lance ensuite `cargo test --workspace --release -- --ignored --test-threads=1`, car les tests live partagent le GPU ([tests.md](tests.md)). Elle ne compile pas le binaire release : `cargo test` compile son propre binaire de test.
 
 `make parity-live` compile le binaire release, puis lance `cargo xtask parity-live`. Elle lit les chemins des modèles dans `local.toml`. `make parity-live SCENARIOS="a-run-draft c-run-nodraft"` ne lance que les scénarios nommés. Les enregistrements et les journaux restent dans `build/parity-live/`. Aujourd'hui, elle compare les fichiers `.jsonl` et les réponses du scénario g. Elle ne compare pas encore stdout (G4).
 

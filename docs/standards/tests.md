@@ -16,6 +16,7 @@ Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle 
 | factory | `test/<sujet>_factory.rs` | — | Les stratégies `proptest` et les constructeurs à graine |
 | enregistrement | `tests/**` (données seulement) | — | Les sorties et les traces de V1, suivies par git, jamais modifiées à la main |
 | liste de noyaux | `tests/metal/kernels-*.txt` (données seulement) | — | Les fonctions de chaque bibliothèque Metal, triées ; changées avec leur type dans le même commit ([noyaux.md](noyaux.md)) |
+| limites des noyaux | `tests/metal/kernel-limits.m2-pro.json` (données seulement) | — | Le nombre maximal de threads par groupe de chaque noyau de production sur le M2 Pro, clés triées ; écrit par le test du catalogue ([chemin-chaud.md](chemin-chaud.md)) |
 
 - Chaque dossier `test/` est déclaré `#[cfg(test)] mod test;` dans le `mod.rs` de son parent. Le contrôle `structure` le vérifie.
 - Hors des dossiers `test/`, la règle `Test.Location` refuse `#[test]`, `#[rstest]`, `proptest!`, `mock!` et `automock`. La lint clippy `tests_outside_test_module` le refuse aussi.
@@ -43,7 +44,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 ## Le lanceur et les bibliothèques
 
 - Le lanceur est `cargo test --workspace --release`. Aucun autre lanceur.
-- Les tests live tournent avec `cargo test --release -- --ignored --test-threads=1`. Raison : ils partagent le GPU.
+- Les tests live tournent avec `cargo test --workspace --release -- --ignored --test-threads=1` (`make live`). Raison : ils partagent le GPU.
 - Bibliothèques :
   - `rstest` pour les cas et les fixtures ;
   - `mockall` pour les doubles des ports de la zone C ;
@@ -86,7 +87,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Sujet | Ce qui est fixé |
 | --- | --- |
 | `GpuService` | La table de vérité de la barrière (`dispatched`, `wait`, `overlap`) ; le filtre puis le dispatch ; la remise à zéro de `send` ; les lignes de liaison de l'enregistreur ; le texte de la limite de threads ; une seule construction paresseuse par noyau |
-| Les limites de threads | La propriété sur `n` dans `1..=1024` et tous les modes, contre `tests/metal/kernel-limits.m2-pro.json` |
+| Les limites de threads | La propriété sur `n` dans `1..=1024` et tous les modes, contre `tests/metal/kernel-limits.m2-pro.json` (à partir de S10) |
 | `LinearService::choose` | Une ligne par branche du choix de V1 |
 | `TargetModelService` | Les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot`, `restore` et chaque vue |
 | `Threshold`, `Proposal::budget` | Les valeurs de V1 |
@@ -144,16 +145,21 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 
 `kernel_types_unit_test.rs` calcule l'union des noyaux lancés par le rejeu de a à g. Il compare le complément à `tests/recordings/v1/coverage.txt`. Le test live du catalogue construit quand même les 248 noyaux.
 
+**Temporaire (migration).** Ce rapport a besoin du rejeu sans GPU. Il arrive avec lui, à S9. De même, le test des limites de threads arrive avec les calculs de lancement : à S10 pour le service linéaire et la cible, à S11 pour le brouillon ([chemin-chaud.md](chemin-chaud.md)).
+
 ## Les tests live et les commandes de parité
 
 - Un test live porte `#[ignore]`. La règle `Test.Live.Ignored` refuse une fonction de test sans `#[ignore]` dans un `*_live_test.rs`.
 - Raison : `make check` tourne sans GPU et sans modèle.
 - Un test live lit les chemins des modèles dans `local.toml`, à la racine, ignoré par git.
 - Une seule exécution du modèle à la fois : il occupe environ 15 Go.
+- `make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus `quatuor` tourne. Elle lance ensuite les tests `#[ignore]` sur un seul fil de test.
+- Le binaire de test s'appelle `quatuor-<empreinte>` : `pgrep -x quatuor` ne le voit pas. Ne lancez aucune autre commande GPU pendant `make live`.
+- Le test du catalogue écrit `tests/metal/kernel-limits.m2-pro.json` quand le fichier manque, puis échoue. Relisez le fichier, puis ajoutez-le dans un commit.
 
 | Commande | Fait |
 | --- | --- |
-| `make live` | Chaque test `#[ignore]` : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, oracle de référence |
+| `make live` | Chaque test `#[ignore]` : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, oracle de référence (aujourd'hui les deux premiers ; les services de fichiers arrivent à S7, l'oracle à S16) |
 | `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4 ; stdout pas encore, voir [espace-de-travail.md](espace-de-travail.md)) |
 | `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
 | `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |

@@ -1,9 +1,11 @@
-//! The project's own commands: `cargo xtask check` runs every step of `make check`, in order; `cargo xtask parity-live` is gate G2,
-//! `cargo xtask logits` gate G3, `cargo xtask bench-ab` gate G6 and `cargo xtask kernels-ir` gate G7.
+//! The project's own commands: `cargo xtask check` runs every step of `make check`, in order; `cargo xtask live` runs the
+//! live tests; `cargo xtask parity-live` is gate G2, `cargo xtask logits` gate G3, `cargo xtask bench-ab` gate G6 and
+//! `cargo xtask kernels-ir` gate G7.
 
 mod bench;
 mod check;
 mod kernels;
+mod live;
 mod parity;
 
 use clap::Parser;
@@ -14,6 +16,7 @@ use crate::check::check_command::CheckCommand;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 use crate::kernels::kernels_ir_command::KernelsIrCommand;
+use crate::live::live_command::LiveCommand;
 use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
@@ -29,6 +32,9 @@ struct XtaskSchema {
 enum XtaskCommandSchema {
     /// Runs every check of `make check`, in order, and stops at the first failure.
     Check,
+    /// Runs every `#[ignore]` test (the real GPU and the real models) on one test thread; refused while a `quatuor`
+    /// process runs.
+    Live,
     /// Records the scenarios with the release binary and compares each file with V1's recording (G2).
     ParityLive {
         /// The scenarios to run; all seven when none is named.
@@ -61,6 +67,7 @@ enum XtaskCommandSchema {
 fn main() -> Result<(), CheckError> {
     match XtaskSchema::parse().command {
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
+        XtaskCommandSchema::Live => LiveCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::ParityLive { scenarios } => ParityLiveCommand::new(Workspace::locate()?, scenarios).run(),
         XtaskCommandSchema::Logits { binary } => LogitsCommand::new(Workspace::locate()?, binary).run(),
         XtaskCommandSchema::BenchAb { quick, control } => BenchAbCommand::new(Workspace::locate()?, quick, control).run(),

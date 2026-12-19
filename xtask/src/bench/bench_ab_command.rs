@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::bench::bench_point_types::BenchComparison;
 use crate::bench::bench_point_types::BenchPoint;
+use crate::bench::machine_types::Machine;
 use crate::check::check_constants::BUILD_DIRECTORY;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
@@ -77,7 +78,7 @@ impl BenchAbCommand {
     pub fn run(&self) -> Result<(), CheckError> {
         let form = if self.quick { &Self::QUICK } else { &Self::FULL };
         let models = LocalModels::read(&self.workspace)?;
-        self.refuse_busy()?;
+        Machine::new(&self.workspace).refuse_busy()?;
         let mut out = std::io::stdout();
         let binaries = [Self::BINARY_A, if self.control { Self::BINARY_A } else { ParityLiveCommand::BINARY }];
         let mut prefixes = Vec::new();
@@ -167,19 +168,9 @@ impl BenchAbCommand {
         writeln!(out, "bench-ab: {what} {} form passes after {} pairs", form.name, runs[0].len()).or_fail(|| String::from("cannot write to stdout"))
     }
 
-    /// GPU work is serialized: no other `quatuor` process may run during a measure.
-    fn refuse_busy(&self) -> Result<(), CheckError> {
-        let found = self.workspace.run("pgrep", &["-x", "quatuor"])?;
-        let pids: Vec<&str> = found.stdout().lines().collect();
-        if pids.is_empty() {
-            return Ok(());
-        }
-        Err(CheckError::new(format!("a quatuor process runs (pid {})\nfix: wait until it ends; the measures need the GPU alone.", pids.join(", "))))
-    }
-
     /// One `bench` run of `binary`: one point per stream count of the form, read from its journal.
     fn bench(&self, binary: &str, form: &BenchForm, models: &LocalModels, folder: &Path) -> Result<Vec<BenchPoint>, CheckError> {
-        self.refuse_busy()?;
+        Machine::new(&self.workspace).refuse_busy()?;
         let journal = folder.join("journal.jsonl");
         if journal.exists() {
             fs::remove_file(&journal).or_fail(|| format!("cannot remove {}", journal.display()))?;

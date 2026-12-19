@@ -6,4 +6,4 @@ pub mod kernel_types;
 pub mod lab_kernel_types;
 pub mod label_types;
 #[cfg(test)]
-mod test;
+pub mod test;

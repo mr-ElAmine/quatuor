@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR := $(ROOT)build
 export PATH := $(ROOT).cache/tools/bin:$(PATH)
 CARGO := cargo
 
-.PHONY: build release test check fmt audit parity-live logits bench-ab kernels-ir clean
+.PHONY: build release test check fmt audit live parity-live logits bench-ab kernels-ir clean
 build:
 	$(CARGO) build
 release:
@@ -21,6 +21,9 @@ fmt:
 	xcrun clang-format -i $(wildcard kernels/*/*.metal kernels/*/*.h)
 audit:
 	$(CARGO) deny --workspace check advisories
+# Every #[ignore] test, on the real GPU and the real models, on one test thread; refused while a quatuor process runs.
+live:
+	$(CARGO) xtask live
 # G2: the scenarios with --record on the release binary, compared with V1's recordings.
 # SCENARIOS names a few of them (default: all seven). The paths of the models come from local.toml.
 parity-live: release

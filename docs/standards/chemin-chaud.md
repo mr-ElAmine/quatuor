@@ -114,7 +114,9 @@ gpu.dispatch(&mut commands, GpuStep::new(Label::new("attn_q", kernel), &binds, &
 
 - La vérification par dispatch reste (étape 3 de `dispatch`).
 - Un test de propriété (`gpu_service_thread_limit_unit_test.rs`) parcourt chaque nombre de lignes `n` de `1..=1024` et chaque mode du moteur. Il vérifie que chaque lancement tient dans la limite enregistrée pour son noyau dans `tests/metal/kernel-limits.m2-pro.json`.
-- `kernel_catalog_live_test.rs` écrit ce fichier sur le M2 Pro. Il construit les 248 noyaux de production et garde chaque `maxTotalThreadsPerThreadgroup`.
+  - **Temporaire (migration).** Ce test a besoin des calculs de lancement des services linéaire, cible et brouillon. Il arrive avec eux : à S10 pour le service linéaire et les blocs de la cible, à S11 pour le brouillon.
+- `kernel_catalog_live_test.rs` (`make live`) construit les 248 noyaux de production sur le M2 Pro et lit chaque `maxTotalThreadsPerThreadgroup`. Il exige que chaque limite égale celle du fichier.
+- Quand le fichier manque, le test l'écrit, puis échoue. Relisez le fichier, puis ajoutez-le dans un commit. Aucune variable d'environnement ne commande cette écriture : la règle `No.Std.Env` refuse `std::env`.
 
 ## Les vues hôte
 

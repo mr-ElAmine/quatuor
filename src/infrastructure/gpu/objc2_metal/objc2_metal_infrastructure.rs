@@ -20,9 +20,9 @@ use crate::infrastructure::gpu::gpu_error_code::{
 };
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_timer_infrastructure::Objc2MetalTimer;
 
-static KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor.metallib"));
+pub(super) static KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor.metallib"));
 /// The kernels of the lab experiments only, loaded on their first use.
-static LAB_KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor-lab.metallib"));
+pub(super) static LAB_KERNELS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/quatuor-lab.metallib"));
 
 /// The most command buffers a command buffer sends before its commit: the cycle sends 4.
 const SENT: usize = 8;
