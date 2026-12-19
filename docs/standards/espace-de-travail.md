@@ -99,17 +99,27 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make logits` | G3 : les logits comparés bit à bit à V1 |
 | `make http-parity` | G5 : les transcriptions HTTP comparées à V1 |
 | `make kernels-ir` | G7 : l'IR de chaque noyau comparé à V1 |
-| `make bench-ab` | G6 et G8 : le débit et le test de charge, en A/B contre V1 |
+| `make bench-ab` | G6 : le débit en A/B contre V1 ; G8 pas encore |
 | `make audit` | `cargo deny --workspace check advisories` (réseau requis) |
 | `make tools` | `cargo xtask tools` |
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
-**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `parity-live`, `logits`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
 
 `make parity-live` compile le binaire release, puis lance `cargo xtask parity-live`. Elle lit les chemins des modèles dans `local.toml`. `make parity-live SCENARIOS="a-run-draft c-run-nodraft"` ne lance que les scénarios nommés. Les enregistrements et les journaux restent dans `build/parity-live/`. Aujourd'hui, elle compare les fichiers `.jsonl` et les réponses du scénario g. Elle ne compare pas encore stdout (G4).
 
 `make logits` compile le binaire release, puis lance `cargo xtask logits`. Elle lit le dossier du modèle cible dans `local.toml`. Les dumps et les sorties de `lab top` restent dans `build/logits/`. Elle compare le sha256 de chaque dump et de chaque stdout à `tests/logits/v1/SHA256SUMS`. `cargo xtask logits --binary <chemin>` lance un autre binaire, par exemple celui de V1 dans `.cache/v1-build/release/quatuor`.
+
+`make bench-ab` compile le binaire release, puis lance `cargo xtask bench-ab` (G6). Elle lit les chemins des modèles dans `local.toml`.
+
+- Le binaire A est celui de V1 (`.cache/v1-build/release/quatuor`). Le binaire B est celui du dépôt (`build/release/quatuor`). La commande affiche le début du sha256 de chaque binaire.
+- La commande refuse de démarrer quand un processus `quatuor` tourne. Elle refait ce contrôle avant chaque exécution.
+- Une exécution lance `bench --streams 1,8 --tokens 64` en forme rapide, `--streams 1,4,8,16` en forme complète. Un seul processus mesure chaque nombre de flux. Son journal reçoit une ligne par nombre de flux.
+- Chaque binaire fait d'abord une exécution de chauffe. Les exécutions alternent ensuite ABAB : 3 paires en forme rapide (`make bench-ab ARGS=--quick`), 5 en forme complète. Quand un rapport est à 0,01 de la limite, la commande ajoute des paires, jusqu'à 5 ou 9.
+- La commande affiche un tableau : par nombre de flux, les médianes de A et de B (débit, temps de vérification, temps GPU, temps des entrées), le rapport B/A et le verdict. Elle ajoute une ligne JSON à `build/bench-ab/results.jsonl`.
+
+**Temporaire (migration).** La forme complète ne mesure pas encore la lecture du prompt ni le démarrage. Le test de charge de G8 n'existe pas encore. Ils arrivent avec S12, la première étape qui utilise la forme complète.
 
 `make kernels-ir` lance `cargo xtask kernels-ir` sans GPU ([noyaux.md](noyaux.md)). `cargo xtask kernels-ir --kernels <dossier>` vérifie une copie du dossier `kernels/`.
 

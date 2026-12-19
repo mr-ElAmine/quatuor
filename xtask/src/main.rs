@@ -1,6 +1,7 @@
 //! The project's own commands: `cargo xtask check` runs every step of `make check`, in order; `cargo xtask parity-live` is gate G2,
-//! `cargo xtask logits` gate G3 and `cargo xtask kernels-ir` gate G7.
+//! `cargo xtask logits` gate G3, `cargo xtask bench-ab` gate G6 and `cargo xtask kernels-ir` gate G7.
 
+mod bench;
 mod check;
 mod kernels;
 mod parity;
@@ -8,6 +9,7 @@ mod parity;
 use clap::Parser;
 use clap::Subcommand;
 
+use crate::bench::bench_ab_command::BenchAbCommand;
 use crate::check::check_command::CheckCommand;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
@@ -38,6 +40,12 @@ enum XtaskCommandSchema {
         #[arg(long, default_value = ParityLiveCommand::BINARY)]
         binary: String,
     },
+    /// Runs `bench` with V1's binary and the release binary in turn, ABAB, and compares their median throughputs (G6).
+    BenchAb {
+        /// The quick form: streams 1 and 8, 3 pairs (5 near the limit); otherwise streams 1, 4, 8 and 16, 5 pairs (9).
+        #[arg(long)]
+        quick: bool,
+    },
     /// Compares the normalized IR of every kernel with `v0.1.0`'s (G7).
     KernelsIr {
         /// The kernel folder to check, from the root.
@@ -51,6 +59,7 @@ fn main() -> Result<(), CheckError> {
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::ParityLive { scenarios } => ParityLiveCommand::new(Workspace::locate()?, scenarios).run(),
         XtaskCommandSchema::Logits { binary } => LogitsCommand::new(Workspace::locate()?, binary).run(),
+        XtaskCommandSchema::BenchAb { quick } => BenchAbCommand::new(Workspace::locate()?, quick).run(),
         XtaskCommandSchema::KernelsIr { kernels } => KernelsIrCommand::new(Workspace::locate()?, kernels).run(),
     }
 }

@@ -1,0 +1,204 @@
+use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+use std::time::SystemTime;
+
+use serde::Serialize;
+
+use crate::bench::bench_point_types::BenchComparison;
+use crate::bench::bench_point_types::BenchPoint;
+use crate::check::check_constants::BUILD_DIRECTORY;
+use crate::check::check_error_extension::OrFail;
+use crate::check::check_error_types::CheckError;
+use crate::check::workspace_types::Workspace;
+use crate::parity::local_models_types::LocalModels;
+use crate::parity::logits_command::LogitsCommand;
+use crate::parity::parity_live_command::ParityLiveCommand;
+
+/// `cargo xtask bench-ab` (§11.8, G6): `bench` with V1's binary (A) and the release binary (B) in turn, ABAB, after one
+/// warm-up run each; the median throughput of B must reach 0.99 × A's at each stream count.
+pub struct BenchAbCommand {
+    workspace: Workspace,
+    /// The quick form: streams 1 and 8, 3 pairs; otherwise the full form.
+    quick: bool,
+}
+
+/// The stream counts and the number of ABAB pairs of one form of the protocol.
+struct BenchForm {
+    name: &'static str,
+    /// The `--streams` value: one process measures every count, and its journal gets one line per count.
+    streams: &'static str,
+    counts: &'static [usize],
+    pairs: usize,
+    /// The pairs when a ratio lies within `BenchComparison::MARGIN` of the limit after `pairs`.
+    extended: usize,
+}
+
+/// The line appended to `results.jsonl` after each comparison.
+#[derive(Serialize)]
+struct BenchAbRecord<'a> {
+    unix_time: u64,
+    form: &'a str,
+    a: &'a str,
+    b: &'a str,
+    pairs: usize,
+    pass: bool,
+    comparisons: &'a [BenchComparison],
+}
+
+impl BenchAbCommand {
+    /// The pristine V1 binary (S0).
+    const BINARY_A: &str = ".cache/v1-build/release/quatuor";
+
+    /// The journals and results, under the build folder.
+    const OUTPUT: &str = "bench-ab";
+
+    const RESULTS: &str = "results.jsonl";
+
+    /// Tokens each stream generates.
+    const TOKENS: &str = "64";
+
+    /// Hexadecimal digits of each binary's sha256 shown.
+    const SHA_PREFIX: usize = 12;
+
+    const QUICK: BenchForm = BenchForm { name: "quick", streams: "1,8", counts: &[1, 8], pairs: 3, extended: 5 };
+
+    const FULL: BenchForm = BenchForm { name: "full", streams: "1,4,8,16", counts: &[1, 4, 8, 16], pairs: 5, extended: 9 };
+
+    pub fn new(workspace: Workspace, quick: bool) -> Self {
+        Self { workspace, quick }
+    }
+
+    pub fn run(&self) -> Result<(), CheckError> {
+        let form = if self.quick { &Self::QUICK } else { &Self::FULL };
+        let models = LocalModels::read(&self.workspace)?;
+        self.refuse_busy()?;
+        let mut out = std::io::stdout();
+        let mut prefixes = Vec::new();
+        for (label, binary) in [("A", Self::BINARY_A), ("B", ParityLiveCommand::BINARY)] {
+            let bytes = fs::read(self.workspace.path(binary)).or_fail(|| format!("cannot read {binary}\nfix: run `make release` for B; A is built at S0."))?;
+            let prefix: String = LogitsCommand::sha256(&bytes).chars().take(Self::SHA_PREFIX).collect();
+            writeln!(out, "bench-ab: {label} = {binary}, sha256 {prefix}").or_fail(|| String::from("cannot write to stdout"))?;
+            prefixes.push(prefix);
+        }
+        let folder = self.workspace.path(BUILD_DIRECTORY).join(Self::OUTPUT);
+        fs::create_dir_all(&folder).or_fail(|| format!("cannot create {}", folder.display()))?;
+        writeln!(
+            out,
+            "bench-ab: {} form, streams {}, {} tokens, {} ABAB pairs ({} when a ratio is within {} of {})",
+            form.name,
+            form.streams,
+            Self::TOKENS,
+            form.pairs,
+            form.extended,
+            BenchComparison::MARGIN,
+            BenchComparison::LIMIT
+        )
+        .or_fail(|| String::from("cannot write to stdout"))?;
+        for binary in [Self::BINARY_A, ParityLiveCommand::BINARY] {
+            self.bench(binary, form, &models, &folder)?;
+        }
+        writeln!(out, "bench-ab: warm-up runs done").or_fail(|| String::from("cannot write to stdout"))?;
+        let mut runs: [Vec<Vec<BenchPoint>>; 2] = [Vec::new(), Vec::new()];
+        let comparisons = loop {
+            for (side, binary) in [Self::BINARY_A, ParityLiveCommand::BINARY].into_iter().enumerate() {
+                runs[side].push(self.bench(binary, form, &models, &folder)?);
+            }
+            let pair: Vec<String> =
+                runs.iter().flat_map(|side| side.last().into_iter().flatten()).map(|point| format!("{:.2}", point.tokens_per_second())).collect();
+            writeln!(out, "bench-ab: pair {}: tok/s A then B at streams {}: {}", runs[0].len(), form.streams, pair.join(" "))
+                .or_fail(|| String::from("cannot write to stdout"))?;
+            if runs[0].len() < form.pairs {
+                continue;
+            }
+            let comparisons = Self::compare(form, &runs);
+            if runs[0].len() >= form.extended || !comparisons.iter().any(BenchComparison::close) {
+                break comparisons;
+            }
+        };
+        writeln!(out, "{}", BenchComparison::HEADER).or_fail(|| String::from("cannot write to stdout"))?;
+        for comparison in &comparisons {
+            writeln!(out, "{}", comparison.row()).or_fail(|| String::from("cannot write to stdout"))?;
+        }
+        let failures: Vec<String> = comparisons
+            .iter()
+            .filter(|comparison| !comparison.passes())
+            .map(|comparison| format!("streams {}: B/A {:.4}", comparison.streams(), comparison.ratio()))
+            .collect();
+        let pass = failures.is_empty();
+        Self::append(
+            &folder,
+            &BenchAbRecord {
+                unix_time: Self::unix_time()?,
+                form: form.name,
+                a: &prefixes[0],
+                b: &prefixes[1],
+                pairs: runs[0].len(),
+                pass,
+                comparisons: &comparisons,
+            },
+        )?;
+        if !pass {
+            return Err(CheckError::new(format!(
+                "bench-ab: G6 fails: the median throughput of B is below {} × A's at {}\nfix: find the change that slows the hot path; the runs are in {}/{}/{}.",
+                BenchComparison::LIMIT,
+                failures.join(", "),
+                BUILD_DIRECTORY,
+                Self::OUTPUT,
+                Self::RESULTS
+            )));
+        }
+        writeln!(out, "bench-ab: G6 {} form passes after {} pairs", form.name, runs[0].len()).or_fail(|| String::from("cannot write to stdout"))
+    }
+
+    /// GPU work is serialized: no other `quatuor` process may run during a measure.
+    fn refuse_busy(&self) -> Result<(), CheckError> {
+        let found = self.workspace.run("pgrep", &["-x", "quatuor"])?;
+        let pids: Vec<&str> = found.stdout().lines().collect();
+        if pids.is_empty() {
+            return Ok(());
+        }
+        Err(CheckError::new(format!("a quatuor process runs (pid {})\nfix: wait until it ends; the measures need the GPU alone.", pids.join(", "))))
+    }
+
+    /// One `bench` run of `binary`: one point per stream count of the form, read from its journal.
+    fn bench(&self, binary: &str, form: &BenchForm, models: &LocalModels, folder: &Path) -> Result<Vec<BenchPoint>, CheckError> {
+        self.refuse_busy()?;
+        let journal = folder.join("journal.jsonl");
+        if journal.exists() {
+            fs::remove_file(&journal).or_fail(|| format!("cannot remove {}", journal.display()))?;
+        }
+        let path = journal.to_str().or_fail(|| format!("{} is not UTF-8", journal.display()))?;
+        let args = ["bench", "--target", models.target(), "--draft", models.draft(), "--streams", form.streams, "--tokens", Self::TOKENS, "--journal", path];
+        let output = self.workspace.run(self.workspace.path(binary), &args)?;
+        if !output.success() {
+            return Err(CheckError::new(format!("{binary} {} failed:\n{}", args.join(" "), output.printed())));
+        }
+        let points = BenchPoint::parse_journal(&fs::read_to_string(&journal).or_fail(|| format!("cannot read {}", journal.display()))?)?;
+        let streams: Vec<usize> = points.iter().map(BenchPoint::streams).collect();
+        if streams != form.counts {
+            return Err(CheckError::new(format!("{binary} measured the stream counts {streams:?}, expected {:?}", form.counts)));
+        }
+        Ok(points)
+    }
+
+    /// The comparison at each stream count, from each binary's runs.
+    fn compare(form: &BenchForm, runs: &[Vec<Vec<BenchPoint>>; 2]) -> Vec<BenchComparison> {
+        let at = |side: &[Vec<BenchPoint>], index: usize| -> Vec<BenchPoint> { side.iter().filter_map(|run| run.get(index).copied()).collect() };
+        form.counts.iter().enumerate().map(|(index, streams)| BenchComparison::new(*streams, &at(&runs[0], index), &at(&runs[1], index))).collect()
+    }
+
+    fn unix_time() -> Result<u64, CheckError> {
+        Ok(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).or_fail(|| String::from("the clock is before 1970"))?.as_secs())
+    }
+
+    fn append(folder: &Path, record: &BenchAbRecord<'_>) -> Result<(), CheckError> {
+        let path = folder.join(Self::RESULTS);
+        let line = serde_json::to_string(record).or_fail(|| String::from("cannot write the bench-ab record"))?;
+        let mut file = OpenOptions::new().create(true).append(true).open(&path).or_fail(|| format!("cannot open {}", path.display()))?;
+        writeln!(file, "{line}").or_fail(|| format!("cannot write {}", path.display()))?;
+        writeln!(std::io::stdout(), "bench-ab: results appended to {}/{}/{}", BUILD_DIRECTORY, Self::OUTPUT, Self::RESULTS)
+            .or_fail(|| String::from("cannot write to stdout"))
+    }
+}

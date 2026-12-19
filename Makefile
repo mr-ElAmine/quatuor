@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR := $(ROOT)build
 export PATH := $(ROOT).cache/tools/bin:$(PATH)
 CARGO := cargo
 
-.PHONY: build release test check fmt audit parity-live logits kernels-ir clean
+.PHONY: build release test check fmt audit parity-live logits bench-ab kernels-ir clean
 build:
 	$(CARGO) build
 release:
@@ -28,6 +28,10 @@ parity-live: release
 # G3: lab top --dump on the three V1 texts, default and --float-dense, compared with V1's sha256.
 logits: release
 	$(CARGO) xtask logits
+# G6: bench with V1's binary and the release binary in turn, ABAB; ARGS=--quick for the quick form.
+# The paths of the models come from local.toml.
+bench-ab: release
+	$(CARGO) xtask bench-ab $(ARGS)
 # G7: the normalized IR of every kernel, compared with v0.1.0's (built once into .cache/v1-ir).
 kernels-ir:
 	$(CARGO) xtask kernels-ir

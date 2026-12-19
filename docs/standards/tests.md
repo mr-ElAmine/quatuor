@@ -154,7 +154,7 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 | `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4 ; stdout pas encore, voir [espace-de-travail.md](espace-de-travail.md)) |
 | `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
 | `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |
-| `make bench-ab` | Le protocole A/B de G6 et le test de charge de G8 |
+| `make bench-ab` | Le protocole A/B de G6 ; le test de charge de G8 pas encore, voir [espace-de-travail.md](espace-de-travail.md) |
 | `make kernels-ir` | G7 ([noyaux.md](noyaux.md)) |
 
 ## Les gates
@@ -175,6 +175,6 @@ Une gate est une condition de passage mesurable. Un changement passe les gates d
 | G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
 
 - Un commit Metal passe G7.
-- Un changement du chemin chaud passe G6. La forme rapide fait 3 exécutions ABAB à 1 et 8 flux.
+- Un changement du chemin chaud passe G6. La forme rapide (`make bench-ab ARGS=--quick`) fait 3 paires ABAB à 1 et 8 flux, 5 quand un rapport est à 1 % de la limite.
 - Une gate live demande le GPU seul. Lancez-la quand le GPU est libre.
 - Un écart voulu avec V1 met à jour sa référence dans un commit à part, relu.
