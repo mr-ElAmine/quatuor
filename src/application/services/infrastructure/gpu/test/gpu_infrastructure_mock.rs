@@ -32,6 +32,8 @@ pub struct GpuInfrastructureMock {
     calls: GpuCalls,
     max_threads: u32,
     buffers: Cell<u64>,
+    /// The identity of every buffer, when set.
+    reused: Option<u64>,
     pipelines: usize,
     commands: Cell<u64>,
 }
@@ -56,7 +58,12 @@ pub const PASS_SECONDS: f64 = 0.25;
 impl GpuInfrastructureMock {
     /// A mock whose pipelines allow `max_threads` threads per group.
     pub fn new(calls: GpuCalls, max_threads: u32) -> Self {
-        Self { calls, max_threads, buffers: Cell::new(0), pipelines: 0, commands: Cell::new(0) }
+        Self { calls, max_threads, buffers: Cell::new(0), reused: None, pipelines: 0, commands: Cell::new(0) }
+    }
+
+    /// Gives every buffer the identity `identity`, as Metal gives the address of a freed buffer to the next one.
+    pub fn reusing(self, identity: u64) -> Self {
+        Self { reused: Some(identity), ..self }
     }
 
     fn record(&self, call: GpuCall) {
@@ -72,8 +79,8 @@ impl GpuInfrastructureInterface for GpuInfrastructureMock {
 
     fn buffer(&self, bytes: usize) -> Result<GpuBufferMock, AppError> {
         self.record(GpuCall::Buffer(bytes));
-        let identity = self.buffers.get();
-        self.buffers.set(identity + 1);
+        let identity = self.reused.unwrap_or_else(|| self.buffers.get());
+        self.buffers.set(self.buffers.get() + 1);
         Ok(GpuBufferMock { identity, words: vec![0; bytes.div_ceil(8)], bytes })
     }
 
