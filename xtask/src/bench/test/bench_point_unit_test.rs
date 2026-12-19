@@ -73,6 +73,22 @@ fn a_ratio_within_one_percent_of_the_limit_is_close() {
 #[test]
 fn a_row_shows_the_medians_the_ratio_and_the_verdict() {
     let comparison = BenchComparison::new(8, &points(8, &[200.0]), &points(8, &[150.0]));
-    assert_eq!(comparison.row(), "      8     200.00     150.00   0.7500         10.50         10.50       9.50       9.50          0.50          0.50  FAIL");
+    assert_eq!(
+        comparison.row(),
+        "      8     200.00     150.00   0.7500    0.7500         10.50         10.50       9.50       9.50          0.50          0.50  FAIL"
+    );
     assert_eq!(comparison.row().len(), BenchComparison::HEADER.len() - "verdict".len() + "FAIL".len());
+}
+
+#[test]
+fn the_pair_ratios_follow_the_pairs_and_their_median_shows_beside_the_ratio_of_the_medians() {
+    let (a, b) = (points(1, &[100.0, 200.0]), points(1, &[110.0, 190.0]));
+    let ratios = BenchComparison::pair_ratios(&a, &b);
+    assert_eq!(ratios.len(), 2);
+    assert!((ratios[0] - 1.1).abs() < 1e-12 && (ratios[1] - 0.95).abs() < 1e-12, "{ratios:?}");
+    // The medians are equal (150 and 150), so the verdict's ratio is 1; the pairs' median is 1.025.
+    let comparison = BenchComparison::new(1, &a, &b);
+    assert!((comparison.ratio() - 1.0).abs() < 1e-12);
+    let row = comparison.row();
+    assert!(row.starts_with("      1     150.00     150.00   1.0000    1.0250 "), "{row}");
 }

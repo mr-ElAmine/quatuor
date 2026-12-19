@@ -38,6 +38,10 @@ pub struct BenchComparison {
     a: BenchSide,
     b: BenchSide,
     ratio: f64,
+    /// B's throughput over A's in each pair, in the order of the pairs.
+    pair_ratios: Vec<f64>,
+    /// The median of `pair_ratios`, shown beside the verdict, which reads `ratio`.
+    median_pair_ratio: f64,
     pass: bool,
 }
 
@@ -104,12 +108,21 @@ impl BenchComparison {
     pub const MARGIN: f64 = 0.01;
 
     /// The header of the table that `row` fills.
-    pub const HEADER: &str = "streams    A tok/s    B tok/s      B/A   A verify ms   B verify ms   A gpu ms   B gpu ms   A inputs ms   B inputs ms  verdict";
+    pub const HEADER: &str =
+        "streams    A tok/s    B tok/s      B/A pairs B/A   A verify ms   B verify ms   A gpu ms   B gpu ms   A inputs ms   B inputs ms  verdict";
 
+    /// `a` and `b` hold the points of the same pairs, in the same order.
     pub fn new(streams: usize, a: &[BenchPoint], b: &[BenchPoint]) -> Self {
+        let pair_ratios = Self::pair_ratios(a, b);
+        let median_pair_ratio = BenchSide::median(&pair_ratios);
         let (a, b) = (BenchSide::new(a), BenchSide::new(b));
         let ratio = b.median_tokens_per_second() / a.median_tokens_per_second();
-        Self { streams, a, b, ratio, pass: ratio >= Self::LIMIT }
+        Self { streams, a, b, ratio, pair_ratios, median_pair_ratio, pass: ratio >= Self::LIMIT }
+    }
+
+    /// B's throughput over A's, point by point: per pair at one stream count, or per stream count in one pair.
+    pub fn pair_ratios(a: &[BenchPoint], b: &[BenchPoint]) -> Vec<f64> {
+        a.iter().zip(b).map(|(a, b)| b.tokens_per_second() / a.tokens_per_second()).collect()
     }
 
     pub fn streams(&self) -> usize {
@@ -129,15 +142,16 @@ impl BenchComparison {
         (self.ratio - Self::LIMIT).abs() <= Self::MARGIN
     }
 
-    /// One line of the table: the medians of both binaries, the ratio and the verdict.
+    /// One line of the table: the medians of both binaries, the ratio, the median of the pair ratios and the verdict.
     pub fn row(&self) -> String {
         let (a, b) = (&self.a, &self.b);
         format!(
-            "{:>7} {:>10.2} {:>10.2} {:>8.4} {:>13.2} {:>13.2} {:>10.2} {:>10.2} {:>13.2} {:>13.2}  {}",
+            "{:>7} {:>10.2} {:>10.2} {:>8.4} {:>9.4} {:>13.2} {:>13.2} {:>10.2} {:>10.2} {:>13.2} {:>13.2}  {}",
             self.streams,
             a.median_tokens_per_second,
             b.median_tokens_per_second,
             self.ratio,
+            self.median_pair_ratio,
             a.median_verify_milliseconds,
             b.median_verify_milliseconds,
             a.median_verify_gpu_milliseconds,

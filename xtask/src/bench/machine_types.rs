@@ -1,12 +1,38 @@
+use std::fmt;
+use std::io::Write;
+use std::thread;
+use std::time::Duration;
+use std::time::Instant;
+
+use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 
-/// The machine that a GPU run needs: no other `quatuor` process on the GPU.
+/// The machine that a GPU run needs: no other `quatuor` process on the GPU and, for a throughput measure, a calm
+/// machine. On a loaded machine (load average 3 to 11), V1 against itself failed the 0.99 limit of G6 (0.881).
 pub struct Machine<'a> {
     workspace: &'a Workspace,
 }
 
+/// One reading of the machine: its 1-minute load average and the build processes that run.
+pub struct MachineState {
+    load: f64,
+    builds: Vec<&'static str>,
+}
+
 impl<'a> Machine<'a> {
+    /// The 1-minute load average of a calm machine stays below this.
+    pub const CALM_LOAD: f64 = 2.5;
+
+    /// The processes of a build: a calm machine runs none.
+    const BUILDS: [&'static str; 3] = ["rustc", "clippy-driver", "metal"];
+
+    /// The time between two readings: the machine must be calm at two readings this far apart.
+    const PAUSE: Duration = Duration::from_secs(30);
+
+    /// The longest wait for a calm machine, in hours.
+    const PATIENCE_HOURS: u64 = 2;
+
     pub fn new(workspace: &'a Workspace) -> Self {
         Self { workspace }
     }
@@ -20,9 +46,76 @@ impl<'a> Machine<'a> {
         Err(CheckError::new(format!("a quatuor process runs (pid {})\nfix: wait until it ends; the GPU runs one quatuor process at a time.", pids.join(", "))))
     }
 
+    /// Returns once the machine is calm at two readings `PAUSE` apart; prints each wait, and gives up after
+    /// `PATIENCE_HOURS`.
+    pub fn wait_calm(&self, out: &mut impl Write) -> Result<(), CheckError> {
+        let start = Instant::now();
+        let pause = Self::PAUSE.as_secs();
+        loop {
+            let mut state = self.state()?;
+            if state.calm() {
+                writeln!(out, "bench-ab: calm ({state}); reading again in {pause} s").or_fail(|| String::from("cannot write to stdout"))?;
+                thread::sleep(Self::PAUSE);
+                state = self.state()?;
+                if state.calm() {
+                    return Ok(());
+                }
+            }
+            if start.elapsed() >= Duration::from_secs(Self::PATIENCE_HOURS * 3600) {
+                return Err(CheckError::new(format!(
+                    "bench-ab: the machine stayed busy for {} hours: {state}\nfix: end the work that loads it (a calm machine has a load average below {} and no build), then run bench-ab again.",
+                    Self::PATIENCE_HOURS,
+                    Self::CALM_LOAD
+                )));
+            }
+            writeln!(out, "bench-ab: busy ({state}); waiting {pause} s").or_fail(|| String::from("cannot write to stdout"))?;
+            thread::sleep(Self::PAUSE);
+        }
+    }
+
+    fn state(&self) -> Result<MachineState, CheckError> {
+        let loads = self.workspace.run("sysctl", &["-n", "vm.loadavg"])?;
+        if !loads.success() {
+            return Err(CheckError::new(format!("sysctl -n vm.loadavg failed:\n{}", loads.printed())));
+        }
+        let mut builds = Vec::new();
+        for name in Self::BUILDS {
+            if !self.running(name)?.is_empty() {
+                builds.push(name);
+            }
+        }
+        Ok(MachineState::new(MachineState::load(loads.stdout())?, builds))
+    }
+
     /// The pids of the processes named exactly `name`.
     fn running(&self, name: &str) -> Result<Vec<String>, CheckError> {
         let found = self.workspace.run("pgrep", &["-x", name])?;
         Ok(found.stdout().lines().map(str::to_owned).collect())
+    }
+}
+
+impl MachineState {
+    pub fn new(load: f64, builds: Vec<&'static str>) -> Self {
+        Self { load, builds }
+    }
+
+    /// The 1-minute load average: the first number that `sysctl -n vm.loadavg` prints (`{ 1.52 1.83 2.01 }`).
+    pub fn load(text: &str) -> Result<f64, CheckError> {
+        text.split_whitespace().find_map(|word| word.parse().ok()).or_fail(|| format!("no load average in `{}`", text.trim()))
+    }
+
+    /// A load average below `Machine::CALM_LOAD`, and no build.
+    pub fn calm(&self) -> bool {
+        self.load < Machine::CALM_LOAD && self.builds.is_empty()
+    }
+}
+
+impl fmt::Display for MachineState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "load {:.2}", self.load)?;
+        if !self.builds.is_empty() {
+            write!(f, "; running: {}", self.builds.join(", "))?;
+        }
+        Ok(())
     }
 }

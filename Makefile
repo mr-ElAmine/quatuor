@@ -31,7 +31,8 @@ parity-live: release
 # G3: lab top --dump on the three V1 texts, default and --float-dense, compared with V1's sha256.
 logits: release
 	$(CARGO) xtask logits
-# G6: bench with V1's binary and the release binary in turn, ABAB; ARGS=--quick for the quick form.
+# G6: bench with V1's binary and the release binary in turn, AB then BA, each run on a calm machine; ARGS=--quick for
+# the quick form; --control puts V1's binary on both sides.
 # The paths of the models come from local.toml.
 bench-ab: release
 	$(CARGO) xtask bench-ab $(ARGS)

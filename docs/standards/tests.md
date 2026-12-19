@@ -184,6 +184,7 @@ Une gate est une condition de passage mesurable. Un changement passe les gates d
 | G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
 
 - Un commit Metal passe G7.
-- Un changement du chemin chaud passe G6. La forme rapide (`make bench-ab ARGS=--quick`) fait 4 paires d'ordre alterné à 1 et 8 flux, 6 quand un rapport est à 1 % de la limite. Le témoin (`--control`, V1 contre V1) dit si la machine est assez calme pour juger G6.
+- Un changement du chemin chaud passe G6. La forme rapide (`make bench-ab ARGS=--quick`) fait 4 paires d'ordre alterné à 1 et 8 flux, 6 quand un rapport est à 1 % de la limite.
+- G6 demande une machine calme. Avant chaque exécution, `bench-ab` attend une charge moyenne sur 1 minute sous 2,5 et aucun build, à deux lectures espacées de 30 s ([espace-de-travail.md](espace-de-travail.md)). Le témoin (`--control`, V1 contre V1) dit si la machine est calme : quand il échoue, la mesure ne juge pas G6.
 - Une gate live demande le GPU seul. Lancez-la quand le GPU est libre.
 - Un écart voulu avec V1 met à jour sa référence dans un commit à part, relu.

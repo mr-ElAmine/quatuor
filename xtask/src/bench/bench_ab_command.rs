@@ -18,8 +18,8 @@ use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
 /// `cargo xtask bench-ab` (§11.8, G6): `bench` with V1's binary (A) and the release binary (B) in turn, after one
-/// warm-up run each; the pairs alternate their order, AB then BA, so that neither binary always runs second. The median
-/// throughput of B must reach 0.99 × A's at each stream count.
+/// warm-up run each; the pairs alternate their order, AB then BA, so that neither binary always runs second. Each run
+/// waits for a calm machine. The median throughput of B must reach 0.99 × A's at each stream count.
 pub struct BenchAbCommand {
     workspace: Workspace,
     /// The quick form: streams 1 and 8, 4 pairs; otherwise the full form.
@@ -115,8 +115,15 @@ impl BenchAbCommand {
             }
             let pair: Vec<String> =
                 runs.iter().flat_map(|side| side.last().into_iter().flatten()).map(|point| format!("{:.2}", point.tokens_per_second())).collect();
+            let ratios: Vec<String> = runs[0]
+                .last()
+                .zip(runs[1].last())
+                .map_or_default(|(a, b)| BenchComparison::pair_ratios(a, b))
+                .iter()
+                .map(|ratio| format!("{ratio:.4}"))
+                .collect();
             let ran = if order[0] == 0 { "AB" } else { "BA" };
-            writeln!(out, "bench-ab: pair {} ({ran}): tok/s A then B at streams {}: {}", runs[0].len(), form.streams, pair.join(" "))
+            writeln!(out, "bench-ab: pair {} ({ran}): tok/s A then B at streams {}: {}; B/A {}", runs[0].len(), form.streams, pair.join(" "), ratios.join(" "))
                 .or_fail(|| String::from("cannot write to stdout"))?;
             if runs[0].len() < form.pairs {
                 continue;
@@ -130,6 +137,8 @@ impl BenchAbCommand {
         for comparison in &comparisons {
             writeln!(out, "{}", comparison.row()).or_fail(|| String::from("cannot write to stdout"))?;
         }
+        writeln!(out, "bench-ab: the verdict reads B/A, the ratio of the medians; pairs B/A is the median of the ratios of the pairs")
+            .or_fail(|| String::from("cannot write to stdout"))?;
         let failures: Vec<String> = comparisons
             .iter()
             .filter(|comparison| !comparison.passes())
@@ -170,7 +179,11 @@ impl BenchAbCommand {
 
     /// One `bench` run of `binary`: one point per stream count of the form, read from its journal.
     fn bench(&self, binary: &str, form: &BenchForm, models: &LocalModels, folder: &Path) -> Result<Vec<BenchPoint>, CheckError> {
-        Machine::new(&self.workspace).refuse_busy()?;
+        let machine = Machine::new(&self.workspace);
+        // A quatuor process fails the run at once, before and after the wait.
+        machine.refuse_busy()?;
+        machine.wait_calm(&mut std::io::stdout())?;
+        machine.refuse_busy()?;
         let journal = folder.join("journal.jsonl");
         if journal.exists() {
             fs::remove_file(&journal).or_fail(|| format!("cannot remove {}", journal.display()))?;
