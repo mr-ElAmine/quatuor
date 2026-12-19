@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
+use crate::application::services::infrastructure::files::test::files_mock::FileWriterCall;
+use crate::application::services::infrastructure::files::test::files_mock::FileWriterCalls;
+use crate::application::services::infrastructure::files::test::files_mock::FileWriterMock;
 use crate::application::services::infrastructure::gpu::gpu_error_code::GPU_THREADS_EXCEEDED;
 use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuProfileService;
+use crate::application::services::infrastructure::gpu::gpu_recorder_service::GpuRecorderService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
@@ -145,14 +149,18 @@ fn the_skip_filter_leaves_out_the_labels_it_names_and_their_waits_go_to_the_next
 }
 
 #[test]
-fn a_skipped_dispatch_builds_no_pipeline() {
-    let (mut gpu, calls) = service(1024, None);
+fn a_skipped_dispatch_builds_no_pipeline_and_writes_no_recording_line() {
+    let lines = FileWriterCalls::default();
+    let (mut gpu, calls) = service(1024, Some(GpuRecorderService::new(Box::new(FileWriterMock::new(lines.clone())))));
     gpu.skip(Some(GpuSkipService::new(vec![String::from("argmax")])));
     let buffer = gpu.buffer(16).unwrap();
     let mut commands = gpu.commands(GpuQueue::Main).unwrap();
     taken(&calls);
     gpu.dispatch(&mut commands, GpuStep::new(Label::kernel(ARGMAX), &[Bind::from(&buffer)], &7u32, launch())).unwrap();
     assert_eq!(taken(&calls), []);
+    // The command buffer's `begin` line only: no `dispatch` line.
+    let begin = FileWriterCall::Line(String::from(r#"{"cb":0,"event":"begin","queue":"main"}"#));
+    assert_eq!(*lines.lock().unwrap(), [begin, FileWriterCall::Flush]);
 }
 
 #[test]
