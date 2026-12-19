@@ -51,6 +51,7 @@ def metal_header(found):
         values = found[name]
         out.append(f"constant {ty} {name}[{len(values)}] = {{")
         width = 4 if ty in ("ulong", "uint") else 16
+        rows = []
         for start in range(0, len(values), width):
             chunk = values[start : start + width]
             if ty == "ulong":
@@ -59,8 +60,9 @@ def metal_header(found):
                 text = ", ".join(f"0x{v:08x}u" for v in chunk)
             else:
                 text = ", ".join(str(v) for v in chunk)
-            out.append(f"    {text},")
-        out.append("};")
+            rows.append(f"    {text}")
+        # No trailing comma, and the brace closes the last row: clang-format keeps these rows as they are (.clang-format).
+        out.append(",\n".join(rows) + "};")
         out.append("")
     kvalues = found["kvalues_iq4nl"]
     out.append("constant float kvalues_iq4nl_f[16] = {" + ", ".join(f"{v}.0f" for v in kvalues) + "};")

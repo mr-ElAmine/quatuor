@@ -10,7 +10,7 @@
 // 32, and binds 4 * groups * R * 32 bytes of threadgroup memory for their sums.
 template <int R>
 COLUMN_INLINE void column_store(thread float (&acc)[R], threadgroup float *red, device float *y,
-                         constant ColumnParams &p, uint n, ushort sg, ushort sgs, ushort lane) {
+                                constant ColumnParams &p, uint n, ushort sg, ushort sgs, ushort lane) {
     if (sgs == 1) {
         if (n < p.out_dim) {
             for (int r = 0; r < R; ++r) {
@@ -132,7 +132,8 @@ struct NoTables {
 };
 
 struct F32 {
-    enum : uint { WORDS = 256, META = 0 };
+    enum : uint { WORDS = 256,
+                  META = 0 };
     typedef NoTables Shared;
     COLUMN_INLINE static void load(threadgroup Shared &, ushort, ushort) {}
     template <class S>
@@ -163,7 +164,8 @@ struct F32 {
 };
 
 struct BF16 {
-    enum : uint { WORDS = 128, META = 0 };
+    enum : uint { WORDS = 128,
+                  META = 0 };
     typedef NoTables Shared;
     COLUMN_INLINE static void load(threadgroup Shared &, ushort, ushort) {}
     template <class S>
@@ -199,7 +201,8 @@ struct BF16 {
 
 // Q8_0, eight blocks of 32 per super-block: their 8 half scales (words 0..3), then their codes.
 struct Q8_0 {
-    enum : uint { WORDS = 68, META = 0 };
+    enum : uint { WORDS = 68,
+                  META = 0 };
     typedef NoTables Shared;
     COLUMN_INLINE static void load(threadgroup Shared &, ushort, ushort) {}
     template <class S>
@@ -231,7 +234,8 @@ struct Q8_0 {
 
 // Q4_K: word 0 d and dmin, words 1..3 the 12 scale bytes, words 4..35 the 4-bit codes.
 struct Q4K {
-    enum : uint { WORDS = 36, META = 0 };
+    enum : uint { WORDS = 36,
+                  META = 0 };
     typedef NoTables Shared;
     COLUMN_INLINE static void load(threadgroup Shared &, ushort, ushort) {}
     template <class S>
@@ -279,7 +283,8 @@ struct Q4K {
 
 // Q5_K: Q4_K's header, words 4..11 the high bits, words 12..43 the low 4-bit codes.
 struct Q5K {
-    enum : uint { WORDS = 44, META = 0 };
+    enum : uint { WORDS = 44,
+                  META = 0 };
     typedef NoTables Shared;
     COLUMN_INLINE static void load(threadgroup Shared &, ushort, ushort) {}
     template <class S>
@@ -337,7 +342,8 @@ struct Q5K {
 // IQ2_XXS: half d in the scale plane; per 32 weights, a word of four 8-bit grid indices and
 // a word of four 7-bit sign indices and a 4-bit scale.
 struct Iq2Xxs {
-    enum : uint { WORDS = 16, META = 1 };
+    enum : uint { WORDS = 16,
+                  META = 1 };
     struct Shared {
         ulong grid[256];
         uint expand[16];
@@ -371,7 +377,8 @@ struct Iq2Xxs {
 // IQ2_XS: half d in the scale plane; words 0..15 sixteen-bit entries (9-bit grid index,
 // 7-bit sign index), words 16..17 the 4-bit scales of each 16 weights.
 struct Iq2Xs {
-    enum : uint { WORDS = 18, META = 1 };
+    enum : uint { WORDS = 18,
+                  META = 1 };
     struct Shared {
         ulong grid[512];
         uint expand[16];
@@ -409,7 +416,8 @@ struct Iq2Xs {
 // IQ2_XXS for the half-precision kernels: the grid in halves of value / 64 and the sign
 // patterns as masks of the half sign bits, in threadgroup memory; eight values cost one XOR.
 struct Iq2XxsH {
-    enum : uint { WORDS = 16, META = 1 };
+    enum : uint { WORDS = 16,
+                  META = 1 };
     struct Shared {
         uint4 grid[256];
         uint4 sign[128];
@@ -456,7 +464,8 @@ COLUMN_INLINE void iq2_xxs_steps_load(threadgroup Iq2XxsH::Shared &t, ushort tid
 // IQ2_S: half d in the scale plane; words 0..7 the low grid index bytes, 8..15 the sign
 // bytes, 16..17 the two high index bits of each entry, 18..19 the 4-bit scales.
 struct Iq2S {
-    enum : uint { WORDS = 20, META = 1 };
+    enum : uint { WORDS = 20,
+                  META = 1 };
     struct Shared {
         ulong grid[1024];
         uint expand[16];
@@ -490,7 +499,8 @@ struct Iq2S {
 // IQ1_M: words 0..7 the low grid index bytes, 8..11 the high index bits and delta signs,
 // 12..13 the 3-bit scales, whose top nibbles hold the half super-block scale.
 struct Iq1M {
-    enum : uint { WORDS = 14, META = 0 };
+    enum : uint { WORDS = 14,
+                  META = 0 };
     struct Shared {
         uint grid[2048];
     };
@@ -554,7 +564,8 @@ COLUMN_INLINE uint4 sign_halves(uint sb) {
 
 // IQ2_XXS, on the half tables (values / 64).
 struct Iq2XxsE {
-    enum : uint { WORDS = 16, META = 1 };
+    enum : uint { WORDS = 16,
+                  META = 1 };
     typedef Iq2XxsH::Shared Shared;
     COLUMN_INLINE static void load(threadgroup Shared &t, ushort tid, ushort threads) {
         iq2_xxs_steps_load(t, tid, threads);
@@ -571,7 +582,8 @@ struct Iq2XxsE {
 // 1024 + v, then minus 1024 plus the shift, lets fast math fold 1024 and the shift into
 // one constant, which halves cannot hold: the shift then rounds to -1.)
 struct Iq1ME {
-    enum : uint { WORDS = 14, META = 0 };
+    enum : uint { WORDS = 14,
+                  META = 0 };
     typedef Iq1M::Shared Shared;
     COLUMN_INLINE static void load(threadgroup Shared &t, ushort tid, ushort threads) {
         Iq1M::load(t, tid, threads);

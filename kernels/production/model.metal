@@ -661,8 +661,8 @@ kernel void qsa_attend(device const float *queries [[buffer(0)]],
             qs[(b * 8 + k) * 32 + lane] = float2(q[64 * b + 8 * fn + k], q[64 * b + 8 * fn + 8 + k]);
         }
     }
-    float m = -FLT_MAX, l = 0.0f;  // head fm's running max and sum
-    float2 o[Q_HEAD / 8];          // matrix (g, j) at 8 g + j: dims 64 g + 8 fn + j and + 8 of head fm
+    float m = -FLT_MAX, l = 0.0f; // head fm's running max and sum
+    float2 o[Q_HEAD / 8];         // matrix (g, j) at 8 g + j: dims 64 g + 8 fn + j and + 8 of head fm
     for (uint i = 0; i < Q_HEAD / 8; ++i) {
         o[i] = 0.0f;
     }

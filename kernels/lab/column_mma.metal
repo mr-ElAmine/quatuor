@@ -90,7 +90,7 @@ kernel void column_mma(device const uint *codes [[buffer(0)]],
     }
 }
 
-#define COLUMN_MMA(F, NAME)                                                                               \
+#define COLUMN_MMA(F, NAME) \
     template [[host_name("column_mma_" NAME "_rb1")]] kernel decltype(column_mma<F, 1>) column_mma<F, 1>; \
     template [[host_name("column_mma_" NAME "_rb2")]] kernel decltype(column_mma<F, 2>) column_mma<F, 2>;
 

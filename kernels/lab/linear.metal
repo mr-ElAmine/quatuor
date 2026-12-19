@@ -103,7 +103,7 @@ kernel void linear_mma(device const uchar *w [[buffer(0)]],
 
 typedef decltype(linear_mma<1, 1, 144, 16, deq_q4k>) linear_mma_t;
 
-#define LINEAR_MMA(NAME, BYTES, NL, DEQ)                                                                    \
+#define LINEAR_MMA(NAME, BYTES, NL, DEQ) \
     template [[host_name("linear_" NAME "_nt1_rt1")]] kernel linear_mma_t linear_mma<1, 1, BYTES, NL, DEQ>; \
     template [[host_name("linear_" NAME "_nt2_rt1")]] kernel linear_mma_t linear_mma<2, 1, BYTES, NL, DEQ>; \
     template [[host_name("linear_" NAME "_nt4_rt1")]] kernel linear_mma_t linear_mma<4, 1, BYTES, NL, DEQ>; \

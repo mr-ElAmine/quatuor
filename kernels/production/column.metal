@@ -505,7 +505,9 @@ kernel void column_frag(device const uint *codes [[buffer(0)]],
 // bytes hold the nibbles of two sub-blocks), and two values convert to half at once
 // (0x6400 | q is the half 1024 + q). A chunk is the sub-blocks that share code words.
 struct Q4KH {
-    enum : uint { WORDS = Q4K::WORDS, CHUNKS = 4, SUBS = 2 };
+    enum : uint { WORDS = Q4K::WORDS,
+                  CHUNKS = 4,
+                  SUBS = 2 };
     COLUMN_INLINE static half4 scales(device const uint *wq, ushort chunk) {
         const float2 lo = Q4K::scale(wq, 2 * chunk), hi = Q4K::scale(wq, 2 * chunk + 1);
         return half4(lo.x, lo.y, hi.x, hi.y);
@@ -519,7 +521,9 @@ struct Q4KH {
     }
 };
 struct Q5KH {
-    enum : uint { WORDS = Q5K::WORDS, CHUNKS = 4, SUBS = 2 };
+    enum : uint { WORDS = Q5K::WORDS,
+                  CHUNKS = 4,
+                  SUBS = 2 };
     COLUMN_INLINE static half4 scales(device const uint *wq, ushort chunk) {
         const float2 lo = Q5K::scale(wq, 2 * chunk), hi = Q5K::scale(wq, 2 * chunk + 1);
         return half4(lo.x, lo.y, hi.x, hi.y);
@@ -536,7 +540,9 @@ struct Q5KH {
     }
 };
 struct Q8_0H {
-    enum : uint { WORDS = Q8_0::WORDS, CHUNKS = 8, SUBS = 1 };
+    enum : uint { WORDS = Q8_0::WORDS,
+                  CHUNKS = 8,
+                  SUBS = 1 };
     COLUMN_INLINE static half4 scales(device const uint *wq, ushort chunk) {
         return half4(as_type<half2>(wq[(chunk / 2) * 32])[chunk % 2], 0.0h, 0.0h, 0.0h);
     }
@@ -795,7 +801,7 @@ COLUMN_STAGE(Q8_0, "q8_0")
 COLUMN_STAGE(F32, "f32")
 COLUMN_STAGE(BF16, "bf16")
 
-#define COLUMN_FRAG_H(F, NAME)                                                                                    \
+#define COLUMN_FRAG_H(F, NAME) \
     template [[host_name("column_frag_" NAME "_rb1_h")]] kernel decltype(column_frag_h<F, 1>) column_frag_h<F, 1>; \
     template [[host_name("column_frag_" NAME "_rb2_h")]] kernel decltype(column_frag_h<F, 2>) column_frag_h<F, 2>; \
     template [[host_name("column_frag_" NAME "_rb3_h")]] kernel decltype(column_frag_h<F, 3>) column_frag_h<F, 3>; \
@@ -804,21 +810,21 @@ COLUMN_FRAG_H(Q4KH, "q4_k")
 COLUMN_FRAG_H(Q5KH, "q5_k")
 COLUMN_FRAG_H(Q8_0H, "q8_0")
 
-#define COLUMN_FRAG(F, NAME)                                                                                  \
+#define COLUMN_FRAG(F, NAME) \
     template [[host_name("column_frag_" NAME "_rb1")]] kernel decltype(column_frag<F, 1>) column_frag<F, 1>; \
     template [[host_name("column_frag_" NAME "_rb2")]] kernel decltype(column_frag<F, 2>) column_frag<F, 2>;
 
-#define COLUMN_DENSE(F, NAME, R)                                                                          \
+#define COLUMN_DENSE(F, NAME, R) \
     template [[host_name("column_" NAME "_r" #R)]] kernel decltype(column<F, R, false>) column<F, R, false>; \
     template [[host_name("glu_" NAME "_r" #R)]] kernel decltype(column_glu<F, R, false>) column_glu<F, R, false>;
-#define COLUMN_FORMAT(F, NAME)                                                                            \
-    COLUMN_DENSE(F, NAME, 1)                                                                              \
-    COLUMN_DENSE(F, NAME, 2)                                                                              \
-    COLUMN_DENSE(F, NAME, 4)                                                                              \
-    COLUMN_DENSE(F, NAME, 8)                                                                              \
-    template [[host_name("expert_" NAME)]] kernel decltype(column<F, 1, true>) column<F, 1, true>;        \
+#define COLUMN_FORMAT(F, NAME) \
+    COLUMN_DENSE(F, NAME, 1) \
+    COLUMN_DENSE(F, NAME, 2) \
+    COLUMN_DENSE(F, NAME, 4) \
+    COLUMN_DENSE(F, NAME, 8) \
+    template [[host_name("expert_" NAME)]] kernel decltype(column<F, 1, true>) column<F, 1, true>; \
     template [[host_name("expert_glu_" NAME)]] kernel decltype(column_glu<F, 1, true>) column_glu<F, 1, true>; \
-    template [[host_name("expert_down_" NAME)]] kernel decltype(expert_down<F>) expert_down<F>;           \
+    template [[host_name("expert_down_" NAME)]] kernel decltype(expert_down<F>) expert_down<F>; \
     template [[host_name("expert_glu_grouped_" NAME)]] kernel decltype(expert_glu_grouped<F>) expert_glu_grouped<F>; \
     template [[host_name("expert_down_grouped_" NAME)]] kernel decltype(expert_down_grouped<F>) expert_down_grouped<F>; \
     template [[host_name("expert_glu_grouped_" NAME "_b8")]] kernel decltype(expert_glu_grouped<F, float, 8>) expert_glu_grouped<F, float, 8>; \
@@ -826,7 +832,7 @@ COLUMN_FRAG_H(Q8_0H, "q8_0")
 
 // The expert kernels on half inputs: products in half precision, sums in float; the
 // gate and up kernels write halves.
-#define COLUMN_EXPERT_HALF(F, NAME)                                                                       \
+#define COLUMN_EXPERT_HALF(F, NAME) \
     template [[host_name("expert_glu_h_" NAME)]] kernel decltype(column_glu<F, 1, true, half>) column_glu<F, 1, true, half>; \
     template [[host_name("expert_down_h_" NAME)]] kernel decltype(expert_down<F, half>) expert_down<F, half>; \
     template [[host_name("expert_glu_grouped_h_" NAME)]] kernel decltype(expert_glu_grouped<F, half>) expert_glu_grouped<F, half>; \
@@ -858,7 +864,8 @@ COLUMN_EXPERT_HALF(Iq1M, "iq1_m")
 // them on the 1 024-row cycles, with the same results. expert_thin, which has no stages,
 // takes the IQ2_XS grid in halves too (Iq2XsT).
 struct Iq2XsC {
-    enum : uint { WORDS = 18, META = 1 };
+    enum : uint { WORDS = 18,
+                  META = 1 };
     struct Shared {
         uint2 grid[512];
         uint4 sign[128];
@@ -881,7 +888,8 @@ struct Iq2XsC {
 };
 
 struct Iq2SC {
-    enum : uint { WORDS = 20, META = 1 };
+    enum : uint { WORDS = 20,
+                  META = 1 };
     struct Shared {
         uint2 grid[1024];
     };
@@ -906,7 +914,8 @@ struct Iq2SC {
 // expert_thin_down_iq2_xs, the same results. (IQ2_S the same way, its 1 024 entries and 256
 // sign masks in 20 KB, took 10 % more time.)
 struct Iq2XsT {
-    enum : uint { WORDS = 18, META = 1 };
+    enum : uint { WORDS = 18,
+                  META = 1 };
     struct Shared {
         uint4 grid[512];
         uint4 sign[128];
@@ -1238,12 +1247,12 @@ kernel void expert_thin(device const uint *codes [[buffer(0)]],
     }
 }
 
-#define EXPERT_STAGE(E, T, NAME)                                                                                   \
+#define EXPERT_STAGE(E, T, NAME) \
     template [[host_name("expert_stage_gate_" NAME)]] kernel decltype(expert_stage<E, 0>) expert_stage<E, 0>; \
-    template [[host_name("expert_stage_up_" NAME)]] kernel decltype(expert_stage<E, 1>) expert_stage<E, 1>;   \
+    template [[host_name("expert_stage_up_" NAME)]] kernel decltype(expert_stage<E, 1>) expert_stage<E, 1>; \
     template [[host_name("expert_stage_down_" NAME)]] kernel decltype(expert_stage<E, 2>) expert_stage<E, 2>; \
-    template [[host_name("expert_thin_gate_" NAME)]] kernel decltype(expert_thin<T, 0>) expert_thin<T, 0>;    \
-    template [[host_name("expert_thin_up_" NAME)]] kernel decltype(expert_thin<T, 1>) expert_thin<T, 1>;      \
+    template [[host_name("expert_thin_gate_" NAME)]] kernel decltype(expert_thin<T, 0>) expert_thin<T, 0>; \
+    template [[host_name("expert_thin_up_" NAME)]] kernel decltype(expert_thin<T, 1>) expert_thin<T, 1>; \
     template [[host_name("expert_thin_down_" NAME)]] kernel decltype(expert_thin<T, 2>) expert_thin<T, 2>;
 EXPERT_STAGE(Iq2XxsE, Iq2XxsE, "iq2_xxs")
 EXPERT_STAGE(Iq2XsC, Iq2XsT, "iq2_xs")

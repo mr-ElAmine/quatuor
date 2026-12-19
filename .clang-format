@@ -1,0 +1,8 @@
+# The format of the Metal kernels (kernels/**/*.{metal,h}).
+# Tuned so that the first pass changed the fewest lines of the V1 sources; the column limit
+# is 0, so clang-format keeps the line breaks the sources chose.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 0
+MaxEmptyLinesToKeep: 2
+AlignEscapedNewlines: DontAlign
