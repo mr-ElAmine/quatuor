@@ -1,0 +1,30 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+too-many-lines-threshold = 150
+too-many-arguments-threshold = 8
+disallowed-methods = [
+  { path = "std::env::var_os", reason = "no environment access at run time" },
+  { path = "std::env::vars", reason = "no environment access at run time" },
+  { path = "std::env::args", reason = "clap owns the command line" },
+  { path = "std::env::args_os", reason = "clap owns the command line" },
+  { path = "std::env::current_dir", reason = "paths come from the command line" },
+  { path = "std::process::exit", reason = "main returns ExitCode" },
+  { path = "std::process::abort", reason = "main returns ExitCode" },
+  { path = "std::thread::available_parallelism", reason = "rayon's default pool owns the thread count" },
+  { path = "std::mem::transmute", reason = "bytemuck casts" },
+  { path = "std::panic::catch_unwind", reason = "no panic recovery" },
+]
+disallowed-types = [
+  { path = "std::cell::RefCell", reason = "&mut ownership, no interior mutability" },
+  { path = "std::cell::Cell", reason = "&mut ownership" },
+  { path = "std::cell::OnceCell", reason = "&mut ownership; lazy tables use Option" },
+  { path = "std::sync::OnceLock", reason = "no global state" },
+  { path = "std::sync::LazyLock", reason = "no global state" },
+  { path = "std::sync::Mutex", reason = "one GPU thread; channels between threads" },
+  { path = "std::sync::RwLock", reason = "one GPU thread; channels between threads" },
+  { path = "std::rc::Rc", reason = "single owners" },
+]
+disallowed-macros = [
+  { path = "std::thread_local", reason = "no global state" },
+]

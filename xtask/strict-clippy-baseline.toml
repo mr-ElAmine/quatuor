@@ -1,0 +1,2 @@
+# Clippy diagnostics left in src/legacy/. The strict_clippy check fails when the count grows; lower it as code leaves legacy/.
+legacy_diagnostics = 3983

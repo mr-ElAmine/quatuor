@@ -1,0 +1,23 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "The project's own checks: cargo xtask check"
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cargo_metadata = "=0.23.1"
+clap.workspace = true
+ignore = "=0.4.35"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+serde.workspace = true
+serde-saphyr = { version = "=3.0.0", default-features = false, features = ["deserialize"] }
+serde_json.workspace = true
+sha2 = "=0.11.3"
+syn = { version = "=3.0.10", features = ["full", "visit", "parsing"] }
+toml = "=1.2.3"

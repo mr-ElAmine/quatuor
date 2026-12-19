@@ -1,0 +1,11 @@
+{
+  "path": ["src", "builder", "xtask/src"],
+  "format": ["rust"],
+  "ignore": ["**/quant_tables_constants.rs"],
+  "ignorePattern": ["\\buse [^;]*;"],
+  "minLines": 5,
+  "minTokens": 50,
+  "mode": "mild",
+  "reporters": ["console"],
+  "noTips": true
+}

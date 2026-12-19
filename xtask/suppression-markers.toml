@@ -1,0 +1,16 @@
+# The markers the suppression check refuses, in every scanned file except this one.
+markers = [
+  "#[allow",
+  "#![allow",
+  "#[expect",
+  "#![expect",
+  "#[rustfmt::skip",
+  "clang-format off",
+  "ast-grep-ignore",
+  "jscpd:ignore",
+  "-Wno-",
+  "#pragma clang diagnostic",
+]
+
+# The levels a `cfg_attr(…)` attribute may not set.
+cfg_attr_levels = ["allow(", "expect(", "rustfmt::skip"]

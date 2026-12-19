@@ -1,0 +1,15 @@
+# The pinned toolchain and tool binaries. The toolchain check compares each version with the installed one.
+# Homebrew Rust 1.100.1 ships clippy 0.1.100 and rustfmt 1.11.0: the versions below are the ones each tool prints.
+
+[toolchain]
+rustc = "1.100.1"
+cargo = "1.100.1"
+clippy = "0.1.100"
+rustfmt = "1.11.0"
+
+# Binaries in .cache/tools/bin.
+[tools]
+ast-grep = "0.51.4"
+cargo-deny = "0.22.3"
+cargo-shear = "1.14.1"
+jscpd = "5.4.4"
