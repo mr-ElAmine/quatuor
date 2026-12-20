@@ -63,6 +63,7 @@ Dépendances de test, compilées pour `cargo test` seulement et absentes du bina
 
 | Crate | Version | Licence |
 | --- | --- | --- |
+| allocation-counter | 0.8.1 | MIT ou Apache-2.0 |
 | mockall | 0.15.0 | MIT ou Apache-2.0 |
 | rstest | 0.29.1 | MIT ou Apache-2.0 |
 | sha2 | 0.11.3 | MIT ou Apache-2.0 |

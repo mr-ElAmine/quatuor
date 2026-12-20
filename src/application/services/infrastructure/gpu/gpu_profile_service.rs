@@ -69,7 +69,9 @@ impl GpuProfileService {
     }
 
     /// The GPU time per label: count and seconds.
-    pub fn totals(self) -> BTreeMap<String, (usize, f64)> {
+    pub fn totals(self) -> ProfileTotals {
         self.totals
     }
 }
+
+pub type ProfileTotals = BTreeMap<String, (usize, f64)>;

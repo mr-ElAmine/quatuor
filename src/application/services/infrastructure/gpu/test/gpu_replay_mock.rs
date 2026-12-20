@@ -43,6 +43,7 @@ type Readback = Arc<Mutex<Option<&'static [u64]>>>;
 ///   dispatches `draft_select` into `chosen` and `chosen_probability`, `:458-459` read both after `finish`, `:464`
 ///   maps `chosen` through the head's ids).
 pub struct GpuReplayMock {
+    zero_outputs: bool,
     limits: BTreeMap<String, u32>,
     lab: BTreeSet<String>,
     argmax: String,
@@ -105,6 +106,7 @@ impl GpuReplayMock {
     /// proposal: for each block of the proposal, the head rows of the drafted tokens that its verify cycle verifies.
     pub fn new(cycle_ends: Vec<Vec<u32>>, draws: Vec<Vec<Vec<u32>>>) -> Self {
         Self {
+            zero_outputs: false,
             limits: gpu_service_fixture::m2_pro_limits(),
             lab: (0..LabKernel::COUNT).filter_map(LabKernel::from_index).map(|kernel| kernel.to_string()).collect(),
             argmax: Kernel::Model(ModelKernel::Argmax).to_string(),
@@ -114,6 +116,10 @@ impl GpuReplayMock {
     }
 
     /// The words the host sees in `buffer`.
+    /// The allocation test consumes the existing zeroes. A recorded readback copies its words.
+    pub fn zeroed() -> Self {
+        Self { zero_outputs: true, ..Self::new(Vec::new(), Vec::new()) }
+    }
     fn words(buffer: &GpuReplayBuffer) -> &[u64] {
         match *buffer.readback.lock().unwrap() {
             Some(words) => words,
@@ -232,6 +238,9 @@ impl GpuInfrastructureInterface for GpuReplayMock {
     }
 
     fn dispatch(&self, commands: &mut GpuReplayCommands, pipeline: &GpuReplayPipeline, binds: &[Bind<'_, GpuReplayBuffer>], _params: &[u8], _launch: Launch) {
+        if self.zero_outputs {
+            return;
+        }
         match pipeline.read {
             // V1's argmax binds the logits, then the greedy tokens.
             GpuReplayRead::Tokens => commands.tokens = Some(Self::output(binds, 1)),

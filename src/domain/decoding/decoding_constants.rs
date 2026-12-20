@@ -1,3 +1,4 @@
+use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 /// The draft's head keeps the tokens below this id, and the control and user-defined tokens (V1's `--draft-vocab`).
 pub const DRAFT_VOCAB: usize = 65_536;
 
@@ -44,3 +45,7 @@ pub const SEND_BEFORE_LAYERS: [usize; 4] = [1, 4, 10, 20];
 /// 8 streams and +2.7 % at 16, the same at 4; at 1, the wait on the other queue costs up to
 /// 1.5 ms per cycle.
 pub const SIDE_COMMIT_SLOTS: usize = 8;
+
+/// Each profile sample uses 16 bytes out of the 32 KiB of a Metal counter buffer.
+pub const PROFILED_DISPATCHES: usize = 2048;
+pub const MAX_BLOCKS: usize = VERIFY_ROWS / D_BLOCK;

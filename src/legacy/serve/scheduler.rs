@@ -19,14 +19,17 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
+use crate::application::services::decoding::decoder::decoder_service::DecoderService;
+use crate::application::services::decoding::speculation::speculation_service::SpeculationService;
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
-use crate::domain::decoding::decoding_types::{Heads, SlotSnapshot};
-use crate::domain::decoding::draft_types::{DraftSnapshot, Proposal};
+use crate::domain::decoding::decoding_types::{DecoderSnapshot, Heads};
+use crate::domain::decoding::decoding_types::{Requests, Tokens};
+use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::Draft;
+use crate::legacy::legacy_shim::LegacyResult;
 
 use crate::legacy::text::tokenizer::token;
 
@@ -90,8 +93,7 @@ struct Stream {
 
 /// The state of a stream at the end of a history, target and draft.
 struct Saved {
-    engine: SlotSnapshot,
-    draft: DraftSnapshot,
+    engine: DecoderSnapshot,
     /// The loop turn of its last use.
     used: u64,
 }
@@ -107,9 +109,8 @@ enum Start {
     Fresh,
 }
 
-pub struct Scheduler<'s, 'g, 'd, A: GpuInfrastructureInterface> {
-    engine: &'s mut Engine<'g, A>,
-    draft: &'s mut Draft<'d, A>,
+pub struct Scheduler<'s, 'g, A: GpuInfrastructureInterface> {
+    engine: &'s mut DecoderService<'g, A>,
     tokenizer: &'s dyn TokenizerServiceInterface,
     /// The draft threshold, or `None` for `default_threshold` of each cycle's streams.
     threshold: Option<f32>,
@@ -125,12 +126,11 @@ pub struct Scheduler<'s, 'g, 'd, A: GpuInfrastructureInterface> {
     turn: u64,
 }
 
-impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
+impl<'s, 'g, A: GpuInfrastructureInterface> Scheduler<'s, 'g, A> {
     /// `slots` streams at most, each of `context` positions: the engine and the draft must
     /// have been opened with at least as many.
     pub fn new(
-        engine: &'s mut Engine<'g, A>,
-        draft: &'s mut Draft<'d, A>,
+        engine: &'s mut DecoderService<'g, A>,
         tokenizer: &'s dyn TokenizerServiceInterface,
         slots: usize,
         context: usize,
@@ -139,7 +139,6 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
         let stops = vec![tokenizer.eos(), token(tokenizer, "<|endoftext|>")?, token(tokenizer, "<|im_end|>")?];
         Ok(Self {
             engine,
-            draft,
             tokenizer,
             threshold,
             context,
@@ -215,15 +214,15 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
                 best = (live, s, Start::Live);
             }
             if let Some(mark) = &self.marks[s]
-                && mark.engine.tokens().len() > best.0
-                && serves(mark.engine.tokens())
+                && mark.engine.target().tokens().len() > best.0
+                && serves(mark.engine.target().tokens())
             {
-                best = (mark.engine.tokens().len(), s, Start::Mark);
+                best = (mark.engine.target().tokens().len(), s, Start::Mark);
             }
         }
         for (i, head) in self.heads.iter().enumerate() {
-            if head.engine.tokens().len() > best.0 && serves(head.engine.tokens()) {
-                best = (head.engine.tokens().len(), oldest, Start::Head(i));
+            if head.engine.target().tokens().len() > best.0 && serves(head.engine.target().tokens()) {
+                best = (head.engine.target().tokens().len(), oldest, Start::Head(i));
             }
         }
         let (reused, slot, start) = best;
@@ -231,16 +230,14 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
             Start::Live => {}
             Start::Mark => {
                 let mark = self.marks[slot].as_mut().expect("the mark");
-                self.engine.restore(slot, &mark.engine)?;
-                self.draft.restore(self.engine, slot, &mark.draft);
+                self.engine.restore(slot, &mark.engine).legacy()?;
                 mark.used = self.turn;
             }
             Start::Head(i) => {
                 self.start_from_head(slot, i)?;
             }
             Start::Fresh => {
-                self.engine.reset(slot)?;
-                self.draft.reset(slot);
+                self.engine.reset(slot).legacy()?;
                 self.marks[slot] = None;
             }
         }
@@ -252,8 +249,7 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
     /// Copies head snapshot `i` into `slot`, whose own rows and mark it overwrites.
     fn start_from_head(&mut self, slot: usize, i: usize) -> Result<()> {
         let head = &mut self.heads[i];
-        self.engine.restore(slot, &head.engine)?;
-        self.draft.restore(self.engine, slot, &head.draft);
+        self.engine.restore(slot, &head.engine).legacy()?;
         head.used = self.turn;
         self.marks[slot] = None;
         Ok(())
@@ -268,7 +264,7 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
                 continue;
             }
             let head = &job.prompt[..job.head];
-            if let Some(i) = self.heads.iter().position(|h| h.engine.tokens() == head) {
+            if let Some(i) = self.heads.iter().position(|h| h.engine.target().tokens() == head) {
                 self.start_from_head(slot, i)?;
                 let stream = self.slots[slot].as_mut().expect("a reading stream");
                 stream.phase = Phase::Reading { read: stream.job.head };
@@ -326,24 +322,25 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
             let Some(Stream { job, phase: Phase::Reading { read }, .. }) = stream else { continue };
             let from = read + parts.iter().find(|part| part.0 == slot).map_or(0, |part| part.2);
             let to = job.prompt.len().min(from + ahead);
-            self.engine.prefetch(&job.prompt, from..to)?;
+            self.engine.prefetch(&job.prompt, from..to).legacy()?;
             ahead -= to - from;
             if ahead == 0 {
                 break;
             }
         }
         // One token per reading stream: the one after its last row.
-        let (_, tokens) = self.engine.cycle(&rows, false, Heads::Last)?;
-        self.draft.ingest(self.engine, &parts)?;
+        let (_, tokens) = self.engine.cycle(&rows, false, Heads::Last).legacy()?;
+        let tokens: Tokens = tokens.iter().copied().collect();
+        self.engine.ingest(&parts).legacy()?;
         for (&(slot, _, count), &next) in parts.iter().zip(&tokens) {
             let stream = self.slots[slot].as_mut().context("a reading slot holds a stream")?;
             let Phase::Reading { read } = &mut stream.phase else { continue };
             *read += count;
             if *read == stream.job.head
                 && *read < stream.job.prompt.len()
-                && !self.heads.iter().any(|h| h.engine.tokens().len() == *read && stream.job.prompt.starts_with(h.engine.tokens()))
+                && !self.heads.iter().any(|h| h.engine.target().tokens().len() == *read && stream.job.prompt.starts_with(h.engine.target().tokens()))
             {
-                let saved = Saved { engine: self.engine.snapshot(slot, true)?, draft: self.draft.snapshot(self.engine, slot, true), used: self.turn };
+                let saved = Saved { engine: self.engine.snapshot(slot, true).legacy()?, used: self.turn };
                 if self.heads.len() == HEADS {
                     let lru = (0..HEADS).min_by_key(|&i| self.heads[i].used).expect("a head");
                     self.heads.swap_remove(lru);
@@ -351,11 +348,10 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
                 self.heads.push(saved);
             }
             if *read == stream.job.prompt.len() {
-                self.engine.record_accept(slot, || vec![next]);
+                self.engine.record_accept(slot, &[next]);
                 stream.phase = Phase::Writing { next };
                 stream.first_token = stream.job.received.elapsed().as_secs_f64();
-                self.marks[slot] =
-                    Some(Saved { engine: self.engine.snapshot(slot, false)?, draft: self.draft.snapshot(self.engine, slot, false), used: self.turn });
+                self.marks[slot] = Some(Saved { engine: self.engine.snapshot(slot, false).legacy()?, used: self.turn });
                 self.keep(slot, &[next]);
             }
         }
@@ -365,7 +361,7 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
     /// One speculative cycle for the streams writing: the draft proposes a block for each,
     /// the target verifies them all, each keeps its agreed prefix and the target's token.
     fn write(&mut self) -> Result<()> {
-        let requests: Vec<(usize, u32)> = self
+        let requests: Requests = self
             .slots
             .iter()
             .enumerate()
@@ -377,34 +373,11 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
         if requests.is_empty() {
             return Ok(());
         }
-        let proposals = self.draft.propose(self.engine, &requests)?;
         let threshold = self.threshold.unwrap_or_else(|| Proposal::default_threshold(requests.len()));
-        let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens()[..p.budget(threshold)]).collect();
-        let mut rows = Vec::with_capacity(requests.len() * D_BLOCK);
-        for (&(slot, next), proposal) in requests.iter().zip(&proposals) {
-            rows.push((slot, next));
-            rows.extend(proposal.iter().map(|&t| (slot, t)));
-        }
-        let (_, target) = self.engine.cycle(&rows, true, Heads::Every)?;
-        let mut kept = Vec::with_capacity(requests.len());
-        let mut ingest = Vec::with_capacity(requests.len());
-        let mut fresh = Vec::with_capacity(requests.len());
-        let mut first = 0;
-        for (&(slot, _), proposal) in requests.iter().zip(&proposals) {
-            let verdict = &target[first..first + proposal.len() + 1];
-            let accepted = proposal.iter().zip(verdict).take_while(|(d, t)| d == t).count();
-            kept.push((slot, accepted + 1));
-            ingest.push((slot, first, accepted + 1));
-            let mut tokens = proposal[..accepted].to_vec();
-            tokens.push(verdict[accepted]);
-            self.engine.record_accept(slot, || tokens.clone());
-            fresh.push((slot, tokens));
-            first += proposal.len() + 1;
-        }
-        self.engine.commit(&kept)?;
-        self.draft.ingest(self.engine, &ingest)?;
-        for (slot, tokens) in fresh {
-            self.keep(slot, &tokens);
+        let mut speculation = SpeculationService::default();
+        speculation.step(self.engine, &requests, threshold, None).legacy()?;
+        for (slot, tokens) in speculation.fresh() {
+            self.keep(slot, tokens);
         }
         Ok(())
     }

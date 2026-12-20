@@ -9,11 +9,11 @@ use anyhow::{Result, anyhow, ensure};
 use super::prompt::EffortArg;
 use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::Draft;
+use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::serve::{Api, Scheduler};
@@ -95,17 +95,17 @@ pub fn serve<O: LegacyOpener>(
     args: &Args,
     shim: &LegacyShim,
     tools: LegacyTools<'_, O>,
-    listen: impl FnOnce(Scheduler<'_, '_, '_, O::Adapter>) -> Result<()>,
+    listen: impl FnOnce(Scheduler<'_, '_, O::Adapter>) -> Result<()>,
 ) -> Result<()> {
     let LegacyTools { recorder, target_file, tokenizer, opener, .. } = tools;
     let draft_file = opener.open_draft(&args.draft, !args.draft_bf16)?;
     let captures = draft_file.config().targets().to_vec();
-    let mut engine =
-        Engine::new(GpuService::new(opener.adapter()?, recorder), shim, target_file, args.slots, args.context, Vec::new(), captures, |line| eprint!("{line}"))?;
+    let loader = ModelLoadingService::new(shim.weights(), target_file, shim.clock(), args.slots, args.context);
+    let mut engine = loader.load(GpuService::new(opener.adapter()?, recorder), Vec::new(), captures, |line| eprint!("{line}")).legacy()?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
-    let mut draft = Draft::open(draft_file.as_ref(), &engine, args.slots, args.context, args.draft_vocab)?;
-    let mut scheduler = Scheduler::new(&mut engine, &mut draft, tokenizer, args.slots, args.context, args.threshold)?;
+    loader.draft(&mut engine, draft_file.as_ref(), args.draft_vocab).legacy()?;
+    let mut scheduler = Scheduler::new(&mut engine, tokenizer, args.slots, args.context, args.threshold)?;
     scheduler.warm(chat::prompt(tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort())?)?;
     listen(scheduler)
 }

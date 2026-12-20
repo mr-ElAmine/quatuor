@@ -1,6 +1,8 @@
 //! `quatuor run`: greedy generation with the GPU engine, optionally checked layer by layer
 //! against the CPU reference.
 
+use crate::application::services::decoding::prompt_reading::prompt_reading_service::PromptReadingService;
+use crate::application::services::decoding::speculation::speculation_service::SpeculationService;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -8,17 +10,19 @@ use anyhow::{Context, Result};
 
 use super::prompt::PromptArgs;
 use super::tools::{LegacyOpener, LegacyTools};
+use crate::application::services::decoding::decoder::decoder_service::DecoderService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
+use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::Draft;
+use crate::legacy::legacy_shim::LegacyResult;
 
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
@@ -90,8 +94,7 @@ pub struct Args {
 /// one, the target verifies them in one cycle, and the stream keeps the agreed prefix and
 /// the target's next token.
 fn speculate<A: GpuInfrastructureInterface>(
-    engine: &mut Engine<'_, A>,
-    draft: &mut Draft<'_, A>,
+    engine: &mut DecoderService<'_, A>,
     tokenizer: &dyn TokenizerServiceInterface,
     clock: &dyn ClockServiceInterface,
     prompt: &[u32],
@@ -100,15 +103,9 @@ fn speculate<A: GpuInfrastructureInterface>(
     quiet: bool,
 ) -> Result<usize> {
     let begun = clock.now();
-    let mut next = 0;
-    for (c, chunk) in prompt.chunks(MAX_ROWS).enumerate() {
-        engine.prefetch(prompt, chunk_after(prompt.len(), c))?;
-        let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (0, t)).collect();
-        let (_, tokens) = engine.cycle(&rows, false, Heads::Last)?;
-        draft.ingest(engine, &[(0, 0, rows.len())])?;
-        next = *tokens.last().context("a cycle returns a token per row")?;
-    }
-    engine.record_accept(0, || vec![next]);
+    let mut next = PromptReadingService::default().read(engine, 0, prompt, true).legacy()?;
+    let mut speculation = SpeculationService::default();
+    engine.record_accept(0, &[next]);
     eprintln!("prompt: {} tokens in {:.2} s", prompt.len(), clock.seconds_since(begun));
     let stops = [tokenizer.eos(), token(tokenizer, "<|endoftext|>")?];
     let mut out = vec![next];
@@ -121,38 +118,24 @@ fn speculate<A: GpuInfrastructureInterface>(
     // and how many of them the target accepted.
     let mut calibration = [(0usize, 0usize); 10];
     while out.len() < max_tokens && !stops.contains(&next) {
-        let at = clock.now();
-        let proposal = draft.propose(engine, &[(0, next)])?[0];
-        let probabilities = proposal.probabilities();
-        let proposal = &proposal.tokens()[..proposal.budget(threshold)];
-        drafting += clock.seconds_since(at);
-        let at = clock.now();
-        let mut rows = vec![(0, next)];
-        rows.extend(proposal.iter().map(|&t| (0, t)));
-        verified += proposal.len();
-        let (_, target) = engine.cycle(&rows, true, Heads::Every)?;
-        verifying += clock.seconds_since(at);
-        let at = clock.now();
-        let accepted = proposal.iter().zip(&target).take_while(|(d, t)| d == t).count();
-        engine.record_accept(0, || proposal[..accepted].iter().chain([&target[accepted]]).copied().collect());
-        for (i, &p) in probabilities.iter().enumerate().take((accepted + 1).min(proposal.len())) {
+        let time = speculation.step(engine, &[(0, next)], threshold, Some(clock)).legacy()?;
+        let (tokens, probabilities) = speculation.first();
+        let accepted = tokens.len() - 1;
+        drafting += time.draft();
+        verifying += time.verify();
+        keeping += time.commit();
+        verified += probabilities.len();
+        for (i, &p) in probabilities.iter().enumerate().take((accepted + 1).min(probabilities.len())) {
             let bucket = &mut calibration[((p * 10.0) as usize).min(9)];
             bucket.0 += 1;
             bucket.1 += usize::from(i < accepted);
         }
-        engine.commit(&[(0, accepted + 1)])?;
-        draft.ingest(engine, &[(0, 0, accepted + 1)])?;
-        keeping += clock.seconds_since(at);
-        let mut fresh = proposal[..accepted].to_vec();
-        fresh.push(target[accepted]);
-        fresh.truncate(max_tokens - out.len());
-        if let Some(stop) = fresh.iter().position(|t| stops.contains(t)) {
-            fresh.truncate(stop + 1);
-        }
-        out.extend_from_slice(&fresh);
+        let fresh = &tokens[..tokens.len().min(max_tokens - out.len())];
+        let fresh = &fresh[..fresh.iter().position(|t| stops.contains(t)).map_or(fresh.len(), |i| i + 1)];
+        out.extend_from_slice(fresh);
         next = *fresh.last().context("a cycle keeps a token")?;
         if !quiet {
-            print!("{}", String::from_utf8_lossy(&tokenizer.decode(&fresh, true)));
+            print!("{}", String::from_utf8_lossy(&tokenizer.decode(fresh, true)));
             drop(std::io::stdout().flush());
         }
         cycles += 1;
@@ -189,16 +172,16 @@ fn speculate<A: GpuInfrastructureInterface>(
 /// next 7 tokens of `generated` with one made wrong at a varying place (none every fourth
 /// cycle). Returns the tokens kept and the mean count accepted per cycle.
 fn verify_test<A: GpuInfrastructureInterface>(
-    engine: &mut Engine<'_, A>,
+    engine: &mut DecoderService<'_, A>,
     prompt: &[u32],
     generated: &[u32],
     vocab: u32,
     lengths: &[usize],
 ) -> Result<(Vec<u32>, f64)> {
-    engine.reset(0)?;
+    engine.reset(0).legacy()?;
     for chunk in prompt.chunks(MAX_ROWS) {
         let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (0, t)).collect();
-        engine.cycle(&rows, false, Heads::Last)?;
+        engine.cycle(&rows, false, Heads::Last).legacy()?;
     }
     let mut kept = vec![generated[0]];
     let (mut cycles, mut accepted_sum) = (0usize, 0usize);
@@ -212,11 +195,12 @@ fn verify_test<A: GpuInfrastructureInterface>(
         }
         let mut rows = vec![(0, kept[i])];
         rows.extend(draft.iter().map(|&t| (0, t)));
-        let (_, target) = engine.cycle(&rows, true, Heads::Every)?;
-        let accepted = draft.iter().zip(&target).take_while(|(d, t)| d == t).count();
-        engine.commit(&[(0, accepted + 1)])?;
+        let (_, target) = engine.cycle(&rows, true, Heads::Every).legacy()?;
+        let accepted = draft.iter().zip(target).take_while(|(d, t)| d == t).count();
+        let bonus = target[accepted];
+        engine.commit(&[(0, accepted + 1)]).legacy()?;
         kept.extend_from_slice(&draft[..accepted]);
-        kept.push(target[accepted]);
+        kept.push(bonus);
         cycles += 1;
         accepted_sum += accepted;
     }
@@ -227,20 +211,12 @@ fn verify_test<A: GpuInfrastructureInterface>(
 /// The experts of each token, layer by layer: `[token][layer][expert]`.
 type Routes = Vec<Vec<Vec<u32>>>;
 
-fn record_routes<A: GpuInfrastructureInterface>(engine: &Engine<'_, A>, rows: usize, layers: usize, routes: &mut Routes) {
+fn record_routes<A: GpuInfrastructureInterface>(engine: &DecoderService<'_, A>, rows: usize, layers: usize, routes: &mut Routes) {
     for t in 0..rows {
-        routes.push((0..layers).map(|il| engine.routes(il, t)).collect());
+        routes.push((0..layers).map(|il| engine.routes(il, t).collect()).collect());
     }
 }
 
-/// The positions of the prompt chunk after chunk `c` of a prompt of `len` tokens (empty
-/// past its end).
-fn chunk_after(len: usize, c: usize) -> std::ops::Range<usize> {
-    ((c + 1) * MAX_ROWS).min(len)..((c + 2) * MAX_ROWS).min(len)
-}
-
-/// For runs of `width` consecutive tokens: the mean count of distinct experts per layer,
-/// and that of independent uniform choices of `used` experts among `experts`.
 fn distinct_experts(routes: &Routes, width: usize, experts: usize, used: usize) -> (f64, f64) {
     let (mut sum, mut count) = (0.0, 0usize);
     for run in routes.chunks_exact(width) {
@@ -295,8 +271,8 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
     let started = clock.now();
     let draft_file = args.draft.as_deref().map(|dir| opener.open_draft(dir, !args.draft_bf16)).transpose()?;
     let captures = draft_file.as_ref().map(|file| file.config().targets().to_vec()).unwrap_or_default();
-    let mut engine =
-        Engine::new(GpuService::new(opener.adapter()?, recorder), shim, target_file, 1, args.context, taps.clone(), captures, |line| eprint!("{line}"))?;
+    let loader = ModelLoadingService::new(shim.weights(), target_file, shim.clock(), 1, args.context);
+    let mut engine = loader.load(GpuService::new(opener.adapter()?, recorder), taps.clone(), captures, |line| eprint!("{line}")).legacy()?;
     // The check compares with the exact CPU reference, and the verify test compares cycles of
     // 2 to 8 rows with cycles of one: in half precision, their kernels round differently and
     // can flip a near tie.
@@ -305,17 +281,17 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
     engine.set_half_dense(!exact);
     eprintln!("\rweights: {:.2} GB on the GPU, loaded in {:.1} s", engine.weight_bytes() as f64 / 1e9, clock.seconds_since(started));
 
-    if let Some(file) = draft_file {
+    if let Some(file) = draft_file.as_deref() {
         let started = clock.now();
-        let mut draft = Draft::open(file.as_ref(), &engine, 1, args.context, args.draft_vocab)?;
-        eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, clock.seconds_since(started));
+        let draft_bytes = loader.draft(&mut engine, file, args.draft_vocab).legacy()?;
+        eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft_bytes as f64 / 1e9, clock.seconds_since(started));
         let threshold = args.threshold.unwrap_or_else(|| Proposal::default_threshold(1));
-        speculate(&mut engine, &mut draft, tokenizer, clock.as_ref(), &prompt, args.max_tokens, threshold, false)?;
+        speculate(&mut engine, tokenizer, clock.as_ref(), &prompt, args.max_tokens, threshold, false)?;
         if args.profile > 0 {
-            engine.reset(0)?;
-            draft.reset(0);
+            engine.reset(0).legacy()?;
+
             engine.profile(true);
-            let cycles = speculate(&mut engine, &mut draft, tokenizer, clock.as_ref(), &prompt, args.max_tokens.min(args.profile * 4), threshold, true)?;
+            let cycles = speculate(&mut engine, tokenizer, clock.as_ref(), &prompt, args.max_tokens.min(args.profile * 4), threshold, true)?;
             print_profile(engine.profile(false).context("the profile was on")?, cycles);
         }
         return Ok(());
@@ -335,19 +311,20 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
             profile = engine.profile(false);
         }
         // The next chunk's table rows come from the disk while the GPU runs this one.
-        engine.prefetch(&prompt, chunk_after(prompt.len(), c))?;
+        engine.prefetch(&prompt, PromptReadingService::chunk_after(prompt.len(), c)).legacy()?;
         let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (0, t)).collect();
-        let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
+        let (time, tokens) = engine.cycle(&rows, false, Heads::Last).legacy()?;
+        next = *tokens.last().context("a cycle returns a token per row")?;
         if args.routes {
             record_routes(&engine, rows.len(), config.layers(), &mut prompt_routes);
         }
         gpu += time.gpu();
         inputs += time.inputs();
         encode += time.encode();
-        next = *tokens.last().context("a cycle returns a token per row")?;
+
         last_rows = rows.len();
     }
-    engine.record_accept(0, || vec![next]);
+    engine.record_accept(0, &[next]);
     if let Some(profile) = profile.or_else(|| engine.profile(false)) {
         print_profile(profile, (prompt.len() / MAX_ROWS).saturating_sub(1).max(1));
     }
@@ -385,13 +362,13 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
     let begun = clock.now();
     let mut total = CycleTime::default();
     while out.len() < args.max_tokens && !stops.contains(&next) {
-        let (time, tokens) = engine.cycle(&[(0, next)], false, Heads::Last)?;
+        let (time, tokens) = engine.cycle(&[(0, next)], false, Heads::Last).legacy()?;
+        next = tokens[0];
         if args.routes {
             record_routes(&engine, 1, config.layers(), &mut generated_routes);
         }
         total += time;
-        next = tokens[0];
-        engine.record_accept(0, || vec![next]);
+        engine.record_accept(0, &[next]);
         out.push(next);
         print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
         drop(std::io::stdout().flush());
@@ -426,7 +403,7 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
     if args.profile > 0 {
         engine.profile(true);
         for _ in 0..args.profile {
-            let (_, tokens) = engine.cycle(&[(0, next)], false, Heads::Last)?;
+            let (_, tokens) = engine.cycle(&[(0, next)], false, Heads::Last).legacy()?;
             next = tokens[0];
         }
         print_profile(engine.profile(false).context("the profile was on")?, args.profile);

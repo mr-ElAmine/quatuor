@@ -9,10 +9,12 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, ensure};
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::decoding::decoding_types::Heads;
-use crate::legacy::engine::Engine;
+use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::legacy::gpu::metal;
+use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -59,7 +61,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let context = (args.tokens + args.rows).next_multiple_of(256);
-    let mut engine = Engine::new(GpuService::new(metal()?, None), shim, gguf.target_file(), 2, context, Vec::new(), Vec::new(), |_| ())?;
+    let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 2, context);
+    let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
     if let Some(rows) = args.tile_rows {
         engine.set_tile_rows(rows);
     }
@@ -69,16 +72,18 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         let mut tokens = tokenizer.encode(&text, false)?;
         tokens.truncate(args.tokens + 1);
         ensure!(tokens.len() > 1, "{} has fewer than two tokens", path.display());
-        engine.reset(0)?;
-        engine.reset(1)?;
+        engine.reset(0).legacy()?;
+        engine.reset(1).legacy()?;
         for (c, chunk) in tokens[..tokens.len() - 1].chunks(args.rows).enumerate() {
             engine.set_half_experts(false);
             engine.set_half_dense(false);
-            let (_, exact) = engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, Heads::Every)?;
+            let (_, exact) = engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, Heads::Every).legacy()?;
+            let exact = exact.to_vec();
             let reference: Vec<Vec<f32>> = (0..chunk.len()).map(|t| log_softmax(engine.logits(t))).collect();
             engine.set_half_experts(args.half_experts);
             engine.set_half_dense(args.half_dense);
-            let (_, lossy) = engine.cycle(&chunk.iter().map(|&t| (1, t)).collect::<Vec<_>>(), false, Heads::Every)?;
+            let (_, lossy) = engine.cycle(&chunk.iter().map(|&t| (1, t)).collect::<Vec<_>>(), false, Heads::Every).legacy()?;
+            let lossy = lossy.to_vec();
             for (t, p) in reference.iter().enumerate() {
                 let q = log_softmax(engine.logits(t));
                 let divergence: f64 = p.iter().zip(&q).map(|(&lp, &lq)| f64::from(lp.exp()) * f64::from(lp - lq)).sum();

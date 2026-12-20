@@ -6,11 +6,13 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::decoding::decoding_types::Heads;
-use crate::legacy::engine::Engine;
+use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::legacy::gpu::metal;
 use crate::legacy::lab::{column, journal, linear, machine, snapshot};
+use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -203,8 +205,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
             let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(tokens.len() >= head + tail, "{} has {} tokens, fewer than --head plus --tail", text.display(), tokens.len());
-            let mut engine =
-                Engine::new(GpuService::new(metal()?, None), shim, gguf.target_file(), 2, (head + tail).next_multiple_of(256), Vec::new(), Vec::new(), |_| ())?;
+            let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 2, (head + tail).next_multiple_of(256));
+            let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
             engine.set_half_experts(true);
             engine.set_half_dense(true);
             let point = snapshot::snapshot(&mut engine, &tokens[..*head], &tokens[*head..head + tail])?;
@@ -217,16 +219,16 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(ids.len() >= *tokens, "{} has {} tokens, fewer than --tokens", text.display(), ids.len());
             ids.truncate(*tokens);
-            let mut engine =
-                Engine::new(GpuService::new(metal()?, None), shim, gguf.target_file(), 1, tokens.next_multiple_of(256), Vec::new(), Vec::new(), |_| ())?;
+            let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 1, tokens.next_multiple_of(256));
+            let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
             engine.set_half_experts(true);
             engine.set_half_dense(true);
             let mut last = 0;
             for chunk in ids.chunks(*rows) {
-                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, Heads::Last)?;
+                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, Heads::Last).legacy()?;
                 last = chunk.len();
             }
-            let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>())?;
+            let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>()).legacy()?;
             println!("{check:#?}");
             journal::record(shim, &args.journal, "indexer", &check)?;
         }
@@ -234,16 +236,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let gguf = Gguf::open_dir(shim, target)?;
             let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
             let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
-            let mut engine = Engine::new(
-                GpuService::new(metal()?, None),
-                shim,
-                gguf.target_file(),
-                1,
-                (ids.len() + 1).next_multiple_of(256),
-                Vec::new(),
-                Vec::new(),
-                |_| (),
-            )?;
+            let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 1, (ids.len() + 1).next_multiple_of(256));
+            let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
             engine.set_half_experts(true);
             engine.set_half_dense(!float_dense);
             // With a dump, the last rows (at most VERIFY_ROWS, which get the head on every row)
@@ -256,7 +250,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             }
             for (c, chunk) in chunks.iter().enumerate() {
                 let heads = if dump.is_some() && c + 1 == chunks.len() { Heads::Every } else { Heads::Last };
-                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, heads)?;
+                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, heads).legacy()?;
             }
             if let Some(path) = dump {
                 let last = chunks.last().map_or(0, |c| c.len());

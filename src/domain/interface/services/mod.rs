@@ -8,3 +8,5 @@ pub mod parallel_service_interface;
 pub mod target_file_service_interface;
 pub mod tensor_file_service_interface;
 pub mod tokenizer_service_interface;
+
+pub mod decoder_service_interface;

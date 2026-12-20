@@ -6,16 +6,22 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use super::tools::{LegacyOpener, LegacyTools};
+use crate::application::services::decoding::prompt_reading::prompt_reading_service::PromptReadingService;
+use crate::application::services::decoding::speculation::speculation_service::SpeculationService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
-use crate::domain::decoding::decoding_constants::{MAX_ROWS, VERIFY_ROWS};
+use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
+use crate::domain::decoding::decoding_types::{CycleRows, Requests};
+
+use crate::application::services::decoding::decoder::decoder_service::DecoderService;
+use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
+use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::Draft;
+use crate::legacy::legacy_shim::LegacyResult;
 
 use crate::legacy::lab::journal;
 use crate::legacy::legacy_shim::LegacyShim;
@@ -119,27 +125,25 @@ struct SpeculativePoint {
 
 /// Plain decoding of `streams` streams at once: the cycle time and the GPU time per cycle.
 fn plain<A: GpuInfrastructureInterface>(
-    engine: &mut Engine<'_, A>,
+    engine: &mut DecoderService<'_, A>,
     clock: &dyn ClockServiceInterface,
     prompts: &[Vec<u32>],
     streams: usize,
     tokens: usize,
 ) -> Result<(f64, f64)> {
-    let mut next = vec![0u32; streams];
+    let mut next = vec![0; streams];
+    let mut reader = PromptReadingService::default();
     for (s, prompt) in prompts.iter().cycle().take(streams).enumerate() {
-        engine.reset(s)?;
-        for chunk in prompt.chunks(MAX_ROWS) {
-            let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (s, t)).collect();
-            next[s] = *engine.cycle(&rows, false, Heads::Last)?.1.last().unwrap_or(&0);
-        }
+        engine.reset(s).legacy()?;
+        next[s] = reader.read(engine, s, prompt, false).legacy()?;
     }
     let mut gpu = 0.0;
     let begun = clock.now();
     for _ in 0..tokens {
-        let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
-        let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
+        let rows: CycleRows = next.iter().copied().enumerate().collect();
+        let (time, tokens) = engine.cycle(&rows, false, Heads::Last).legacy()?;
         gpu += time.gpu();
-        next = tokens;
+        next.copy_from_slice(tokens);
     }
     Ok((clock.seconds_since(begun) / tokens as f64, gpu / tokens as f64))
 }
@@ -149,8 +153,7 @@ fn plain<A: GpuInfrastructureInterface>(
 /// All streams stay active until the first one has `tokens` tokens, as in a server whose
 /// slots stay full.
 fn speculative<A: GpuInfrastructureInterface>(
-    engine: &mut Engine<'_, A>,
-    draft: &mut Draft<'_, A>,
+    engine: &mut DecoderService<'_, A>,
     clock: &dyn ClockServiceInterface,
     prompts: &[Vec<u32>],
     streams: usize,
@@ -158,57 +161,32 @@ fn speculative<A: GpuInfrastructureInterface>(
     threshold: f32,
     profile: bool,
 ) -> Result<SpeculativePoint> {
-    let mut next = vec![0u32; streams];
+    let mut next = vec![0; streams];
+    let mut reader = PromptReadingService::default();
     for (s, prompt) in prompts.iter().cycle().take(streams).enumerate() {
-        engine.reset(s)?;
-        draft.reset(s);
-        for chunk in prompt.chunks(MAX_ROWS) {
-            let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (s, t)).collect();
-            next[s] = *engine.cycle(&rows, false, Heads::Last)?.1.last().unwrap_or(&0);
-            draft.ingest(engine, &[(s, 0, rows.len())])?;
-        }
-        engine.record_accept(s, || vec![next[s]]);
+        engine.reset(s).legacy()?;
+        next[s] = reader.read(engine, s, prompt, false).legacy()?;
+        engine.record_accept(s, &[next[s]]);
     }
     engine.profile(profile);
     let mut produced = vec![1usize; streams];
     let (mut cycles, mut verified) = (0usize, 0usize);
     let (mut drafting, mut verifying, mut verifying_gpu, mut verifying_inputs, mut keeping) = (0.0, 0.0, 0.0, 0.0, 0.0);
     let begun = clock.now();
-    let active: Vec<usize> = (0..streams).collect();
+    let mut speculation = SpeculationService::default();
     while produced.iter().all(|&p| p < tokens) {
-        let at = clock.now();
-        let requests: Vec<(usize, u32)> = active.iter().map(|&s| (s, next[s])).collect();
-        let proposals = draft.propose(engine, &requests)?;
-        let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens()[..p.budget(threshold)]).collect();
-        drafting += clock.seconds_since(at);
-        let at = clock.now();
-        let mut rows = Vec::with_capacity(active.len() * D_BLOCK);
-        for (&s, proposal) in active.iter().zip(&proposals) {
-            rows.push((s, next[s]));
-            rows.extend(proposal.iter().map(|&t| (s, t)));
+        let requests: Requests = next.iter().copied().enumerate().collect();
+        let time = speculation.step(engine, &requests, threshold, Some(clock)).legacy()?;
+        drafting += time.draft();
+        verifying += time.verify();
+        keeping += time.commit();
+        verifying_gpu += time.cycle().gpu();
+        verifying_inputs += time.cycle().inputs();
+        verified += speculation.rows();
+        for (s, tokens) in speculation.fresh() {
+            next[s] = tokens[tokens.len() - 1];
+            produced[s] += tokens.len();
         }
-        verified += rows.len();
-        let (time, target) = engine.cycle(&rows, true, Heads::Every)?;
-        verifying += clock.seconds_since(at);
-        verifying_gpu += time.gpu();
-        verifying_inputs += time.inputs();
-        let at = clock.now();
-        let mut kept = Vec::with_capacity(active.len());
-        let mut ingest = Vec::with_capacity(active.len());
-        let mut first = 0;
-        for (&s, proposal) in active.iter().zip(&proposals) {
-            let verdict = &target[first..first + proposal.len() + 1];
-            let accepted = proposal.iter().zip(verdict).take_while(|(d, t)| d == t).count();
-            engine.record_accept(s, || proposal[..accepted].iter().chain([&verdict[accepted]]).copied().collect());
-            kept.push((s, accepted + 1));
-            ingest.push((s, first, accepted + 1));
-            next[s] = verdict[accepted];
-            produced[s] += accepted + 1;
-            first += proposal.len() + 1;
-        }
-        engine.commit(&kept)?;
-        draft.ingest(engine, &ingest)?;
-        keeping += clock.seconds_since(at);
         cycles += 1;
     }
     let seconds = clock.seconds_since(begun);
@@ -267,26 +245,18 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
     if let Some(dir) = &args.draft {
         let slots = slots.min(VERIFY_ROWS / D_BLOCK);
         let file = opener.open_draft(dir, !args.draft_bf16)?;
-        let mut engine = Engine::new(
-            GpuService::new(opener.adapter()?, recorder.take()),
-            shim,
-            target_file,
-            slots,
-            context,
-            Vec::new(),
-            file.config().targets().to_vec(),
-            |_| (),
-        )?;
+        let loader = ModelLoadingService::new(shim.weights(), target_file, shim.clock(), slots, context);
+        let mut engine = loader.load(GpuService::new(opener.adapter()?, recorder.take()), Vec::new(), file.config().targets().to_vec(), |_| ()).legacy()?;
         engine.set_half_experts(!args.exact);
         engine.set_half_dense(!args.exact);
         if let Some(rows) = args.tile_rows {
             engine.set_tile_rows(rows);
         }
-        let mut draft = Draft::open(file.as_ref(), &engine, slots, context, args.draft_vocab)?;
+        loader.draft(&mut engine, file.as_ref(), args.draft_vocab).legacy()?;
         for &streams in &args.streams {
             let thresholds = if args.threshold.is_empty() { vec![Proposal::default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
             for &threshold in &thresholds {
-                let point = speculative(&mut engine, &mut draft, clock.as_ref(), &prompts, streams.clamp(1, slots), args.tokens, threshold, false)?;
+                let point = speculative(&mut engine, clock.as_ref(), &prompts, streams.clamp(1, slots), args.tokens, threshold, false)?;
                 println!(
                     "{} streams, threshold {}: {:6.1} tok/s in all, {:5.1} per stream; per stream and cycle {:.2} tokens for {:.2} rows; per cycle: draft {:.1} ms, verify {:.1} ms (GPU {:.1}, inputs {:.1}), commit {:.1} ms",
                     point.streams,
@@ -303,14 +273,15 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
                 );
                 journal::record(shim, &args.journal, "bench-speculative", &point)?;
                 if args.profile > 0 {
-                    let point = speculative(&mut engine, &mut draft, clock.as_ref(), &prompts, streams.clamp(1, slots), args.profile, threshold, true)?;
+                    let point = speculative(&mut engine, clock.as_ref(), &prompts, streams.clamp(1, slots), args.profile, threshold, true)?;
                     super::run::print_profile(engine.profile(false).context("the profile was on")?, point.cycles);
                 }
             }
         }
         return Ok(());
     }
-    let mut engine = Engine::new(GpuService::new(opener.adapter()?, recorder.take()), shim, target_file, slots, context, Vec::new(), Vec::new(), |_| ())?;
+    let loader = ModelLoadingService::new(shim.weights(), target_file, shim.clock(), slots, context);
+    let mut engine = loader.load(GpuService::new(opener.adapter()?, recorder.take()), Vec::new(), Vec::new(), |_| ()).legacy()?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     if let Some(rows) = args.tile_rows {
@@ -328,21 +299,19 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
     }
     for &streams in &args.streams {
         let streams = streams.clamp(1, slots);
-        let mut next = vec![0u32; streams];
+        let mut next = vec![0; streams];
+        let mut reader = PromptReadingService::default();
         for (s, prompt) in prompts.iter().cycle().take(streams).enumerate() {
-            engine.reset(s)?;
-            for chunk in prompt.chunks(MAX_ROWS) {
-                let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (s, t)).collect();
-                next[s] = *engine.cycle(&rows, false, Heads::Last)?.1.last().unwrap_or(&0);
-            }
+            engine.reset(s).legacy()?;
+            next[s] = reader.read(&mut engine, s, prompt, false).legacy()?;
         }
         let mut total = CycleTime::default();
         let begun = clock.now();
         for _ in 0..args.tokens {
-            let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
-            let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
+            let rows: CycleRows = next.iter().copied().enumerate().collect();
+            let (time, tokens) = engine.cycle(&rows, false, Heads::Last).legacy()?;
             total += time;
-            next = tokens;
+            next.copy_from_slice(tokens);
         }
         let seconds = clock.seconds_since(begun);
         let cycles = args.tokens as f64;
@@ -365,8 +334,8 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
         if args.profile > 0 {
             engine.profile(true);
             for _ in 0..args.profile {
-                let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
-                next = engine.cycle(&rows, false, Heads::Last)?.1;
+                let rows: CycleRows = next.iter().copied().enumerate().collect();
+                next.copy_from_slice(engine.cycle(&rows, false, Heads::Last).legacy()?.1);
             }
             super::run::print_profile(engine.profile(false).context("the profile was on")?, args.profile);
         }

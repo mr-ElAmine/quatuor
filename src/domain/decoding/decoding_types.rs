@@ -1,3 +1,6 @@
+use crate::domain::decoding::decoding_constants::{MAX_BLOCKS, MAX_ROWS};
+use crate::domain::decoding::draft_types::DraftSnapshot;
+use arrayvec::ArrayVec;
 use std::ops::AddAssign;
 
 /// The rows of a cycle that get the head (output norm, LM head, argmax).
@@ -121,3 +124,23 @@ impl SlotSnapshot {
         4 * (self.conv.len() + self.ple.len()) + 2 * (self.ssm.len() + self.keys.len() + self.values.len() + self.index_keys.len() + self.index_blocks.len())
     }
 }
+
+pub type CycleRows = ArrayVec<(usize, u32), MAX_ROWS>;
+pub type Requests = ArrayVec<(usize, u32), MAX_BLOCKS>;
+pub struct DecoderSnapshot {
+    target: SlotSnapshot,
+    draft: Option<DraftSnapshot>,
+}
+impl DecoderSnapshot {
+    pub fn new(target: SlotSnapshot, draft: Option<DraftSnapshot>) -> Self {
+        Self { target, draft }
+    }
+    pub fn target(&self) -> &SlotSnapshot {
+        &self.target
+    }
+    pub fn draft(&self) -> Option<&DraftSnapshot> {
+        self.draft.as_ref()
+    }
+}
+
+pub type Tokens = ArrayVec<u32, MAX_BLOCKS>;
