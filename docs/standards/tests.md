@@ -106,7 +106,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Les schémas CLI | Les valeurs par défaut, les plages, les messages de plage de V1, les textes d'aide (`tests/cli/v1/help/<commande>.txt`) |
 | Les types de trace | Une ligne d'exemple suivie par événement ; la fixture d'échange de liaisons |
 
-Les tests de la cible vivent dans `target/test/` (le chargeur) et `target/blocks/test/` (un fichier par bloc). Ils chargent la cible du manifeste sur `GpuInfrastructureMock` par `target_model_fixture.rs` : `target` construit aussi le service GPU, `load` charge la cible sur un service donné. Les buffers à zéro paresseux du mock ne coûtent rien tant qu'aucun test ne les touche.
+Les tests de la cible vivent dans `target/test/` (le chargeur) et `target/blocks/test/` (un fichier par bloc qui porte un comportement de V1 hors des rejeux : cycle, commit, ffn, snapshot, head, indexer_check). Ils chargent la cible du manifeste sur `GpuInfrastructureMock` par `target_model_fixture.rs` : `target` construit aussi le service GPU, `load` charge la cible sur un service donné. Les buffers à zéro paresseux du mock ne coûtent rien tant qu'aucun test ne les touche.
 
 ## Le rejeu sans GPU (G1)
 
