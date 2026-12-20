@@ -20,4 +20,4 @@ serde-saphyr = { version = "=3.0.0", default-features = false, features = ["dese
 serde_json.workspace = true
 sha2 = "=0.11.3"
 syn = { version = "=3.0.10", features = ["full", "visit", "parsing"] }
-toml = "=1.2.3"
+toml.workspace = true

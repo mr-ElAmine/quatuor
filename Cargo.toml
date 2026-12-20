@@ -12,6 +12,7 @@ publish = false
 clap = { version = "=4.6.10", features = ["derive"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+toml = "=1.2.3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -100,7 +101,7 @@ tiny_http = "=0.12.0"
 mockall = "=0.15.0"
 rstest = "=0.29.1"
 tempfile = "=3.27.0"
-toml = "=1.2.3"
+toml.workspace = true
 
 [profile.release]
 opt-level = 3
