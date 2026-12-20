@@ -6,12 +6,12 @@
 
 use anyhow::{Context, Result, ensure};
 
+use super::Engine;
 use super::weights::Weights;
-use super::{Engine, MAX_ROWS};
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightSource;
-use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
+use crate::domain::decoding::decoding_constants::{MAX_ROWS, VERIFY_ROWS};
 use crate::domain::gpu::gpu_types::{Bind, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;

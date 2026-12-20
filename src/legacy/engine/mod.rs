@@ -1,7 +1,6 @@
-//! The GPU forward pass. A cycle runs rows of one or more streams through the trunk and the
-//! head in one command buffer and returns the greedy token of each row. Each stream lives
-//! in a state slot: its recurrent states, its KV cache, its PLE history and its tokens.
-//! The kernels follow the CPU reference (src/reference) operation by operation.
+//! V1's engine API for the callers of `src/legacy/`: a facade over the target, which lives in
+//! `src/application/services/model/target/` (its data in `target_model_service.rs`, its blocks in `blocks/`), and over
+//! the GPU service; the draft (`draft.rs`) and its weights by name (`weights.rs`) stay here until S11.
 
 pub mod draft;
 pub mod weights;
@@ -21,7 +20,6 @@ use crate::application::services::model::linear::linear_types::LinearMatrix;
 use crate::application::services::model::target::target_loader_service::TargetLoaderService;
 use crate::application::services::model::target::target_model_service::TargetModelService;
 use crate::application::services::model::weights::weights_service::WeightsService;
-use crate::domain::decoding::decoding_constants::MAX_ROWS;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads, SlotSnapshot};
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
@@ -54,17 +52,17 @@ pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> 
     target: TargetModelService<'a, A>,
 }
 
-/// A tensor name without its layer: `blk.3.attn_q.weight` gives `attn_q`.
+/// A draft tensor name without its layer, which labels its products: `layers.3.self_attn.q_proj.weight` gives
+/// `self_attn.q_proj`.
 fn kind(name: &str) -> &str {
     let name = name.strip_suffix(".weight").unwrap_or(name);
-    match name.strip_prefix("blk.").or_else(|| name.strip_prefix("layers.")) {
+    match name.strip_prefix("layers.") {
         Some(rest) => rest.split_once('.').map_or(rest, |(_, kind)| kind),
         None => name,
     }
 }
 
 impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
-    /// Loads the weights and allocates `slots` streams of `context` positions each.
     /// An engine of `slots` streams of `context` positions each. `taps`: layers whose stream
     /// mean `taps` returns; `captures`: layers whose next layer's block input `captures`
     /// returns, for the draft.
