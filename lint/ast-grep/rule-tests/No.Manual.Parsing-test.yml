@@ -3,7 +3,7 @@ valid:
   - |
     fn f(x: u32) -> [u8; 4] { x.to_le_bytes() }
   - |
-    fn f(s: &str) -> Result<TensorName, AppError> { TensorName::parse(s) }
+    fn f(name: &str) -> Option<usize> { TensorName::new(name).parts().0 }
 invalid:
   - |
     fn f(s: &str) { let x = s.parse::<u32>(); }

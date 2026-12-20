@@ -45,7 +45,7 @@ src/
 - Un dossier est un sujet, en `snake_case` : `chat_completion`, `target_file`.
 - Trois dossiers portent un rôle, pas un sujet :
   - `test/` : les tests du sujet voisin ([tests.md](tests.md)) ;
-  - `validation/` : les schémas serde ou clap ;
+  - `validation/` : les schémas serde ou clap, et la grammaire des noms de tenseurs (`TensorName`) ;
   - `blocks/` : les parties d'un type réparti sur plusieurs fichiers (la cible et le brouillon).
 - Chaque dossier a un `mod.rs`. La lint clippy `self_named_module_files` refuse la forme `x.rs` à côté de `x/`.
 
@@ -64,7 +64,7 @@ Un fichier s'appelle `<sujet>[_<partie>]_<rôle>.rs`. Le rôle vient d'une liste
 | `_infrastructure.rs` | L'adaptateur d'une bibliothèque | `infrastructure/**` |
 | `_service.rs` | Un type de service et ses méthodes | `application/services/**` |
 | `_use_case.rs` | Un type de use case | `application/usecases/**` |
-| `_schema.rs` | Des types de schéma serde ou clap | dossiers `validation/` |
+| `_schema.rs` | Des types de schéma serde ou clap, ou une grammaire de noms (`TensorName`) | dossiers `validation/` |
 | `_entrypoint.rs` | Une commande CLI, ou la racine de l'API | `entrypoints/**` |
 | `_route.rs` | Une route HTTP | `entrypoints/api/routes/**` |
 | `_container.rs` | La racine de composition | `configuration/container/` |

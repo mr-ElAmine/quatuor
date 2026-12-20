@@ -11,13 +11,13 @@ use crate::application::services::infrastructure::gguf::gguf_service::GgufServic
 use crate::application::services::infrastructure::gguf::test::gguf_mock::MockGgufInfrastructure;
 use crate::application::services::infrastructure::mmap::test::mmap_mock::MockMmapService;
 use crate::application::services::model::model_config::model_config_service::ModelConfigService;
+use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::gguf_service_interface::GgufServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
 use crate::domain::model::model_gguf_types::GgufModel;
 use crate::domain::model::model_gguf_types::GgufTensorRecord;
 use crate::domain::model::model_gguf_types::GgufValue;
-use crate::domain::model::model_tensor_name_types::TensorName;
 use crate::domain::model::model_types::ModelConfig;
 use crate::domain::model::model_types::RowSelection;
 use crate::domain::model::model_types::TensorRef;
@@ -71,6 +71,11 @@ impl TargetFileManifestMock {
         let eos = u32::try_from(gguf.meta_u64(&model, "tokenizer.ggml.eos_token_id").expect("the end-of-sequence id")).expect("an id in range");
         let vocabulary = TokenizerVocabulary::new(text("tokenizer.ggml.model"), text("tokenizer.ggml.pre"), Vec::new(), types, Vec::new(), eos);
         Self { config, tensors: loaded, vocabulary }
+    }
+
+    /// The name of every tensor of the manifest, in its order: the tensors the engine loads and the others.
+    pub fn names() -> Vec<String> {
+        Self::document()["tensors"].as_array().expect("a list of tensors").iter().map(|tensor| Self::entry(tensor).0).collect()
     }
 
     /// The metadata of the committed manifest, as the GGUF reader gives it.

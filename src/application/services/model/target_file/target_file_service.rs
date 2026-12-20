@@ -4,6 +4,7 @@ use crate::application::services::model::model_config::model_config_service::Mod
 use crate::application::services::model::target_file::target_file_error_code::TARGET_FILE_TENSOR_INVALID;
 use crate::application::services::model::target_file::target_file_error_code::TARGET_FILE_TENSOR_MISSING;
 use crate::application::services::model::target_file::target_file_error_code::TARGET_FILE_VOCABULARY_INVALID;
+use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
@@ -12,7 +13,6 @@ use crate::domain::interface::services::target_file_service_interface::TargetFil
 use crate::domain::model::model_gguf_types::GgufModel;
 use crate::domain::model::model_gguf_types::GgufTensor;
 use crate::domain::model::model_gguf_types::GgufValue;
-use crate::domain::model::model_tensor_name_types::TensorName;
 use crate::domain::model::model_types::ModelConfig;
 use crate::domain::model::model_types::RowSelection;
 use crate::domain::model::model_types::TensorRef;
@@ -46,8 +46,8 @@ impl TargetFileService {
         let vocabulary = Self::vocabulary_of(gguf, &model)?;
         let config = model_config.read(&model)?;
         let tensors = every.values().filter(|tensor| TensorName::new(tensor.name()).is_wanted(config.layers())).cloned().collect();
-        let embedding = Self::find(&every, "token_embd.weight")?.clone();
-        let ple_table = Self::find(&every, "per_layer_token_embd.weight")?.clone();
+        let embedding = Self::find(&every, &TensorName::render_top("token_embd"))?.clone();
+        let ple_table = Self::find(&every, &TensorName::render_top("per_layer_token_embd"))?.clone();
         Ok(Self { model, every, tensors, config, vocabulary, embedding, ple_table })
     }
 

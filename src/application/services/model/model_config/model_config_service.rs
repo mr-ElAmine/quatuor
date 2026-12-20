@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::application::services::model::model_config::model_config_error_code::MODEL_CONFIG_INVALID;
+use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::gguf_service_interface::GgufServiceInterface;
@@ -57,7 +58,8 @@ impl ModelConfigService {
         let [ple_layer] = ple_layers[..] else {
             return Err(AppError::new(MODEL_CONFIG_INVALID, "one PLE layer".to_owned()));
         };
-        let embedding = model.tensors().get("token_embd.weight").or_fail(MODEL_CONFIG_INVALID, || "missing tensor token_embd.weight".to_owned())?;
+        let name = TensorName::render_top("token_embd");
+        let embedding = model.tensors().get(&name).or_fail(MODEL_CONFIG_INVALID, || format!("missing tensor {name}"))?;
         let vocab = embedding.dims().iter().skip(1).product::<u64>() as usize;
         // The struct literal of V1 read its fields in this order.
         let embd = int("embedding_length")?;

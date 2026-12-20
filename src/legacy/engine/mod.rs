@@ -18,6 +18,7 @@ use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuP
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuPending, GpuSettled};
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
+use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
@@ -367,8 +368,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         }
         let mut offsets = Vec::with_capacity(2 * gdn_layers);
         for il in (0..config.layers()).filter(|&il| config.recurrent()[il]) {
-            for name in ["ssm_dt.bias", "ssm_a"] {
-                offsets.push(u32::try_from(weights.vector(&format!("blk.{il}.{name}"))? / 4)?);
+            for tail in ["ssm_dt.bias", "ssm_a"] {
+                offsets.push(u32::try_from(weights.vector(&TensorName::render_tail(il, tail))? / 4)?);
             }
         }
         let gdn_vectors = gpu.buffer_from(&offsets).legacy()?;
@@ -604,11 +605,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let (dim, heads, layer) = (IDX_DIM, IDX_HEADS, self.qsa_layers - 1);
         let il = (0..self.config.layers()).filter(|&il| !self.config.recurrent()[il]).last().context("a QSA layer")?;
         let vectors = self.gpu.borrow().read::<f32>(&self.weights.vectors, &self.settled);
-        let vector = |name: &str| -> Result<&[f32]> {
-            let at = self.weights.vector(&format!("blk.{il}.indexer.{name}.weight"))? / 4;
+        let vector = |part: &str| -> Result<&[f32]> {
+            let at = self.weights.vector(&TensorName::render(il, part))? / 4;
             Ok(&vectors[at..at + dim])
         };
-        let (q_norm, k_norm) = (vector("q_norm")?, vector("k_norm")?);
+        let (q_norm, k_norm) = (vector("indexer.q_norm")?, vector("indexer.k_norm")?);
         let rope = self.gpu.borrow().read::<f32>(&self.rope, &self.settled);
         let bf = |x: f32| half::bf16::from_f32(x).to_bits();
         let widen = |h: u16| half::bf16::from_bits(h).to_f32();

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
+use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
 use crate::application::services::model::weights::weights_error_code::WEIGHTS_SHAPE_INVALID;
 use crate::application::services::model::weights::weights_error_code::WEIGHTS_TENSOR_MISSING;
 use crate::application::services::model::weights::weights_error_code::WEIGHTS_TYPE_UNSUPPORTED;
@@ -46,11 +47,8 @@ impl WeightsService {
         target: &'a dyn TargetFileServiceInterface,
         head: &'a [u32],
     ) -> Result<Vec<WeightSource<'a>>, AppError> {
-        let output = target
-            .tensors()
-            .iter()
-            .find(|tensor| tensor.name() == "output.weight")
-            .or_fail(WEIGHTS_TENSOR_MISSING, || "missing tensor output.weight".to_owned())?;
+        let name = TensorName::render_top("output");
+        let output = target.tensors().iter().find(|tensor| tensor.name() == name).or_fail(WEIGHTS_TENSOR_MISSING, || format!("missing tensor {name}"))?;
         let mut sources: Vec<WeightSource<'a>> =
             draft.tensors().iter().filter(|tensor| !tensor.name().contains("codebook")).map(|tensor| WeightSource::Draft(draft, tensor)).collect();
         sources.push(WeightSource::TargetRows(target, output, head));
