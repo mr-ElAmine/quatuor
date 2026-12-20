@@ -4,3 +4,5 @@ pub mod model_config;
 pub mod target;
 pub mod target_file;
 pub mod weights;
+
+pub mod draft;

@@ -102,3 +102,12 @@ fn a_test_folder_is_declared_under_cfg_test() {
     assert!(found[0].contains("src/domain/clock/test: not declared"), "{found:?}");
     assert_eq!(findings(&[("src/domain/clock/mod.rs", "#[cfg(test)]\nmod test;"), test]), Vec::<String>::new());
 }
+
+#[test]
+fn a_block_cannot_implement_the_views_of_its_service() {
+    let views = ("src/application/services/model/target/target_views_types.rs", "pub struct Views { rows: u32 }");
+    let block = ("src/application/services/model/target/blocks/target_head_block.rs", "impl Views {}");
+    let found = findings(&[TARGET, views, block]);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].contains("Views"), "{found:?}");
+}

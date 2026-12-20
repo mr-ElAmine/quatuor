@@ -1,6 +1,7 @@
 use crate::application::services::infrastructure::gguf::gguf_error_code;
 use crate::application::services::infrastructure::gpu::gpu_error_code;
 use crate::application::services::infrastructure::tensor_file::tensor_file_error_code;
+use crate::application::services::model::draft::draft_error_code;
 use crate::application::services::model::draft_file::draft_file_error_code;
 use crate::application::services::model::model_config::model_config_error_code;
 use crate::application::services::model::target::target_error_code;
@@ -10,6 +11,7 @@ use crate::domain::app_error::error_code_types::ErrorCode;
 
 /// The codes of every owner of this layer.
 pub const OWNERS: &[&[ErrorCode]] = &[
+    draft_error_code::ALL,
     gguf_error_code::ALL,
     gpu_error_code::ALL,
     tensor_file_error_code::ALL,

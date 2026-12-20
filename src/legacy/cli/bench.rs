@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::{MAX_ROWS, VERIFY_ROWS};
 use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
@@ -73,7 +74,7 @@ pub struct Args {
     skip: Vec<String>,
     /// The draft's vocabulary head keeps the tokens below this id and the control tokens
     /// (0 keeps them all).
-    #[arg(long, default_value_t = 65536)]
+    #[arg(long, default_value_t = DRAFT_VOCAB)]
     draft_vocab: usize,
     /// Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes).
     #[arg(long)]
@@ -147,7 +148,7 @@ fn plain<A: GpuInfrastructureInterface>(
 /// slots stay full.
 fn speculative<A: GpuInfrastructureInterface>(
     engine: &mut Engine<'_, A>,
-    draft: &mut Draft<A>,
+    draft: &mut Draft<'_, A>,
     clock: &dyn ClockServiceInterface,
     prompts: &[Vec<u32>],
     streams: usize,
@@ -279,7 +280,7 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
         if let Some(rows) = args.tile_rows {
             engine.set_tile_rows(rows);
         }
-        let mut draft = Draft::open(file, &engine, slots, context, args.draft_vocab)?;
+        let mut draft = Draft::open(file.as_ref(), &engine, slots, context, args.draft_vocab)?;
         for &streams in &args.streams {
             let thresholds = if args.threshold.is_empty() { vec![default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
             for &threshold in &thresholds {

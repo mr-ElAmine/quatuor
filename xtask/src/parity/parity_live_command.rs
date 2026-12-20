@@ -131,7 +131,7 @@ impl ParityLiveCommand {
         fs::create_dir_all(output).or_fail(|| format!("cannot create {}", output.display()))?;
         fs::create_dir_all(logs).or_fail(|| format!("cannot create {}", logs.display()))?;
         let mut args = vec!["-I", Self::RECORDER_SCRIPT, "--binary", Self::text(&binary)?, "--target", models.target(), "--draft", models.draft()];
-        args.extend(["--out", Self::text(output)?, "--logs", Self::text(logs)?]);
+        args.extend(["--check-stdout", "--out", Self::text(output)?, "--logs", Self::text(logs)?]);
         args.extend(scenarios);
         if self.workspace.stream("python3", &args)? {
             return Ok(());

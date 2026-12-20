@@ -105,9 +105,9 @@ enum Start {
     Fresh,
 }
 
-pub struct Scheduler<'s, 'g, A: GpuInfrastructureInterface> {
+pub struct Scheduler<'s, 'g, 'd, A: GpuInfrastructureInterface> {
     engine: &'s mut Engine<'g, A>,
-    draft: &'s mut Draft<A>,
+    draft: &'s mut Draft<'d, A>,
     tokenizer: &'s dyn TokenizerServiceInterface,
     /// The draft threshold, or `None` for `default_threshold` of each cycle's streams.
     threshold: Option<f32>,
@@ -123,12 +123,12 @@ pub struct Scheduler<'s, 'g, A: GpuInfrastructureInterface> {
     turn: u64,
 }
 
-impl<'s, 'g, A: GpuInfrastructureInterface> Scheduler<'s, 'g, A> {
+impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
     /// `slots` streams at most, each of `context` positions: the engine and the draft must
     /// have been opened with at least as many.
     pub fn new(
         engine: &'s mut Engine<'g, A>,
-        draft: &'s mut Draft<A>,
+        draft: &'s mut Draft<'d, A>,
         tokenizer: &'s dyn TokenizerServiceInterface,
         slots: usize,
         context: usize,

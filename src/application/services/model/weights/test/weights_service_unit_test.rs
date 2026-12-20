@@ -1,3 +1,4 @@
+use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -19,9 +20,6 @@ use crate::domain::model::model_types::TensorRef;
 use crate::domain::quant::quant_types::GgmlType;
 use crate::test::error_code_fixture::TEST_FAILED;
 use crate::test::recordings_fixture::recording;
-
-/// The draft's head keeps the tokens below this id, and the control and user-defined tokens (V1's `--draft-vocab`).
-const DRAFT_VOCAB: usize = 65_536;
 
 /// The token types of the control and user-defined tokens.
 const SPECIAL_TYPES: [u64; 2] = [3, 4];

@@ -112,7 +112,8 @@ impl StructureCheck {
         }
         let declared = Self::declared(sources);
         Self::check_impls(sources, &declared, &mut findings);
-        Self::check_blocks(sources, &declared, &mut findings);
+        let services: Vec<_> = sources.iter().copied().filter(|source| source.stem().ends_with("_service")).collect();
+        Self::check_blocks(sources, &Self::declared(&services), &mut findings);
         Self::check_error_codes(sources, &mut findings);
         Self::check_test_folders(sources, &mut findings);
         findings
@@ -190,7 +191,7 @@ impl StructureCheck {
         }
     }
 
-    /// A `_block.rs` file holds only `use` items and inherent `impl` blocks of a type declared in the folder above its
+    /// A `_block.rs` file holds only `use` items and inherent `impl` blocks of a service declared in the folder above its
     /// `blocks/`.
     fn check_blocks(sources: &[&RustSource], declared: &BTreeMap<String, BTreeSet<&Path>>, findings: &mut Vec<String>) {
         for source in sources.iter().filter(|source| source.stem().ends_with(Self::BLOCK_ROLE)) {

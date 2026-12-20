@@ -59,10 +59,6 @@ pub struct TargetModelService<'a, A: GpuInfrastructureInterface> {
 }
 
 impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
-    pub(crate) fn config(&self) -> &ModelConfig {
-        &self.config
-    }
-
     /// The bytes of the target's weight arenas on the GPU.
     pub(crate) fn weight_bytes(&self, gpu: &GpuService<A>) -> usize {
         self.weights.bytes(gpu)

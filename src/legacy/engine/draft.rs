@@ -4,25 +4,21 @@
 //! mask tokens, through its 5 layers and the target's vocabulary head, and a selector
 //! walks one path through the 16 best candidates of each position.
 
-use anyhow::{Context, Result, ensure};
-
-use super::Engine;
-use super::weights::Weights;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
-use crate::application::services::model::weights::weights_service::WeightsService;
-use crate::application::services::model::weights::weights_types::WeightSource;
+use crate::application::services::model::draft::draft_loader_service::DraftLoaderService;
+use crate::application::services::model::draft::draft_model_service::DraftModelService;
+use crate::application::services::model::draft::draft_weights_types::DraftMatrix;
 use crate::domain::decoding::decoding_constants::{MAX_ROWS, VERIFY_ROWS};
-use crate::domain::gpu::gpu_types::{Bind, Launch};
+use crate::domain::gpu::gpu_types::{Bind, GpuStep, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
-use crate::domain::kernel::kernel_abi_types::{D_BLOCK, D_TOP, DraftRow, DraftStep, Step};
-use crate::domain::model::model_types::{DraftConfig, TensorRef};
-use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
+use crate::domain::kernel::kernel_abi_types::{D_BLOCK, DraftRow, DraftStep, Step};
+use crate::domain::kernel::kernel_types::{DraftKernel, Kernel, ModelKernel};
+use crate::domain::kernel::label_types::Label;
+use crate::legacy::engine::Engine;
 use crate::legacy::legacy_shim::LegacyResult;
-
-/// The name of the draft's vocabulary head among its weights.
-const HEAD: &str = "head.weight";
-
+use anyhow::{Result, ensure};
+use bytemuck::Pod;
 /// The tokens a draft proposes after an anchor, and its probability of each (its own
 /// softmax, before the selector's transitions).
 #[derive(Clone, Copy, Debug, Default)]
@@ -64,159 +60,61 @@ pub struct DraftSnapshot {
     values: Vec<f32>,
 }
 
-pub struct Draft<A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
-    pub config: DraftConfig,
-    weights: Weights<A>,
-    /// The tokens of the draft's vocabulary head, in the order of its rows.
-    head_ids: Vec<u32>,
-    file: Box<dyn DraftFileServiceInterface>,
-    /// The predecessor codebook of `file`, looked up once.
-    predecessor_codebook: TensorRef,
-    context: usize,
-    /// Positions of each slot's stream in the draft's KV cache.
-    filled: Vec<usize>,
-    mask_row: Vec<f32>,
-    /// `[slot][layer][position][256]`
-    keys: A::Buffer,
-    values: A::Buffer,
-    rope: A::Buffer,
-    h: A::Buffer,
-    hn: A::Buffer,
-    dynamic: A::Buffer,
-    xa: A::Buffer,
-    q: A::Buffer,
-    kb: A::Buffer,
-    vb: A::Buffer,
-    att: A::Buffer,
-    ao: A::Buffer,
-    gate: A::Buffer,
-    up: A::Buffer,
-    logits: A::Buffer,
-    top_index: A::Buffer,
-    top_value: A::Buffer,
-    log_sum: A::Buffer,
-    select: A::Buffer,
-    /// The selector's codebooks (bf16) for the head's tokens, in the order of its rows.
-    predecessor: A::Buffer,
-    successor: A::Buffer,
-    /// Per block, the predecessor row (bf16) of its anchor, which may lie outside the head.
-    anchor_rows: A::Buffer,
-    /// Per block, the head rows of the chosen path and their probabilities.
-    chosen: A::Buffer,
-    chosen_probability: A::Buffer,
-    rows: A::Buffer,
-    ctx: A::Buffer,
-    ctx_n: A::Buffer,
-    kx: A::Buffer,
-    vx: A::Buffer,
-    ctx_rows: A::Buffer,
+pub struct Draft<'a, A: GpuInfrastructureInterface> {
+    model: DraftModelService<'a, A>,
 }
-
-fn floats<A: GpuInfrastructureInterface>(engine: &Engine<'_, A>, count: usize) -> Result<A::Buffer> {
-    engine.gpu().borrow().buffer(count.max(1) * 4).legacy()
-}
-
-impl<A: GpuInfrastructureInterface> Draft<A> {
-    /// Loads the draft of `file` for the `slots` streams of `engine`, with `context`
-    /// positions each. Its vocabulary head keeps the target's rows of the tokens below
-    /// `vocab` (all for 0) and of the control and user-defined tokens: tokens rank roughly by
-    /// frequency.
-    pub fn open(file: Box<dyn DraftFileServiceInterface>, engine: &Engine<'_, A>, slots: usize, context: usize, vocab: usize) -> Result<Self> {
-        let config = file.config().clone();
-        ensure!(config.embd() == engine.config().embd(), "the draft's rows are {} wide, the target's {}", config.embd(), engine.config().embd());
-        let target_file = engine.target_file();
-        let types = target_file.vocabulary().types();
-        let vocab_rows = engine.config().vocab();
-        let bound = if vocab == 0 { vocab_rows } else { vocab };
-        let head_ids: Vec<u32> = (0..vocab_rows).filter(|&id| id < bound || matches!(types.get(id), Some(3 | 4))).map(|id| id as u32).collect();
-        let head_rows = head_ids.len();
-        let sources = WeightsService::draft_sources(file.as_ref(), target_file, &head_ids).legacy()?;
-        let names: Vec<&str> =
-            sources.iter().map(|source| if matches!(source, WeightSource::TargetRows(..)) { HEAD } else { source.tensor().name() }).collect();
-        let weights = Weights::load(engine.weights_service(), &engine.gpu().borrow(), engine.settled(), &names, &sources, &mut |_| ())?;
-        let codebook = |name: &str| -> Result<Vec<u8>> {
-            let table = file.bytes(named(file.tensors(), name)?);
-            let width = config.rank() * 2;
-            Ok(head_ids.iter().flat_map(|&id| table[id as usize * width..(id as usize + 1) * width].iter().copied()).collect())
-        };
-        let predecessor = engine.gpu().borrow().buffer_from(&codebook("candidate_selector.predecessor_codebook")?).legacy()?;
-        let successor = engine.gpu().borrow().buffer_from(&codebook("candidate_selector.successor_codebook")?).legacy()?;
-        let half = config.head() / 2;
-        let mut table = Vec::with_capacity(context * half * 2);
-        for pos in 0..context {
-            for i in 0..half {
-                let theta = pos as f64 * config.rope_base().powf(-2.0 * i as f64 / config.head() as f64);
-                let (sin, cos) = theta.sin_cos();
-                table.extend_from_slice(&[cos as f32, sin as f32]);
-            }
-        }
-        let mut mask_row = vec![0f32; config.embd()];
-        engine.embedding(config.mask(), &mut mask_row)?;
-        // A proposal runs up to VERIFY_ROWS rows (8 blocks); an ingest up to MAX_ROWS.
-        let (r, v, e, kv) = (MAX_ROWS, VERIFY_ROWS, config.embd(), config.kv_heads() * config.head());
-        let cache = slots * config.layers() * context * kv;
-        Ok(Self {
-            head_ids,
-            keys: floats(engine, cache)?,
-            values: floats(engine, cache)?,
-            rope: engine.gpu().borrow().buffer_from(&table).legacy()?,
-            h: floats(engine, v * e)?,
-            hn: floats(engine, v * e)?,
-            dynamic: floats(engine, v * 512)?,
-            xa: floats(engine, v * e)?,
-            q: floats(engine, v * config.heads() * config.head())?,
-            kb: floats(engine, v * kv)?,
-            vb: floats(engine, v * kv)?,
-            att: floats(engine, v * config.heads() * config.head())?,
-            ao: floats(engine, v * e)?,
-            gate: floats(engine, v * config.ffn())?,
-            up: floats(engine, v * config.ffn())?,
-            logits: floats(engine, v * head_rows)?,
-            top_index: floats(engine, v * D_TOP)?,
-            top_value: floats(engine, v * D_TOP)?,
-            log_sum: floats(engine, v)?,
-            select: floats(engine, v * config.rank())?,
-            predecessor,
-            successor,
-            anchor_rows: engine.gpu().borrow().buffer(v / D_BLOCK * config.rank() * 2).legacy()?,
-            chosen: floats(engine, v)?,
-            chosen_probability: floats(engine, v)?,
-            rows: engine.gpu().borrow().buffer(v * size_of::<DraftRow>()).legacy()?,
-            ctx: floats(engine, r * e)?,
-            ctx_n: floats(engine, r * e)?,
-            kx: floats(engine, r * kv)?,
-            vx: floats(engine, r * kv)?,
-            ctx_rows: engine.gpu().borrow().buffer(r * size_of::<DraftRow>()).legacy()?,
-            filled: vec![0; slots],
-            mask_row,
-            context,
-            weights,
-            predecessor_codebook: named(file.tensors(), "candidate_selector.predecessor_codebook")?.clone(),
-            file,
-            config,
-        })
+impl<'a, A: GpuInfrastructureInterface> Draft<'a, A> {
+    pub fn open(file: &'a dyn DraftFileServiceInterface, engine: &Engine<'_, A>, slots: usize, context: usize, vocab: usize) -> Result<Self> {
+        let model = DraftLoaderService::new(engine.weights_service(), engine.target_file())
+            .load(&engine.gpu().borrow(), engine.settled(), file, slots, context, vocab)
+            .legacy()?;
+        Ok(Self { model })
     }
 
+    fn dispatch<P: Pod>(
+        engine: &Engine<'_, A>,
+        cmd: &mut GpuCommands<A>,
+        kernel: Kernel,
+        binds: &[Bind<'_, A::Buffer>],
+        params: P,
+        launch: Launch,
+    ) -> Result<()> {
+        engine.gpu().borrow_mut().dispatch(cmd, GpuStep::new(Label::kernel(kernel), binds, &params, launch)).legacy()
+    }
+    fn linear<'b>(
+        &self,
+        engine: &Engine<'_, A>,
+        cmd: &mut GpuCommands<A>,
+        matrix: DraftMatrix,
+        x: impl Into<Bind<'b, A::Buffer>>,
+        y: impl Into<Bind<'b, A::Buffer>>,
+        n: usize,
+    ) -> Result<()>
+    where
+        A::Buffer: 'b,
+    {
+        engine.target.linear_draft(&mut engine.gpu().borrow_mut(), cmd, self.model.weights.matrix(matrix), x.into(), y.into(), n).legacy()
+    }
     pub fn weight_bytes(&self, engine: &Engine<'_, A>) -> usize {
-        self.weights.bytes(&engine.gpu().borrow())
+        self.model.weights.bytes(&engine.gpu().borrow())
     }
 
     /// Forgets the stream of `slot`.
     pub fn reset(&mut self, slot: usize) {
-        self.filled[slot] = 0;
+        self.model.filled[slot] = 0;
     }
 
     /// The positions of `slot`'s stream, and with `kv` their keys and values: what `restore`
     /// needs to resume the stream there (`Engine::snapshot`).
     pub fn snapshot(&self, engine: &Engine<'_, A>, slot: usize, kv: bool) -> DraftSnapshot {
-        let filled = self.filled[slot];
+        let filled = self.model.filled[slot];
         let (mut keys, mut values) = (Vec::new(), Vec::new());
         if kv {
-            let row = self.config.kv_heads() * self.config.head();
-            for layer in 0..self.config.layers() {
-                let at = (slot * self.config.layers() + layer) * self.context * row;
-                keys.extend_from_slice(&engine.gpu().borrow().read::<f32>(&self.keys, engine.settled())[at..at + filled * row]);
-                values.extend_from_slice(&engine.gpu().borrow().read::<f32>(&self.values, engine.settled())[at..at + filled * row]);
+            let row = self.model.config.kv_heads() * self.model.config.head();
+            for layer in 0..self.model.config.layers() {
+                let at = (slot * self.model.config.layers() + layer) * self.model.context * row;
+                keys.extend_from_slice(&engine.gpu().borrow().read::<f32>(&self.model.keys, engine.settled())[at..at + filled * row]);
+                values.extend_from_slice(&engine.gpu().borrow().read::<f32>(&self.model.values, engine.settled())[at..at + filled * row]);
             }
         }
         DraftSnapshot { filled, keys, values }
@@ -225,29 +123,25 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     /// Resumes in `slot` the stream that `snapshot` closes (`Engine::restore`).
     pub fn restore(&mut self, engine: &Engine<'_, A>, slot: usize, snapshot: &DraftSnapshot) {
         if !snapshot.keys.is_empty() {
-            let row = self.config.kv_heads() * self.config.head();
+            let row = self.model.config.kv_heads() * self.model.config.head();
             let len = snapshot.filled * row;
-            for layer in 0..self.config.layers() {
-                let at = (slot * self.config.layers() + layer) * self.context * row;
+            for layer in 0..self.model.config.layers() {
+                let at = (slot * self.model.config.layers() + layer) * self.model.context * row;
                 let from = layer * len..(layer + 1) * len;
-                engine.gpu().borrow().write::<f32>(&mut self.keys, engine.settled())[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
-                engine.gpu().borrow().write::<f32>(&mut self.values, engine.settled())[at..at + len].copy_from_slice(&snapshot.values[from]);
+                engine.gpu().borrow().write::<f32>(&mut self.model.keys, engine.settled())[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
+                engine.gpu().borrow().write::<f32>(&mut self.model.values, engine.settled())[at..at + len].copy_from_slice(&snapshot.values[from]);
             }
         }
-        self.filled[slot] = snapshot.filled;
-    }
-
-    fn vector(&self, name: &str) -> Result<Bind<'_, A::Buffer>> {
-        Ok(Bind::new(&self.weights.vectors, self.weights.vector(name)?))
+        self.model.filled[slot] = snapshot.filled;
     }
 
     fn step(&self) -> DraftStep {
         DraftStep {
-            layers: self.config.layers() as u32,
-            context: self.context as u32,
-            window: self.config.window() as u32,
-            eps: self.config.eps(),
-            scale: 1.0 / (self.config.head() as f32).sqrt(),
+            layers: self.model.config.layers() as u32,
+            context: self.model.context as u32,
+            window: self.model.config.window() as u32,
+            eps: self.model.config.eps(),
+            scale: 1.0 / (self.model.config.head() as f32).sqrt(),
             ..DraftStep::default()
         }
     }
@@ -262,48 +156,56 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
         }
         let mut rows = Vec::with_capacity(total);
         for &(slot, _, count) in entries {
-            ensure!(self.filled[slot] + count <= self.context, "the draft's cache of slot {slot} is full");
-            rows.extend((0..count).map(|i| DraftRow { slot: slot as u32, pos: (self.filled[slot] + i) as u32, first: 0, unused: 0 }));
-            self.filled[slot] += count;
+            ensure!(self.model.filled[slot] + count <= self.model.context, "the draft's cache of slot {slot} is full");
+            rows.extend((0..count).map(|i| DraftRow { slot: slot as u32, pos: (self.model.filled[slot] + i) as u32, first: 0, unused: 0 }));
+            self.model.filled[slot] += count;
         }
-        engine.gpu().borrow().write::<DraftRow>(&mut self.ctx_rows, engine.settled())[..total].copy_from_slice(&rows);
-        let (e, width) = (self.config.embd(), self.config.targets().len() * self.config.embd());
+        engine.gpu().borrow().write::<DraftRow>(&mut self.model.ctx_rows, engine.settled())[..total].copy_from_slice(&rows);
+        let (e, width) = (self.model.config.embd(), self.model.config.targets().len() * self.model.config.embd());
         let mut cmd = engine.commands()?;
         let mut at = 0;
         for &(_, first, count) in entries {
-            engine.linear_with(
+            self.linear(
+                engine,
                 &mut cmd,
-                &self.weights,
-                "fc.weight",
+                self.model.weights.fc,
                 Bind::new(engine.captures(), first * width * 4),
-                Bind::new(&self.ctx, at * e * 4),
+                Bind::new(&self.model.ctx, at * e * 4),
                 count,
             )?;
             at += count;
         }
         let step = self.step();
-        engine.dispatch(
+        Self::dispatch(
+            engine,
             &mut cmd,
-            "draft_norm",
-            &[(&self.ctx).into(), self.vector("hidden_norm.weight")?, (&self.ctx_n).into()],
+            Kernel::Draft(DraftKernel::DraftNorm),
+            &[(&self.model.ctx).into(), self.model.weights.vector(self.model.weights.hidden_norm), (&self.model.ctx_n).into()],
             step,
             Launch::linear(total, 256),
         )?;
-        for l in 0..self.config.layers() {
-            let p = format!("layers.{l}.self_attn.");
-            engine.linear_with(&mut cmd, &self.weights, &format!("{p}k_proj.weight"), &self.ctx_n, &self.kx, total)?;
-            engine.linear_with(&mut cmd, &self.weights, &format!("{p}v_proj.weight"), &self.ctx_n, &self.vx, total)?;
+        for l in 0..self.model.config.layers() {
+            let layer = &self.model.weights.layers[l];
+            self.linear(engine, &mut cmd, layer.k, &self.model.ctx_n, &self.model.kx, total)?;
+            self.linear(engine, &mut cmd, layer.v, &self.model.ctx_n, &self.model.vx, total)?;
             let binds = [
-                (&self.kx).into(),
-                (&self.vx).into(),
-                self.vector(&format!("{p}k_norm.weight"))?,
-                (&self.rope).into(),
-                (&self.ctx_rows).into(),
-                (&self.keys).into(),
-                (&self.values).into(),
+                (&self.model.kx).into(),
+                (&self.model.vx).into(),
+                self.model.weights.vector(layer.k_norm),
+                (&self.model.rope).into(),
+                (&self.model.ctx_rows).into(),
+                (&self.model.keys).into(),
+                (&self.model.values).into(),
             ];
             let step = DraftStep { layer: l as u32, ..step };
-            engine.dispatch(&mut cmd, "kv_store", &binds, step, Launch::new([total, self.config.kv_heads(), 1], [32, 1, 1], 0))?;
+            Self::dispatch(
+                engine,
+                &mut cmd,
+                Kernel::Draft(DraftKernel::KvStore),
+                &binds,
+                step,
+                Launch::new([total, self.model.config.kv_heads(), 1], [32, 1, 1], 0),
+            )?;
         }
         engine.finish(cmd)?;
         Ok(())
@@ -315,62 +217,69 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     pub fn propose(&mut self, engine: &Engine<'_, A>, requests: &[(usize, u32)]) -> Result<Vec<Proposal>> {
         let n = requests.len() * D_BLOCK;
         ensure!(n <= VERIFY_ROWS, "a draft runs up to {} blocks at once", VERIFY_ROWS / D_BLOCK);
-        let e = self.config.embd();
+        let e = self.model.config.embd();
         {
-            let h = engine.gpu().borrow().write::<f32>(&mut self.h, engine.settled());
-            let rows = engine.gpu().borrow().write::<DraftRow>(&mut self.rows, engine.settled());
+            let h = engine.gpu().borrow().write::<f32>(&mut self.model.h, engine.settled());
+            let rows = engine.gpu().borrow().write::<DraftRow>(&mut self.model.rows, engine.settled());
             for (b, &(slot, anchor)) in requests.iter().enumerate() {
-                ensure!(self.filled[slot] + D_BLOCK <= self.context, "the draft's cache of slot {slot} is full");
+                ensure!(self.model.filled[slot] + D_BLOCK <= self.model.context, "the draft's cache of slot {slot} is full");
                 engine.embedding(anchor, &mut h[b * D_BLOCK * e..(b * D_BLOCK + 1) * e])?;
                 for r in 0..D_BLOCK {
                     if r > 0 {
-                        h[(b * D_BLOCK + r) * e..(b * D_BLOCK + r + 1) * e].copy_from_slice(&self.mask_row);
+                        h[(b * D_BLOCK + r) * e..(b * D_BLOCK + r + 1) * e].copy_from_slice(&self.model.mask_row);
                     }
-                    rows[b * D_BLOCK + r] = DraftRow { slot: slot as u32, pos: (self.filled[slot] + r) as u32, first: (b * D_BLOCK) as u32, unused: 0 };
+                    rows[b * D_BLOCK + r] = DraftRow { slot: slot as u32, pos: (self.model.filled[slot] + r) as u32, first: (b * D_BLOCK) as u32, unused: 0 };
                 }
             }
         }
         {
-            let table = self.file.bytes(&self.predecessor_codebook);
-            let width = self.config.rank() * 2;
-            let anchors = engine.gpu().borrow().write::<u8>(&mut self.anchor_rows, engine.settled());
+            let table = self.model.predecessor_codebook;
+            let width = self.model.config.rank() * 2;
+            let anchors = engine.gpu().borrow().write::<u8>(&mut self.model.anchor_rows, engine.settled());
             for (b, &(_, anchor)) in requests.iter().enumerate() {
                 anchors[b * width..(b + 1) * width].copy_from_slice(&table[anchor as usize * width..(anchor as usize + 1) * width]);
             }
         }
         let mut cmd = engine.commands()?;
-        for l in 0..self.config.layers() {
+        for l in 0..self.model.config.layers() {
             self.layer(engine, &mut cmd, l, n)?;
         }
         let step = self.step();
-        engine.dispatch(&mut cmd, "draft_norm", &[(&self.h).into(), self.vector("norm.weight")?, (&self.hn).into()], step, Launch::linear(n, 256))?;
-        engine.linear_with(&mut cmd, &self.weights, HEAD, &self.hn, &self.logits, n)?;
-        let threads = (engine.max_threads("top_k")?.min(1024) / 32) * 32;
-        let step = DraftStep { stride: self.head_ids.len() as u32, ..step };
-        let binds = [(&self.logits).into(), (&self.top_index).into(), (&self.top_value).into(), (&self.log_sum).into()];
-        engine.dispatch(&mut cmd, "top_k", &binds, step, Launch::linear(n, threads))?;
-        engine.linear_with(&mut cmd, &self.weights, "candidate_selector.hidden_projection.weight", &self.hn, &self.select, n)?;
+        Self::dispatch(
+            engine,
+            &mut cmd,
+            Kernel::Draft(DraftKernel::DraftNorm),
+            &[(&self.model.h).into(), self.model.weights.vector(self.model.weights.norm), (&self.model.hn).into()],
+            step,
+            Launch::linear(n, 256),
+        )?;
+        self.linear(engine, &mut cmd, self.model.weights.head, &self.model.hn, &self.model.logits, n)?;
+        let threads = ((engine.gpu().borrow_mut().max_threads(Kernel::Draft(DraftKernel::TopK)).legacy()? as usize).min(1024) / 32) * 32;
+        let step = DraftStep { stride: self.model.head_ids.len() as u32, ..step };
+        let binds = [(&self.model.logits).into(), (&self.model.top_index).into(), (&self.model.top_value).into(), (&self.model.log_sum).into()];
+        Self::dispatch(engine, &mut cmd, Kernel::Draft(DraftKernel::TopK), &binds, step, Launch::linear(n, threads))?;
+        self.linear(engine, &mut cmd, self.model.weights.selector, &self.model.hn, &self.model.select, n)?;
         let binds = [
-            (&self.top_index).into(),
-            (&self.top_value).into(),
-            (&self.select).into(),
-            (&self.log_sum).into(),
-            (&self.predecessor).into(),
-            (&self.successor).into(),
-            (&self.anchor_rows).into(),
-            (&self.chosen).into(),
-            (&self.chosen_probability).into(),
+            (&self.model.top_index).into(),
+            (&self.model.top_value).into(),
+            (&self.model.select).into(),
+            (&self.model.log_sum).into(),
+            (&self.model.predecessor).into(),
+            (&self.model.successor).into(),
+            (&self.model.anchor_rows).into(),
+            (&self.model.chosen).into(),
+            (&self.model.chosen_probability).into(),
         ];
-        let step = DraftStep { stride: self.config.rank() as u32, ..step };
-        engine.dispatch(&mut cmd, "draft_select", &binds, step, Launch::linear(requests.len(), 32))?;
+        let step = DraftStep { stride: self.model.config.rank() as u32, ..step };
+        Self::dispatch(engine, &mut cmd, Kernel::Draft(DraftKernel::DraftSelect), &binds, step, Launch::linear(requests.len(), 32))?;
         let (settled, _) = engine.finish(cmd)?;
-        let chosen = engine.gpu().borrow().read::<u32>(&self.chosen, &settled);
-        let probability = engine.gpu().borrow().read::<f32>(&self.chosen_probability, &settled);
+        let chosen = engine.gpu().borrow().read::<u32>(&self.model.chosen, &settled);
+        let probability = engine.gpu().borrow().read::<f32>(&self.model.chosen_probability, &settled);
         Ok((0..requests.len())
             .map(|b| {
                 let mut path = Proposal::default();
                 for k in 0..D_BLOCK - 1 {
-                    path.tokens[k] = self.head_ids[chosen[b * (D_BLOCK - 1) + k] as usize];
+                    path.tokens[k] = self.model.head_ids[chosen[b * (D_BLOCK - 1) + k] as usize];
                     path.probabilities[k] = probability[b * (D_BLOCK - 1) + k];
                 }
                 path
@@ -380,61 +289,107 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
 
     /// One draft layer on the `n` block rows of `h`.
     fn layer(&self, engine: &Engine<'_, A>, cmd: &mut GpuCommands<A>, l: usize, n: usize) -> Result<()> {
-        let c = &self.config;
-        let p = format!("layers.{l}.");
+        let c = &self.model.config;
+        let layer = &self.model.weights.layers[l];
         let step = DraftStep { layer: l as u32, ..self.step() };
-        let w = &self.weights;
+
         let conv = Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0);
         // Attention, between the two sides of its convolution.
-        engine.dispatch(
+        Self::dispatch(
+            engine,
             cmd,
-            "draft_norm",
-            &[(&self.h).into(), self.vector(&format!("{p}input_layernorm.weight"))?, (&self.hn).into()],
+            Kernel::Draft(DraftKernel::DraftNorm),
+            &[(&self.model.h).into(), self.model.weights.vector(layer.input_norm), (&self.model.hn).into()],
             step,
             Launch::linear(n, 256),
         )?;
-        engine.linear_with(cmd, w, &format!("{p}attention_conv.kernel_projection.weight"), &self.hn, &self.dynamic, n)?;
-        let base = self.vector(&format!("{p}attention_conv.base_kernel"))?;
-        engine.dispatch(cmd, "dyn_conv", &[(&self.hn).into(), (&self.dynamic).into(), base, (&self.xa).into()], step, conv)?;
-        let a = format!("{p}self_attn.");
-        engine.linear_with(cmd, w, &format!("{a}q_proj.weight"), &self.xa, &self.q, n)?;
-        engine.linear_with(cmd, w, &format!("{a}k_proj.weight"), &self.xa, &self.kb, n)?;
-        engine.linear_with(cmd, w, &format!("{a}v_proj.weight"), &self.xa, &self.vb, n)?;
-        let mut heads = |x: &A::Buffer, norm: &str, heads: usize, stride: usize| -> Result<()> {
+        self.linear(engine, cmd, layer.attention, &self.model.hn, &self.model.dynamic, n)?;
+        let base = self.model.weights.vector(layer.attention_base);
+        Self::dispatch(
+            engine,
+            cmd,
+            Kernel::Draft(DraftKernel::DynConv),
+            &[(&self.model.hn).into(), (&self.model.dynamic).into(), base, (&self.model.xa).into()],
+            step,
+            conv,
+        )?;
+
+        self.linear(engine, cmd, layer.q, &self.model.xa, &self.model.q, n)?;
+        self.linear(engine, cmd, layer.k, &self.model.xa, &self.model.kb, n)?;
+        self.linear(engine, cmd, layer.v, &self.model.xa, &self.model.vb, n)?;
+        let mut heads = |x: &A::Buffer, norm: usize, heads: usize, stride: usize| -> Result<()> {
             let step = DraftStep { heads: heads as u32, stride: stride as u32, ..step };
-            let binds = [x.into(), self.vector(norm)?, (&self.rope).into(), (&self.rows).into()];
-            engine.dispatch(cmd, "head_norm_rope", &binds, step, Launch::new([n, heads, 1], [32, 1, 1], 0))
+            let binds = [x.into(), self.model.weights.vector(norm), (&self.model.rope).into(), (&self.model.rows).into()];
+            Self::dispatch(engine, cmd, Kernel::Draft(DraftKernel::HeadNormRope), &binds, step, Launch::new([n, heads, 1], [32, 1, 1], 0))
         };
-        heads(&self.q, &format!("{a}q_norm.weight"), c.heads(), c.heads() * c.head())?;
-        heads(&self.kb, &format!("{a}k_norm.weight"), c.kv_heads(), c.kv_heads() * c.head())?;
-        let binds =
-            [(&self.q).into(), (&self.kb).into(), (&self.vb).into(), (&self.keys).into(), (&self.values).into(), (&self.rows).into(), (&self.att).into()];
-        engine.dispatch(cmd, "draft_attend", &binds, step, Launch::new([n, c.kv_heads(), 1], [32 * c.heads() / c.kv_heads(), 1, 1], 0))?;
-        engine.linear_with(cmd, w, &format!("{a}o_proj.weight"), &self.att, &self.ao, n)?;
-        let finish = DraftStep { side: 1, accumulate: 1, ..step };
-        engine.dispatch(cmd, "dyn_conv", &[(&self.ao).into(), (&self.dynamic).into(), base, (&self.h).into()], finish, conv)?;
-        // The MLP, between the two sides of its convolution.
-        engine.dispatch(
+        heads(&self.model.q, layer.q_norm, c.heads(), c.heads() * c.head())?;
+        heads(&self.model.kb, layer.k_norm, c.kv_heads(), c.kv_heads() * c.head())?;
+        let binds = [
+            (&self.model.q).into(),
+            (&self.model.kb).into(),
+            (&self.model.vb).into(),
+            (&self.model.keys).into(),
+            (&self.model.values).into(),
+            (&self.model.rows).into(),
+            (&self.model.att).into(),
+        ];
+        Self::dispatch(
+            engine,
             cmd,
-            "draft_norm",
-            &[(&self.h).into(), self.vector(&format!("{p}post_attention_layernorm.weight"))?, (&self.hn).into()],
+            Kernel::Draft(DraftKernel::DraftAttend),
+            &binds,
+            step,
+            Launch::new([n, c.kv_heads(), 1], [32 * c.heads() / c.kv_heads(), 1, 1], 0),
+        )?;
+        self.linear(engine, cmd, layer.o, &self.model.att, &self.model.ao, n)?;
+        let finish = DraftStep { side: 1, accumulate: 1, ..step };
+        Self::dispatch(
+            engine,
+            cmd,
+            Kernel::Draft(DraftKernel::DynConv),
+            &[(&self.model.ao).into(), (&self.model.dynamic).into(), base, (&self.model.h).into()],
+            finish,
+            conv,
+        )?;
+        // The MLP, between the two sides of its convolution.
+        Self::dispatch(
+            engine,
+            cmd,
+            Kernel::Draft(DraftKernel::DraftNorm),
+            &[(&self.model.h).into(), self.model.weights.vector(layer.post_norm), (&self.model.hn).into()],
             step,
             Launch::linear(n, 256),
         )?;
-        engine.linear_with(cmd, w, &format!("{p}mlp_conv.kernel_projection.weight"), &self.hn, &self.dynamic, n)?;
-        let base = self.vector(&format!("{p}mlp_conv.base_kernel"))?;
-        engine.dispatch(cmd, "dyn_conv", &[(&self.hn).into(), (&self.dynamic).into(), base, (&self.xa).into()], step, conv)?;
-        engine.linear_with(cmd, w, &format!("{p}mlp.gate_proj.weight"), &self.xa, &self.gate, n)?;
-        engine.linear_with(cmd, w, &format!("{p}mlp.up_proj.weight"), &self.xa, &self.up, n)?;
+        self.linear(engine, cmd, layer.mlp, &self.model.hn, &self.model.dynamic, n)?;
+        let base = self.model.weights.vector(layer.mlp_base);
+        Self::dispatch(
+            engine,
+            cmd,
+            Kernel::Draft(DraftKernel::DynConv),
+            &[(&self.model.hn).into(), (&self.model.dynamic).into(), base, (&self.model.xa).into()],
+            step,
+            conv,
+        )?;
+        self.linear(engine, cmd, layer.gate, &self.model.xa, &self.model.gate, n)?;
+        self.linear(engine, cmd, layer.up, &self.model.xa, &self.model.up, n)?;
         let total = n * c.ffn();
         let silu = Step { width: total as u32, ..Step::default() };
-        engine.dispatch(cmd, "silu_mul", &[(&self.gate).into(), (&self.up).into()], silu, Launch::linear(total.div_ceil(256), 256))?;
-        engine.linear_with(cmd, w, &format!("{p}mlp.down_proj.weight"), &self.gate, &self.ao, n)?;
-        engine.dispatch(cmd, "dyn_conv", &[(&self.ao).into(), (&self.dynamic).into(), base, (&self.h).into()], finish, conv)
+        Self::dispatch(
+            engine,
+            cmd,
+            Kernel::Model(ModelKernel::SiluMul),
+            &[(&self.model.gate).into(), (&self.model.up).into()],
+            silu,
+            Launch::linear(total.div_ceil(256), 256),
+        )?;
+        self.linear(engine, cmd, layer.down, &self.model.gate, &self.model.ao, n)?;
+        Self::dispatch(
+            engine,
+            cmd,
+            Kernel::Draft(DraftKernel::DynConv),
+            &[(&self.model.ao).into(), (&self.model.dynamic).into(), base, (&self.model.h).into()],
+            finish,
+            conv,
+        )
     }
-}
-
-/// The tensor of that name among the draft's.
-fn named<'t>(tensors: &'t [TensorRef], name: &str) -> Result<&'t TensorRef> {
-    tensors.iter().find(|tensor| tensor.name() == name).with_context(|| format!("missing tensor {name}"))
 }

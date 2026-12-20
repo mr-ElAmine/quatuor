@@ -12,6 +12,8 @@ no other quatuor process runs. The inputs come from tests/recordings/v1/inputs/.
 import argparse
 import json
 import os
+import re
+from pathlib import Path
 import socket
 import subprocess
 import sys
@@ -95,11 +97,28 @@ def serve(command, log):
     return answers
 
 
+def checked_stdout(scenario, data):
+    """Only elapsed times and throughput vary between two runs of a bench scenario."""
+    if scenario[0] not in ("d", "e"):
+        return data
+    metrics = (
+        rb"(: +)\d+\.\d( tok/s in all, +)\d+\.\d( per stream;)",
+        rb"(per cycle: draft )\d+\.\d( ms, verify )\d+\.\d( ms \(GPU )\d+\.\d(, inputs )\d+\.\d(\), commit )\d+\.\d( ms)",
+    )
+    for metric in metrics:
+        match = re.search(metric, data)
+        if not match:
+            raise ValueError(f"{scenario}: unexpected benchmark output: {data!r}")
+        data = data[:match.start()] + b"#".join(x.strip(b" ") for x in match.groups()) + data[match.end():]
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--draft", required=True)
+    parser.add_argument("--check-stdout", action="store_true")
     parser.add_argument("--out", required=True)
     parser.add_argument("--logs", default=None, help="folder of the process outputs (default: a new temporary folder)")
     parser.add_argument("scenarios", nargs="*")
@@ -123,7 +142,14 @@ def main():
                     json.dump(answers, out, indent=1, ensure_ascii=False)
                 code = 0
             else:
-                code = subprocess.run(command + ([text] if text else []), stdout=log, stderr=log).returncode
+                process = subprocess.run(command + ([text] if text else []), stdout=subprocess.PIPE, stderr=log, check=True)
+                code = process.returncode
+                output = f"{name[0]}.stdout"
+                (Path(logs) / output).write_bytes(process.stdout)
+                if args.check_stdout:
+                    expected = (Path(INPUTS).parent / "answers" / output).read_bytes()
+                    if checked_stdout(name, process.stdout) != checked_stdout(name, expected):
+                        raise ValueError(f"{name}: stdout differs from V1, see {logs}/{output}")
         print(f"{name}: exit {code}, {time.time() - begun:.0f} s, {os.path.getsize(record)} bytes, log {logs}/{name}.log", flush=True)
 
 

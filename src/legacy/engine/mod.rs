@@ -1,37 +1,30 @@
 //! V1's engine API for the callers of `src/legacy/`: a facade over the target, which lives in
 //! `src/application/services/model/target/` (its data in `target_model_service.rs`, its blocks in `blocks/`), and over
-//! the GPU service; the draft (`draft.rs`) and its weights by name (`weights.rs`) stay here until S11.
+//! the GPU service; the draft (`draft.rs`) stays here until S11.
 
 pub mod draft;
-pub mod weights;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::Result;
-use bytemuck::Pod;
 
 use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuProfileService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuSettled};
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
-use crate::application::services::model::linear::linear_types::LinearMatrix;
 use crate::application::services::model::target::target_loader_service::TargetLoaderService;
 use crate::application::services::model::target::target_model_service::TargetModelService;
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads, SlotSnapshot};
-use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
+use crate::domain::gpu::gpu_types::{GpuQueue, GpuTiming};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
-use crate::domain::kernel::label_types::Label;
 use crate::domain::lab::lab_types::IndexerCheck;
-use crate::domain::model::model_types::ModelConfig;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
-use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
-use weights::Weights;
 
 /// The most dispatches a profiled command buffer times: Metal allows 32 KB of samples.
 const PROFILED_DISPATCHES: usize = 2048;
@@ -40,8 +33,6 @@ const PROFILED_DISPATCHES: usize = 2048;
 pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
     /// The GPU service, which the draft borrows through the facade until it leaves `src/legacy/` (S11).
     gpu: RefCell<GpuService<A>>,
-    /// The kernels by their Metal names, for the draft, which names its kernels by text until it leaves `src/legacy/`.
-    names: KernelNames,
     /// The clock of the profile, which measures the GPU tick with it, and of the target's cycles.
     clock: Arc<dyn ClockServiceInterface>,
     /// The weights service, which the draft's weights go through too.
@@ -50,16 +41,6 @@ pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> 
     target_file: &'a dyn TargetFileServiceInterface,
     /// The target: its configuration, weight tables, buffers and modes, its streams, and its cycles and commits.
     target: TargetModelService<'a, A>,
-}
-
-/// A draft tensor name without its layer, which labels its products: `layers.3.self_attn.q_proj.weight` gives
-/// `self_attn.q_proj`.
-fn kind(name: &str) -> &str {
-    let name = name.strip_suffix(".weight").unwrap_or(name);
-    match name.strip_prefix("layers.") {
-        Some(rest) => rest.split_once('.').map_or(rest, |(_, kind)| kind),
-        None => name,
-    }
 }
 
 impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
@@ -78,9 +59,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     ) -> Result<Self> {
         let clock = shim.clock();
         let weights_service = shim.weights();
-        let names = KernelNames::default();
         let target = TargetLoaderService::new(weights_service).load(&mut gpu, target_file, slots, context, taps, captures, &mut progress).legacy()?;
-        Ok(Self { gpu: RefCell::new(gpu), names, clock, weights_service, target_file, target })
+        Ok(Self { gpu: RefCell::new(gpu), clock, weights_service, target_file, target })
     }
 
     /// Starts or stops the profile mode; stopping returns the GPU time per label.
@@ -159,12 +139,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.target.prefetch(tokens, positions).legacy()
     }
 
-    /// One dispatch of the draft, which names its kernel by text, named in the profile and the skip filter by it.
-    pub(crate) fn dispatch<P: Pod>(&self, cmd: &mut GpuCommands<A>, kernel: &str, binds: &[Bind<'_, A::Buffer>], params: P, launch: Launch) -> Result<()> {
-        let kernel = self.names.kernel(kernel)?;
-        self.gpu.borrow_mut().dispatch(cmd, GpuStep::new(Label::new("", kernel), binds, &params, launch)).legacy()
-    }
-
     /// The expert kernels' precision (`TargetModelService::set_half_experts`).
     pub fn set_half_experts(&mut self, on: bool) {
         self.target.set_half_experts(on);
@@ -192,12 +166,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// cost, the results being wrong.
     pub fn skip(&mut self, labels: Vec<String>) {
         self.gpu.get_mut().skip((!labels.is_empty()).then(|| GpuSkipService::new(labels)));
-    }
-
-    /// The most threads a threadgroup of the draft's kernel `kernel` may have.
-    pub(crate) fn max_threads(&self, kernel: &str) -> Result<usize> {
-        let kernel = self.names.kernel(kernel)?;
-        Ok(self.gpu.borrow_mut().max_threads(kernel).legacy()? as usize)
     }
 
     /// A command buffer of the main queue, timed dispatch by dispatch in profile mode.
@@ -230,11 +198,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.target_file
     }
 
-    /// The target's configuration, which the draft checks its rows and head against.
-    pub(crate) fn config(&self) -> &ModelConfig {
-        self.target.config()
-    }
-
     pub(crate) fn weights_service(&self) -> &'a WeightsService {
         self.weights_service
     }
@@ -242,24 +205,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// The token embedding row of `token`, in f32.
     pub(crate) fn embedding(&self, token: u32, out: &mut [f32]) -> Result<()> {
         self.target_file.embedding_row(token, out).legacy()
-    }
-
-    /// `y = x W^T` for the `n` rows of `x`, `W` the matrix `name` of the draft's `weights`, through the target's linear
-    /// service (`TargetModelService::linear_draft`).
-    pub(crate) fn linear_with<'b>(
-        &self,
-        cmd: &mut GpuCommands<A>,
-        weights: &Weights<A>,
-        name: &str,
-        x: impl Into<Bind<'b, A::Buffer>>,
-        y: impl Into<Bind<'b, A::Buffer>>,
-        n: usize,
-    ) -> Result<()>
-    where
-        A::Buffer: 'b,
-    {
-        let matrix = LinearMatrix::new(weights.matrix(name)?, &weights.codes, &weights.meta, kind(name));
-        self.target.linear_draft(&mut self.gpu.borrow_mut(), cmd, matrix, x.into(), y.into(), n).legacy()
     }
 
     /// Keeps the first `count` rows of each slot `(slot, count)` of the last cycle, which

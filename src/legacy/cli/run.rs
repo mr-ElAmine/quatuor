@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use super::prompt::PromptArgs;
 use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
@@ -60,7 +61,7 @@ pub struct Args {
     draft: Option<PathBuf>,
     /// The draft's vocabulary head keeps the tokens below this id and the control tokens
     /// (0 keeps them all).
-    #[arg(long, default_value_t = 65536)]
+    #[arg(long, default_value_t = DRAFT_VOCAB)]
     draft_vocab: usize,
     /// Keep the draft's matrices in bf16; by default they become Q8_0 (half the bytes).
     #[arg(long)]
@@ -88,7 +89,7 @@ pub struct Args {
 /// the target's next token.
 fn speculate<A: GpuInfrastructureInterface>(
     engine: &mut Engine<'_, A>,
-    draft: &mut Draft<A>,
+    draft: &mut Draft<'_, A>,
     tokenizer: &dyn TokenizerServiceInterface,
     clock: &dyn ClockServiceInterface,
     prompt: &[u32],
@@ -304,7 +305,7 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
 
     if let Some(file) = draft_file {
         let started = clock.now();
-        let mut draft = Draft::open(file, &engine, 1, args.context, args.draft_vocab)?;
+        let mut draft = Draft::open(file.as_ref(), &engine, 1, args.context, args.draft_vocab)?;
         eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, clock.seconds_since(started));
         let threshold = args.threshold.unwrap_or_else(|| default_threshold(1));
         speculate(&mut engine, &mut draft, tokenizer, clock.as_ref(), &prompt, args.max_tokens, threshold, false)?;

@@ -1,4 +1,7 @@
-/// Rows of one cycle: the column kernels take at most 8.
+/// The draft's head keeps the tokens below this id, and the control and user-defined tokens (V1's `--draft-vocab`).
+pub const DRAFT_VOCAB: usize = 65_536;
+
+/// Maximum number of input rows in one target cycle or draft ingest.
 pub const MAX_ROWS: usize = 1024;
 
 /// Rows of a cycle that verifies a draft or gets the head on every row: such a cycle keeps
