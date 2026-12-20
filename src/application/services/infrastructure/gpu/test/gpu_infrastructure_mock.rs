@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -31,10 +32,13 @@ pub type GpuCalls = Arc<Mutex<Vec<GpuCall>>>;
 pub struct GpuInfrastructureMock {
     calls: GpuCalls,
     max_threads: u32,
+    /// The thread limit of the kernels it names, by name; the other kernels get `max_threads`.
+    limits: BTreeMap<String, u32>,
     buffers: Cell<u64>,
     /// The identity of every buffer, when set.
     reused: Option<u64>,
-    pipelines: usize,
+    /// The thread limit of each pipeline made so far, by number.
+    pipelines: Vec<u32>,
     commands: Cell<u64>,
 }
 
@@ -58,7 +62,13 @@ pub const PASS_SECONDS: f64 = 0.25;
 impl GpuInfrastructureMock {
     /// A mock whose pipelines allow `max_threads` threads per group.
     pub fn new(calls: GpuCalls, max_threads: u32) -> Self {
-        Self { calls, max_threads, buffers: Cell::new(0), reused: None, pipelines: 0, commands: Cell::new(0) }
+        Self { calls, max_threads, limits: BTreeMap::new(), buffers: Cell::new(0), reused: None, pipelines: Vec::new(), commands: Cell::new(0) }
+    }
+
+    /// Gives the pipeline of each kernel that `limits` names its thread limit there, as a device gives each pipeline
+    /// its own (`gpu_service_fixture::m2_pro_limits`).
+    pub fn limited(self, limits: BTreeMap<String, u32>) -> Self {
+        Self { limits, ..self }
     }
 
     /// Gives every buffer the identity `identity`, as Metal gives the address of a freed buffer to the next one.
@@ -102,13 +112,13 @@ impl GpuInfrastructureInterface for GpuInfrastructureMock {
 
     fn pipeline(&mut self, library: GpuLibrary, name: &str) -> Result<usize, AppError> {
         self.record(GpuCall::Pipeline(library, name.to_owned()));
-        self.pipelines += 1;
-        Ok(self.pipelines - 1)
+        self.pipelines.push(self.limits.get(name).copied().unwrap_or(self.max_threads));
+        Ok(self.pipelines.len() - 1)
     }
 
     fn max_threads(&self, pipeline: &usize) -> u32 {
         self.record(GpuCall::MaxThreads(*pipeline));
-        self.max_threads
+        self.pipelines[*pipeline]
     }
 
     fn open(&self, queue: GpuQueue, timer: Option<GpuTimer>) -> Result<GpuCommandsMock, AppError> {

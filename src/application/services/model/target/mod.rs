@@ -7,4 +7,4 @@ pub mod target_views_types;
 pub mod target_weights_constants;
 pub mod target_weights_types;
 #[cfg(test)]
-mod test;
+pub mod test;

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::VecDeque;
-use std::fs;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use crate::application::services::infrastructure::gpu::test::gpu_service_fixture;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::gpu::gpu_types::Bind;
@@ -21,9 +21,6 @@ use crate::domain::kernel::kernel_types::Kernel;
 use crate::domain::kernel::kernel_types::ModelKernel;
 use crate::domain::kernel::lab_kernel_types::LabKernel;
 use crate::test::error_code_fixture::TEST_FAILED;
-
-/// The most threads per group of each production kernel on the M2 Pro, by name; the catalog live test writes it.
-const LIMITS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/metal/kernel-limits.m2-pro.json");
 
 /// The most threads a threadgroup may have on the M2 Pro: the limit of the lab kernels, which the limits file does not
 /// list.
@@ -107,9 +104,8 @@ impl GpuReplayMock {
     /// A mock that gives back these `cycle_end` tokens, one list per target cycle, and these draws, one per draft
     /// proposal: for each block of the proposal, the head rows of the drafted tokens that its verify cycle verifies.
     pub fn new(cycle_ends: Vec<Vec<u32>>, draws: Vec<Vec<Vec<u32>>>) -> Self {
-        let text = fs::read_to_string(LIMITS).expect("tests/metal/kernel-limits.m2-pro.json is missing: run make live");
         Self {
-            limits: serde_json::from_str(&text).expect("the kernel limits are a JSON object of thread counts"),
+            limits: gpu_service_fixture::m2_pro_limits(),
             lab: (0..LabKernel::COUNT).filter_map(LabKernel::from_index).map(|kernel| kernel.to_string()).collect(),
             argmax: Kernel::Model(ModelKernel::Argmax).to_string(),
             draft_select: Kernel::Draft(DraftKernel::DraftSelect).to_string(),

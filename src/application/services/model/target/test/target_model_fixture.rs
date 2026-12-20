@@ -24,9 +24,19 @@ pub fn target(
     context: usize,
 ) -> (GpuService<GpuInfrastructureMock>, GpuCalls, TargetModelService<'_, GpuInfrastructureMock>) {
     let (mut gpu, calls) = gpu_service_fixture::service(1024, None);
-    let weights = WeightsService::new(Arc::new(parallel_fixture::in_order()));
-    let model = TargetLoaderService::new(&weights).load(&mut gpu, file, slots, context, Vec::new(), Vec::new(), &mut |_| ()).unwrap();
+    let model = load(&mut gpu, file, slots, context);
     (gpu, calls, model)
+}
+
+/// The target of `file` for `slots` streams of `context` positions, loaded on `gpu` as `target` loads it.
+pub fn load<'f>(
+    gpu: &mut GpuService<GpuInfrastructureMock>,
+    file: &'f TargetFileManifestMock,
+    slots: usize,
+    context: usize,
+) -> TargetModelService<'f, GpuInfrastructureMock> {
+    let weights = WeightsService::new(Arc::new(parallel_fixture::in_order()));
+    TargetLoaderService::new(&weights).load(gpu, file, slots, context, Vec::new(), Vec::new(), &mut |_| ()).unwrap()
 }
 
 /// A clock that stands still: a cycle reads it once and measures three spans of no time.

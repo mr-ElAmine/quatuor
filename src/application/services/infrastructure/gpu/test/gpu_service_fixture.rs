@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+use std::fs;
 use std::mem;
 use std::sync::Arc;
 
@@ -10,6 +12,9 @@ use crate::domain::gpu::gpu_types::Launch;
 use crate::domain::kernel::kernel_types::Kernel;
 use crate::domain::kernel::kernel_types::ModelKernel;
 
+/// The most threads per group of each production kernel on the M2 Pro, by name; the catalog live test writes it.
+const LIMITS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/metal/kernel-limits.m2-pro.json");
+
 /// The kernel the tests dispatch.
 pub const ARGMAX: Kernel = Kernel::Model(ModelKernel::Argmax);
 
@@ -17,6 +22,13 @@ pub const ARGMAX: Kernel = Kernel::Model(ModelKernel::Argmax);
 pub fn service(max_threads: u32, recorder: Option<GpuRecorderService>) -> (GpuService<GpuInfrastructureMock>, GpuCalls) {
     let calls = GpuCalls::default();
     (GpuService::new(GpuInfrastructureMock::new(Arc::clone(&calls), max_threads), recorder), calls)
+}
+
+/// The thread limit of each production kernel on the M2 Pro, by name: what the replay's pipelines and the thread-limit
+/// property's get.
+pub fn m2_pro_limits() -> BTreeMap<String, u32> {
+    let text = fs::read_to_string(LIMITS).expect("tests/metal/kernel-limits.m2-pro.json is missing: run make live");
+    serde_json::from_str(&text).expect("the kernel limits are a JSON object of thread counts")
 }
 
 /// Takes the calls recorded so far.
