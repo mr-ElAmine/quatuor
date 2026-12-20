@@ -1,4 +1,8 @@
+use crate::application::services::serving::queue::queue_service::QueueService;
+use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::clock::clock_types::Instant;
+use crate::legacy::cli::serve::serve_until_stopped;
+use crate::test::error_code_fixture::TEST_FAILED;
 
 use crate::domain::serving::serving_types::Event;
 
@@ -46,4 +50,23 @@ fn scenario_g_serves_v1s_requests_through_the_scheduler() {
         })
         .unwrap();
     replay.check();
+}
+
+#[test]
+fn a_fatal_scheduler_failure_unblocks_the_listener_and_drops_queued_jobs() {
+    let server = tiny_http::Server::http(("127.0.0.1", 0)).unwrap();
+    let (jobs, inbox) = QueueService::open();
+    let mut pending = jobs.submit(vec![1], 0, 1, Instant::new(0.0)).unwrap();
+    let result = serve_until_stopped(
+        &server,
+        || {
+            assert!(server.incoming_requests().next().is_none());
+        },
+        move || {
+            drop(inbox);
+            Err(AppError::new(TEST_FAILED, "fatal cycle"))
+        },
+    );
+    assert_eq!(result, Err(AppError::new(TEST_FAILED, "fatal cycle")));
+    assert!(pending.next().is_none());
 }

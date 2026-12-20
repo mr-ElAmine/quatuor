@@ -34,10 +34,17 @@ pub fn run(entry: ServeEntrypoint, shim: &LegacyShim) -> anyhow::Result<()> {
                 effort: args.server().effort(),
             };
 
-            std::thread::scope(|scope| {
-                scope.spawn(|| api.serve(&server, &jobs));
-                scheduler.run(&receiver)
-            })
+            serve_until_stopped(&server, || api.serve(&server, &jobs), move || scheduler.run(&receiver))
         })
         .legacy()
+}
+
+/// End the listener after a fatal GPU error so a supervisor can restart the process.
+pub fn serve_until_stopped(server: &tiny_http::Server, listen: impl FnOnce() + Send, work: impl FnOnce() -> Result<(), AppError>) -> Result<(), AppError> {
+    std::thread::scope(|scope| {
+        scope.spawn(listen);
+        let result = work();
+        server.unblock();
+        result
+    })
 }
