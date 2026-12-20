@@ -111,3 +111,12 @@ fn a_block_cannot_implement_the_views_of_its_service() {
     assert_eq!(found.len(), 1);
     assert!(found[0].contains("Views"), "{found:?}");
 }
+
+#[test]
+fn service_fields_do_not_escape_the_service_folder() {
+    for visibility in ["pub", "pub(crate)", "pub(in crate::application)", "pub(super)", ""] {
+        let text = format!("pub struct TargetModelService {{ {visibility} rows: u32 }}");
+        let found = findings(&[(TARGET.0, &text)]);
+        assert_eq!(found.is_empty(), matches!(visibility, "" | "pub(super)"), "{visibility}: {found:?}");
+    }
+}

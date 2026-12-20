@@ -94,7 +94,7 @@ Ses méthodes se répartissent en blocs, un fichier `_block.rs` par partie dans 
 | `target_dispatch_block.rs` | `labelled`, `held`, `linear`, `linear_draft` : les aides de dispatch de tous les blocs |
 | `target_commit_block.rs` | `commit` (file latérale), `settle` |
 | `target_snapshot_block.rs` | `reset`, `snapshot`, `restore` |
-| `target_head_block.rs` | `settled`, la seule entrée hôte, et les vues de `TargetViews` |
+| `target_head_block.rs` | `settled` donne accès aux méthodes de `target_views_types.rs` |
 | `target_indexer_check_block.rs` | `check_indexer`, un diagnostic du lab |
 
 ## `GpuService<A>`
@@ -145,9 +145,9 @@ gpu.dispatch(&mut commands, GpuStep::new(Label::new("attn_q", kernel), &binds, &
 - Un pipeline se construit au premier usage, comme en V1. Raison : la mesure de `bench` démarre après la lecture du prompt, donc V1 paie ses premières constructions dans la fenêtre mesurée. Une construction anticipée fausserait la comparaison A/B.
 - La table est un tableau `[Option<PipelineEntry>; Kernel::COUNT]`, rempli par `&mut self`. Aucun `OnceCell`.
 - Le chargement de la cible vérifie trois noyaux à l'avance, comme V1 : `gdn_step` (512 threads), `qsa_prep` (576) et `argmax` (1024).
-- Le nombre de threads de `top_k` du brouillon se calcule une fois au chargement : `(max_threads(TopK).min(1024) / 32) * 32`.
+- Le brouillon lit la limite de `top_k` par son indice dans la table des pipelines et arrondit le minimum de la limite et de 1 024 au multiple inférieur de 32.
 - Aucun travail de texte par dispatch : la table s'indexe par `kernel.index()`. Le nom d'un noyau se rend une seule fois, à la première construction.
-  - **Temporaire (migration).** La cible nomme chaque noyau par une valeur `Kernel` : `Kernel::Model(ModelKernel::…)` et les familles de `ColumnKernel` avec leurs formats typés. Le brouillon de `src/legacy/` nomme encore ses noyaux par des chaînes jusqu'à S11 : le `dispatch` de la façade les traduit par `KernelNames`, un hachage par dispatch.
+- La cible et le brouillon désignent chaque noyau par une valeur de `Kernel`. Le chargeur du brouillon prépare les matrices et leurs parts d’étiquette.
 
 ## Les limites de threads
 
@@ -156,9 +156,9 @@ gpu.dispatch(&mut commands, GpuStep::new(Label::new("attn_q", kernel), &binds, &
   - Le test charge la cible du manifeste sur `GpuInfrastructureMock`. Chaque pipeline reçoit la limite de son noyau (`limited`). Raison : les lancements des noyaux de colonne et du `glu` de l'expert partagé relisent cette limite.
   - Les modes : `half_experts` allumé ou éteint, `half_dense` allumé ou éteint, `tile_rows` par défaut.
   - Les cycles : un cycle de `n` lignes, avec la tête sur la dernière ligne, pour `n` de 1 à 1024. Puis un cycle de vérification de `n` lignes, avec la tête sur chaque ligne, et son commit, pour `n` de 1 à 128.
-  - Les limites : les threads par groupe, et la mémoire de groupe du lancement. Cette mémoire, arrondie à 16 octets comme l'adaptateur, tient dans 32 768 octets, le `maxThreadgroupMemoryLength` du M2 Pro. Les noyaux qui reçoivent de la mémoire au dispatch n'en déclarent aucune autre. La construction d'un pipeline vérifie la mémoire déclarée des autres noyaux.
-  - **Temporaire (migration).** Le test couvre le service linéaire et les blocs de la cible. Le brouillon le rejoint à S11.
-- `kernel_catalog_live_test.rs` (`make live`) construit les 248 noyaux de production sur le M2 Pro et lit chaque `maxTotalThreadsPerThreadgroup`. Il exige que chaque limite égale celle du fichier.
+  - Le test additionne la mémoire statique du pipeline et la mémoire du lancement arrondie à 16 octets. La somme doit tenir dans les 32 768 octets de mémoire de groupe du M2 Pro.
+  - Le brouillon ingère de 1 à 1 024 lignes en une ou deux tranches et propose de 1 à 16 blocs, avec et sans demi-précision dense.
+- Le catalogue lit `maxTotalThreadsPerThreadgroup` et `staticThreadgroupMemoryLength` de chaque pipeline. Le fichier du M2 Pro garde ce couple par nom de noyau.
 - Quand le fichier manque, le test l'écrit, puis échoue. Relisez le fichier, puis ajoutez-le dans un commit. Aucune variable d'environnement ne commande cette écriture : la règle `No.Std.Env` refuse `std::env`.
 
 ## Les vues hôte
@@ -185,7 +185,7 @@ pub fn write<'b, T: Pod>(&self, buffer: &'b mut A::Buffer, proof: &GpuSettled) -
 ### Le brouillon
 
 - `DraftModelService` ne garde jamais de `GpuPending`. La règle `Only.Target.Pending` permet un champ `GpuPending` seulement dans `target_model_service.rs`.
-- Son entrée hôte est `idle(&mut self, settled: &GpuSettled) -> DraftViews<'_, A>`. Elle prend la preuve rendue par son propre `finish`, sans attente de plus.
+- Le brouillon écrit ses entrées sous la preuve de la dernière attente de la cible. Il lit les choix et leurs probabilités sous celle de son propre `finish`.
 - Raison : un commit latéral de la cible peut tourner pendant que le brouillon lit ses buffers. Ce commit écrit seulement l'état GDN et PLE, disjoint des buffers du brouillon. Ce recouvrement vaut +4,4 % à 8 flux.
 
 ### Les arènes de poids
@@ -209,7 +209,11 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 
 - `TargetLoaderService` (`target_loader_service.rs`) construit les tables de la cible : il rend chaque nom attendu par `TensorName` et prend son handle. Chaque matrice garde sa part d'étiquette, une constante de `target_weights_constants.rs`, égale au `kind(name)` de V1. Les tenseurs de l'indexeur QSA restent des `Option` : V1 les cherche seulement quand l'indexeur tourne.
 
-**Temporaire (migration).** Le brouillon de `src/legacy/` garde sa table par nom jusqu'à S11. Le `linear_with` de la façade cherche la matrice par son nom, puis appelle le même `LinearService` par `TargetModelService::linear_draft`.
+### Où vit le brouillon
+
+Dans `application/services/model/draft/`, `DraftLoaderService` charge les arènes et résout les noms de tenseurs en tables de poids. Chaque couche tient les matrices de convolution, d’attention et du MLP et les décalages de ses vecteurs. Le codebook du prédécesseur reste emprunté au fichier.
+
+`DraftModelService` réserve les lignes et les propositions au chargement. Les blocs `ingest`, `propose` et `layer` partagent les envois du bloc `dispatch`. Le bloc `snapshot` sauvegarde et restaure le cache d’un flux à la demande du serveur.
 
 ## Le cycle et le commit
 

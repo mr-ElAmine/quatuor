@@ -86,7 +86,7 @@ Un fichier s'appelle `<sujet>[_<partie>]_<rôle>.rs`. Le rôle vient d'une liste
 | `_schema.rs` | Des types de schéma serde ou clap, ou une grammaire de noms (`TensorName`) | dossiers `validation/` |
 | `_entrypoint.rs` | Une commande CLI, ou la racine de l'API | `entrypoints/**` |
 | `_route.rs` | Une route HTTP | `entrypoints/api/routes/**` |
-| `_block.rs` | Des `use` et des `impl` inhérents du type déclaré dans le dossier au-dessus de `blocks/` : une partie de la cible ou du brouillon | dossiers `blocks/` |
+| `_block.rs` | Des `use` et des `impl` inhérents du type déclaré dans un fichier `_service.rs` du dossier au-dessus de `blocks/` : une partie de la cible ou du brouillon | dossiers `blocks/` |
 | `_container.rs` | La racine de composition | `configuration/container/` |
 | `_unit_test.rs`, `_integration_test.rs`, `_live_test.rs` | Des tests | dossiers `test/` |
 | `_mock.rs`, `_fixture.rs`, `_factory.rs` | Des doubles, des préparations, des générateurs | dossiers `test/` |
@@ -132,7 +132,7 @@ mod test;
 - Une `macro_rules!` s'importe par chemin d'une seule façon : `pub(crate) use <macro>;` juste après sa définition, dans son `_macro.rs` (`pub(crate) use error_codes;`). Ce n'est pas une réexportation : la macro n'a pas d'autre chemin.
 - Les champs de structure sont privés. Exception : les structures de `abi!` ont des champs `pub`, car ce sont des octets de paramètres partagés avec les noyaux ([noyaux.md](noyaux.md)).
 - Un type réparti sur plusieurs fichiers d'un même dossier déclare ses champs `pub(super)`. Cela vaut seulement pour les `blocks/` de la cible et du brouillon.
-  - Aucun contrôle ne vérifie encore la visibilité des champs.
+  - Le contrôle `structure` refuse les champs publics et `pub(crate)` des services.
 - Le contrôle `structure` refuse un `impl` d'un type hors de son propre dossier. Seul un fichier `_block.rs` implémente le type du dossier au-dessus de son `blocks/`, par des `impl` inhérents. Il ne contient rien d'autre que des `use`.
 - `GpuPending` et `GpuSettled` ont des constructeurs privés. Seul `services/infrastructure/gpu/` peut les créer ([chemin-chaud.md](chemin-chaud.md)).
 

@@ -16,7 +16,7 @@ Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle 
 | factory | `test/<sujet>_factory.rs` | — | Les stratégies `proptest` et les constructeurs à graine |
 | enregistrement | `tests/**` (données seulement) | — | Les sorties et les traces de V1, suivies par git, jamais modifiées à la main |
 | liste de noyaux | `tests/metal/kernels-*.txt` (données seulement) | — | Les fonctions de chaque bibliothèque Metal, triées ; changées avec leur type dans le même commit ([noyaux.md](noyaux.md)) |
-| limites des noyaux | `tests/metal/kernel-limits.m2-pro.json` (données seulement) | — | Le nombre maximal de threads par groupe de chaque noyau de production sur le M2 Pro, clés triées ; écrit par le test du catalogue ([chemin-chaud.md](chemin-chaud.md)), lu par `gpu_service_fixture::m2_pro_limits()` pour le rejeu et le test des limites de threads |
+| limites des noyaux | `tests/metal/kernel-limits.m2-pro.json` | Le nombre maximal de threads et la mémoire statique par groupe de chaque noyau sur M2 Pro. Le test du catalogue écrit les paires par nom. |
 
 - Chaque dossier `test/` est déclaré `#[cfg(test)] mod test;` dans le `mod.rs` de son parent. Le contrôle `structure` le vérifie.
 - Hors des dossiers `test/`, la règle `Test.Location` refuse `#[test]`, `#[rstest]`, `proptest!`, `mock!` et `automock`. La lint clippy `tests_outside_test_module` le refuse aussi.
@@ -88,7 +88,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Sujet | Ce qui est fixé |
 | --- | --- |
 | `GpuService` | La table de vérité de la barrière (`dispatched`, `wait`, `overlap`) ; le filtre puis le dispatch ; la remise à zéro de `send` ; les lignes de liaison de l'enregistreur ; le texte de la limite de threads ; une seule construction paresseuse par noyau |
-| Les limites de threads | La propriété : chaque lancement de la cible tient dans les limites de son noyau, threads de `tests/metal/kernel-limits.m2-pro.json` et 32 768 octets de mémoire de groupe, pour un cycle de `n` lignes, `n` dans `1..=1024`, et un cycle de vérification puis son commit, `n` dans `1..=128`, dans les quatre modes (`half_experts`, `half_dense`) ; le brouillon la rejoint à S11 ([chemin-chaud.md](chemin-chaud.md)) |
+| Les limites de threads | La propriété : chaque lancement de la cible tient dans les limites de son noyau, threads de `tests/metal/kernel-limits.m2-pro.json` et 32 768 octets de mémoire de groupe, pour un cycle de `n` lignes, `n` dans `1..=1024`, et un cycle de vérification puis son commit, `n` dans `1..=128`, dans les quatre modes (`half_experts`, `half_dense`) ; le brouillon la vérifie aussi ([chemin-chaud.md](chemin-chaud.md)) |
 | `LinearService::encode` | Chaque branche du `linear_with` de V1 : groupes de colonnes jusqu'à 8 lignes, tuiles de 1 ou 2 et la règle du reste de 16 lignes, noyaux demi, `column_stage`, limites de threads et de blocs, labels |
 | `TargetLoaderService` | Chaque tenseur chargé dans une entrée des tables, avec le label de V1 ; les couches récurrentes et la couche PLE ; un tenseur manquant que V1 charge échoue au chargement, un tenseur de l'indexeur seulement quand l'indexeur le lit ; le contexte puis les threads de `gdn_step`, vérifiés avant tout buffer, avec les textes de V1 |
 | Le cycle et le commit de la cible | Les refus de `cycle` et de `commit`, avec les textes de V1 ; les buffers hôte réservés au chargement, remplis sur place par les cycles, les commits et les prefetchs ; le commit sur la file latérale dès 8 slots, attendu au point d'attente suivant |
@@ -210,9 +210,8 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 - Raison : un test du domaine importe seulement `crate::domain` et `crate::test` (`No.Layer.Import.Domain`). Il ne peut pas lancer les commandes.
 - Un noyau qui gagne ou perd sa couverture change la liste. Écrivez la nouvelle liste dans `coverage.txt` : le changement se voit à la relecture.
 
-Le test des limites de threads atteint 100 noyaux de production sur les quatre modes, sans le brouillon : il ne remplace pas ce rapport.
 
-**Temporaire (migration).** Le test des limites de threads couvre le service linéaire et la cible. Le brouillon le rejoint à S11 ([chemin-chaud.md](chemin-chaud.md)).
+Le test du brouillon vérifie une ou deux tranches par ingestion, de 1 à 1 024 lignes, et les 16 tailles de lot de propositions, pour les deux précisions denses.
 
 ## Les tests live et les commandes de parité
 
@@ -229,7 +228,7 @@ Le test des limites de threads atteint 100 noyaux de production sur les quatre m
 | --- | --- |
 | `make live` | Chaque test `#[ignore]` sauf les générateurs : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, oracle de référence (l'oracle arrive à S16) |
 | `make manifests` | Les générateurs de `tests/model/*.manifest.json`, sur les modèles de `local.toml` |
-| `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4 ; stdout pas encore, voir [espace-de-travail.md](espace-de-travail.md)) |
+| `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4). Seules les mesures de temps et de débit des scénarios de `bench` sont masquées |
 | `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
 | `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |
 | `make bench-ab` | Le protocole A/B de G6 ; le test de charge de G8 pas encore, voir [espace-de-travail.md](espace-de-travail.md) |

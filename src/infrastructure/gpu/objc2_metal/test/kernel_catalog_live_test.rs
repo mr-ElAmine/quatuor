@@ -3,6 +3,7 @@ use std::fs;
 use std::io::ErrorKind;
 
 use dispatch2::DispatchData;
+use objc2_metal::MTLComputePipelineState;
 use objc2_metal::MTLCreateSystemDefaultDevice;
 use objc2_metal::MTLDevice;
 use objc2_metal::MTLLibrary;
@@ -20,7 +21,7 @@ use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2Me
 /// so a listed function has its lab kernel; the rule `No.Lab.Kernel` keeps that type's name out of this folder.
 const LAB_LIST: &str = "kernels-lab.txt";
 
-/// The most threads per group of each production kernel on the M2 Pro, by name, keys sorted.
+/// The thread limit and the static bytes per group of each production kernel on the M2 Pro, by name, keys sorted.
 const LIMITS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/metal/kernel-limits.m2-pro.json");
 
 /// The functions of an embedded Metal library, sorted.
@@ -68,7 +69,7 @@ fn every_production_pipeline_builds_and_its_thread_limit_equals_the_m2_pro_file(
     for kernel in kernels() {
         let name = kernel.to_string();
         let pipeline = gpu.pipeline(GpuLibrary::Production, &name).unwrap();
-        limits.insert(name, gpu.max_threads(&pipeline));
+        limits.insert(name, (gpu.max_threads(&pipeline), pipeline.staticThreadgroupMemoryLength()));
     }
     let measured = serde_json::to_string_pretty(&limits).unwrap() + "\n";
     let device = gpu.device();
@@ -80,11 +81,11 @@ fn every_production_pipeline_builds_and_its_thread_limit_equals_the_m2_pro_file(
         }
         Err(error) => panic!("cannot read {LIMITS}: {error}"),
     };
-    let file: BTreeMap<String, u32> = serde_json::from_str(&recorded).unwrap();
+    let file: BTreeMap<String, (u32, usize)> = serde_json::from_str(&recorded).unwrap();
     let differences: Vec<String> = limits
         .iter()
         .filter(|&(name, max)| file.get(name) != Some(max))
-        .map(|(name, max)| format!("{name}: {max} on the {}, {:?} in the file", device.name(), file.get(name)))
+        .map(|(name, max)| format!("{name}: {max:?} on the {}, {:?} in the file", device.name(), file.get(name)))
         .chain(file.keys().filter(|name| !limits.contains_key(*name)).map(|name| format!("{name}: in the file, not a kernel")))
         .collect();
     assert!(differences.is_empty(), "the thread limits differ from {LIMITS}:\n{}", differences.join("\n"));

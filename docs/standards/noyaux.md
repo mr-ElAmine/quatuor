@@ -134,7 +134,7 @@ impl Display for Kernel { /* writes the Metal function name, no allocation */ }
 - `LabKernel` est une énumération séparée, avec sa propre table de 100 pipelines.
 - `Label<'a>` (`label_types.rs`) est `Copy` : une partie (`&'a str`) et un noyau. Son `Display` écrit le label de V1 : le noyau seul quand la partie est vide, sinon la partie, une espace et le noyau. Il rend le texte seulement quand le profil ou le filtre le demande. **Temporaire (migration).** `Label` arrive avec la partie B2 de S5. Les labels restent jusque-là des chaînes de V1.
 
-**Temporaire (migration).** La cible nomme chaque noyau par une valeur `Kernel` depuis S10a. Le brouillon de `src/legacy/` (jusqu'à S11) et les expériences de `src/legacy/lab/` nomment encore leurs noyaux par des chaînes. `KernelNames` (`src/legacy/gpu/mod.rs`) les traduit par deux tables nom → noyau, construites une fois par `from_index`. Ces tables disparaissent avec `src/legacy/`.
+- La cible et le brouillon nomment leurs noyaux par des valeurs de `Kernel`. Le labo résout encore des noms dans `KernelNames` pendant la migration.
 
 ### Les listes de noyaux
 

@@ -27,8 +27,12 @@ pub fn service(max_threads: u32, recorder: Option<GpuRecorderService>) -> (GpuSe
 /// The thread limit of each production kernel on the M2 Pro, by name: what the replay's pipelines and the thread-limit
 /// property's get.
 pub fn m2_pro_limits() -> BTreeMap<String, u32> {
+    m2_pro_resources().into_iter().map(|(name, (threads, _))| (name, threads)).collect()
+}
+
+pub fn m2_pro_resources() -> BTreeMap<String, (u32, usize)> {
     let text = fs::read_to_string(LIMITS).expect("tests/metal/kernel-limits.m2-pro.json is missing: run make live");
-    serde_json::from_str(&text).expect("the kernel limits are a JSON object of thread counts")
+    serde_json::from_str(&text).expect("the kernel limits give threads and static bytes")
 }
 
 /// Takes the calls recorded so far.

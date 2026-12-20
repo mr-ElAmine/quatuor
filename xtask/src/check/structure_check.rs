@@ -139,6 +139,22 @@ impl StructureCheck {
                 findings.push(format!("{place}: the file's main type must be named `{expected}`"));
             }
         }
+        if suffix == "_service" {
+            for item in &source.file().items {
+                if let Item::Struct(owner) = item {
+                    for field in &owner.fields {
+                        let visible = match &field.vis {
+                            syn::Visibility::Inherited => false,
+                            syn::Visibility::Restricted(scope) => !scope.path.is_ident("super"),
+                            syn::Visibility::Public(_) => true,
+                        };
+                        if visible {
+                            findings.push(format!("{place}: service fields must be private or `pub(super)`"));
+                        }
+                    }
+                }
+            }
+        }
         if suffix == "_interface" && source.file().items.iter().any(|item| !matches!(item, Item::Use(_) | Item::Trait(_))) {
             findings.push(format!("{place}: an interface file holds traits only"));
         }
