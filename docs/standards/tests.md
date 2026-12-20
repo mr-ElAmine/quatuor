@@ -113,7 +113,7 @@ Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c,
 | `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle les hachages `sha256_gpu` des lignes GPU |
 | `prompts.json` | Les ids de prompt de chaque scénario et les ids spéciaux ; pour g, les corps de requête dans l'ordre de V1 |
 | `answers/<a..f>.stdout`, `answers/g/*.json` | Les sorties de V1 pour les mêmes exécutions |
-| `weight-binds.json` | L'arène et le décalage de chaque tenseur de poids lié |
+| `weight-binds.json` | Pour chaque arène de poids, nommée par sa longueur en octets, les décalages distincts que les dispatches de V1 y lient. `python3 -I tools/parity/weight_binds.py .cache/recordings/v1 tests/recordings/v1/weight-binds.json` l'écrit. Il ne nomme aucun tenseur : la référence ne vient pas du code qu'elle vérifie. |
 | `coverage.txt` | Les noyaux de production qu'aucun scénario ne lance |
 | `trace-samples.jsonl` | Une ligne de V1 par type d'événement, copiée de `.cache/recordings/v1/` : le test d'octets des types de trace |
 
@@ -124,7 +124,7 @@ Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c,
 - Aucun poids, aucun chemin de la machine.
 - Les générateurs sont les tests `#[ignore]` `generate_target_manifest` et `generate_draft_manifest` de `src/configuration/container/test/app_container_live_test.rs`. Chacun écrit son fichier, puis compare le mock relu au vrai service. `make live` les saute (`--skip generate_`) et lance `the_committed_manifests_describe_the_models`, qui fait la même comparaison sans écrire.
 
-Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seule la gate live G2 les lit.
+Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seuls la gate live G2 et `tools/parity/weight_binds.py` les lisent.
 
 ### Le mécanisme
 
