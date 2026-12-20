@@ -8,11 +8,12 @@ use serde::Serialize;
 use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::decoding::decoding_constants::{MAX_ROWS, VERIFY_ROWS};
+use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::Engine;
 use crate::legacy::engine::draft::{Draft, default_threshold};
-use crate::legacy::engine::{CycleTime, Engine, Heads};
 use crate::legacy::lab::journal;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
@@ -134,7 +135,7 @@ fn plain<A: GpuInfrastructureInterface>(
     for _ in 0..tokens {
         let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
         let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
-        gpu += time.gpu;
+        gpu += time.gpu();
         next = tokens;
     }
     Ok((clock.seconds_since(begun) / tokens as f64, gpu / tokens as f64))
@@ -186,8 +187,8 @@ fn speculative<A: GpuInfrastructureInterface>(
         verified += rows.len();
         let (time, target) = engine.cycle(&rows, true, Heads::Every)?;
         verifying += clock.seconds_since(at);
-        verifying_gpu += time.gpu;
-        verifying_inputs += time.inputs;
+        verifying_gpu += time.gpu();
+        verifying_inputs += time.inputs();
         let at = clock.now();
         let mut kept = Vec::with_capacity(active.len());
         let mut ingest = Vec::with_capacity(active.len());
@@ -337,8 +338,7 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
         for _ in 0..args.tokens {
             let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
             let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
-            total.inputs += time.inputs;
-            total.gpu += time.gpu;
+            total += time;
             next = tokens;
         }
         let seconds = clock.seconds_since(begun);
@@ -351,8 +351,8 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
             total_tokens_per_second: streams as f64 * cycles / seconds,
             stream_tokens_per_second: cycles / seconds,
             cycle_milliseconds: seconds * 1e3 / cycles,
-            gpu_milliseconds: total.gpu * 1e3 / cycles,
-            inputs_milliseconds: total.inputs * 1e3 / cycles,
+            gpu_milliseconds: total.gpu() * 1e3 / cycles,
+            inputs_milliseconds: total.inputs() * 1e3 / cycles,
         };
         println!(
             "{streams} streams: {:6.1} tok/s in all, {:5.1} per stream; cycle {:6.2} ms, GPU {:6.2} ms, inputs {:5.2} ms",

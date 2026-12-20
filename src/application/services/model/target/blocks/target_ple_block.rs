@@ -12,7 +12,7 @@ use crate::domain::kernel::kernel_types::Kernel;
 use crate::domain::kernel::kernel_types::ModelKernel;
 
 impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
-    pub(crate) fn ple(
+    pub(super) fn ple(
         &self,
         gpu: &mut GpuService<A>,
         cmd: &mut GpuCommands<A>,

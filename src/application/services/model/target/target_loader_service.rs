@@ -4,6 +4,7 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::application::services::model::linear::linear_service::LinearService;
 use crate::application::services::model::target::target_buffers_types::TargetActivations;
+use crate::application::services::model::target::target_buffers_types::TargetScratch;
 use crate::application::services::model::target::target_buffers_types::TargetState;
 use crate::application::services::model::target::target_error_code::TARGET_CONTEXT_INVALID;
 use crate::application::services::model::target::target_error_code::TARGET_INDEXER_UNSUPPORTED;
@@ -159,6 +160,7 @@ impl<'a> TargetLoaderService<'a> {
         let state = Self::state(gpu, &config, slots, context, indexer, (gdn_layers, qsa_layers))?;
         let a = Self::activations(gpu, &config, context, indexer, gdn_layers, &captures, &taps)?;
         let rope = Self::rope(gpu, &config, context)?;
+        let scratch = Self::scratch(&config, slots);
         Ok(TargetModelService {
             target_file: target,
             config,
@@ -178,7 +180,28 @@ impl<'a> TargetLoaderService<'a> {
             half_experts: false,
             linear: LinearService::new(false),
             tile_rows: STAGE_ROWS_EXPERTS,
+            history: (0..slots).map(|_| Vec::with_capacity(context)).collect(),
+            settled,
+            committing: None,
+            verified: Vec::with_capacity(slots),
+            uncommitted: false,
+            scratch,
         })
+    }
+
+    /// The host buffers of the cycles of `slots` slots, reserved once: a cycle refills them in place.
+    fn scratch(config: &ModelConfig, slots: usize) -> TargetScratch {
+        let heads = config.ple().heads();
+        TargetScratch {
+            lengths: Vec::with_capacity(slots),
+            groups: Vec::with_capacity(slots),
+            infos: Vec::with_capacity(MAX_ROWS),
+            last: Vec::with_capacity(slots),
+            tokens: Vec::with_capacity(MAX_ROWS),
+            row: vec![0.0; config.embd()],
+            ple_rows: Vec::with_capacity(MAX_ROWS * heads),
+            table_rows: vec![0; heads],
+        }
     }
 
     /// Puts the tensors of `target` on the GPU and builds their tables. A tensor that a table needs and the file lacks

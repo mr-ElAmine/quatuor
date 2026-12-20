@@ -3,6 +3,7 @@ use std::mem;
 use crate::application::services::infrastructure::gpu::gpu_error_code::GPU_RECORD_FAILED;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::decoding::decoding_types::Heads;
 use crate::domain::gpu::gpu_types::Bind;
 use crate::domain::gpu::gpu_types::GpuQueue;
 use crate::domain::gpu::gpu_types::Launch;
@@ -16,7 +17,9 @@ use crate::domain::trace::trace_types::TraceCommands;
 use crate::domain::trace::trace_types::TraceCycle;
 use crate::domain::trace::trace_types::TraceCycleEnd;
 use crate::domain::trace::trace_types::TraceDispatch;
+use crate::domain::trace::trace_types::TraceHeads;
 use crate::domain::trace::trace_types::TraceLine;
+use crate::domain::trace::trace_types::TraceSlot;
 
 /// `--record`: every GPU event of the process, and the token events of its callers, as one JSON line each in the
 /// format of `.cache/recordings/v1/FORMAT.md` (keys sorted, no spaces, no times).
@@ -91,9 +94,17 @@ impl GpuRecorderService {
         }
     }
 
-    /// A target cycle starts: after its argument checks, before it waits for a pending commit.
-    pub fn cycle(&mut self, cycle: &TraceCycle<'_>) {
-        self.line(&TraceLine::Cycle(cycle), true);
+    /// A target cycle starts: after its argument checks, before it waits for a pending commit. Its `rows` (slot, token)
+    /// continue the streams of `history`; each run of rows of one slot is written with the slot's history length.
+    pub fn cycle(&mut self, rows: &[(usize, u32)], history: &[Vec<u32>], heads: Heads, verify: bool) {
+        let tokens: Vec<Vec<u32>> = rows.chunk_by(|a, b| a.0 == b.0).map(|run| run.iter().map(|&(_, token)| token).collect()).collect();
+        let slots: Vec<TraceSlot<'_>> = rows
+            .chunk_by(|a, b| a.0 == b.0)
+            .zip(&tokens)
+            .map(|(run, tokens)| TraceSlot::new(run[0].0, history.get(run[0].0).map_or(0, Vec::len), tokens))
+            .collect();
+        let heads = if heads == Heads::Every { TraceHeads::Every } else { TraceHeads::Last };
+        self.line(&TraceLine::Cycle(&TraceCycle::new(heads, &slots, verify)), true);
     }
 
     /// A target cycle ended with these greedy tokens.

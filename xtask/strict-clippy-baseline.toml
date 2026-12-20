@@ -14,4 +14,6 @@
 # src/legacy/engine/weights.rs) left for the weights service and the parallel tool.
 # 110 = 112 - 2 (S10b1): the doc comments of the target's plan buffer (`moe_count`) and indexer flag (`top_k`) left
 # src/legacy/engine/mod.rs for the target's types, where they carry backticks.
-legacy_diagnostics = 110
+# 109 = 110 - 1 (S10b3): `generate` of src/legacy/cli/run.rs falls under clippy's 150 lines (`too_many_lines`): its four
+# sums of the cycle times became one `+=` of the domain's `CycleTime`, whose fields are private.
+legacy_diagnostics = 109

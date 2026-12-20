@@ -1,1 +1,3 @@
+mod target_commit_block_unit_test;
+mod target_cycle_block_unit_test;
 mod target_ffn_block_unit_test;

@@ -20,11 +20,12 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
+use crate::domain::decoding::decoding_types::Heads;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftSnapshot, default_threshold};
-use crate::legacy::engine::{Engine, Heads, Snapshot};
+use crate::legacy::engine::{Engine, Snapshot};
 use crate::legacy::text::tokenizer::token;
 
 /// Head snapshots kept, the least recently used dropped first.

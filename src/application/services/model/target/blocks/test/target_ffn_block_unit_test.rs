@@ -1,13 +1,8 @@
-use std::sync::Arc;
-
 use rstest::rstest;
 
-use crate::application::services::infrastructure::gpu::test::gpu_service_fixture;
-use crate::application::services::infrastructure::parallel::test::parallel_fixture;
 use crate::application::services::model::target::target_error_code::TARGET_KERNEL_MISSING;
-use crate::application::services::model::target::target_loader_service::TargetLoaderService;
+use crate::application::services::model::target::test::target_model_fixture;
 use crate::application::services::model::target_file::test::target_file_manifest_mock::TargetFileManifestMock;
-use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::error_code_types::ErrorCode;
 use crate::domain::gpu::gpu_types::GpuQueue;
 
@@ -23,13 +18,10 @@ const EXPERTS_DOWN: [&str; 1] = ["blk.0.ffn_down_exps.weight"];
 const SHARED: [&str; 2] = ["blk.0.ffn_gate_shexp.weight", "blk.0.ffn_up_shexp.weight"];
 
 /// The failure of the ffn block of layer 0 on `n` rows, with the half expert kernels, over the manifest's target whose
-/// tensors named in `retyped` are in the GGML type `type_id`: its code and its block report. The target loads on
-/// `GpuInfrastructureMock`; the weights service runs its jobs in order, which the manifest's repack leaves alone.
+/// tensors named in `retyped` are in the GGML type `type_id`: its code and its block report.
 fn ffn_failure(retyped: &[&str], type_id: u32, n: usize) -> Option<(ErrorCode, String)> {
     let target = TargetFileManifestMock::retyped(|name, id| if retyped.contains(&name) { type_id } else { id });
-    let (mut gpu, _calls) = gpu_service_fixture::service(1024, None);
-    let weights = WeightsService::new(Arc::new(parallel_fixture::in_order()));
-    let mut model = TargetLoaderService::new(&weights).load(&mut gpu, &target, 1, 256, Vec::new(), Vec::new(), &mut |_| ()).unwrap();
+    let (mut gpu, _calls, mut model) = target_model_fixture::target(&target, 1, 256);
     model.half_experts = true;
     let mut cmd = gpu.commands(GpuQueue::Main).unwrap();
     model.ffn(&mut gpu, &mut cmd, 0, model.weights.layer(0).ffn(), n).err().map(|error| (error.code(), error.report_block()))

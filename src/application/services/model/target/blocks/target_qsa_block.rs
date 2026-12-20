@@ -17,7 +17,7 @@ use crate::domain::kernel::kernel_types::ModelKernel;
 
 impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     /// A QSA layer on `n` rows, whose rows have at most `blocks` complete blocks.
-    pub(crate) fn qsa(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, il: usize, qsa: &QsaWeights, n: usize, blocks: usize) -> Result<(), AppError> {
+    pub(super) fn qsa(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, il: usize, qsa: &QsaWeights, n: usize, blocks: usize) -> Result<(), AppError> {
         let a = &self.a;
         self.linear(gpu, cmd, qsa.q(), &a.mixed, &a.qg, n)?;
         cmd.overlap();

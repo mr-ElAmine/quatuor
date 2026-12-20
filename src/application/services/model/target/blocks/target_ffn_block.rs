@@ -24,7 +24,7 @@ use crate::domain::kernel::kernel_types::ModelKernel;
 use crate::domain::kernel::label_types::Label;
 
 impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
-    pub(crate) fn ffn(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, il: usize, ffn: &FfnWeights, n: usize) -> Result<(), AppError> {
+    pub(super) fn ffn(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, il: usize, ffn: &FfnWeights, n: usize) -> Result<(), AppError> {
         let a = &self.a;
         let used = self.config.moe().used();
         self.linear(gpu, cmd, ffn.gate_inp(), &a.mixed, &a.router, n)?;

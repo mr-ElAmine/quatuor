@@ -142,14 +142,14 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
   - `TokenizerPromptsMock` : chaque texte enregistré donne ses ids de `prompts.json` ;
   - un enregistreur sur `FileWriterMock` ;
   - un `LegacyShim` (`src/legacy/test/legacy_shim_fixture.rs`) sur le vrai `ParallelService` et un `MockClockService` aux attentes exactes, toujours à 0. stderr affiche donc des durées nulles. Le rejeu ne le compare pas.
-- Les lectures de l'horloge, par commande (v : le nombre de cycles de vérification) :
+- Les lectures de l'horloge, par commande (v : le nombre de cycles de vérification ; n : le nombre de cycles de la cible, les événements `cycle_end` du scénario). Chaque cycle de la cible lit l'horloge une fois, puis mesure trois durées : ses entrées, son encodage et son attente.
 
 | Commande | `now` | `seconds_since` | Autre |
 | --- | --- | --- | --- |
-| `run` sans brouillon (c) | 3 | 4 | — |
-| `run` avec brouillon (a, b, f) | 4 + 3 v | 4 + 3 v | — |
-| `bench` avec brouillon (d, e) | 1 + 3 v | 1 + 3 v | `unix_seconds` 1 fois et `append_line` 1 fois sur `/dev/null` : la ligne du journal |
-| `serve` (g) | 0 | 0 | — : le scheduler date les requêtes avec l'horloge de V1 |
+| `run` sans brouillon (c) | 3 + n | 4 + 3 n | — |
+| `run` avec brouillon (a, b, f) | 4 + 3 v + n | 4 + 3 v + 3 n | — |
+| `bench` avec brouillon (d, e) | 1 + 3 v + n | 1 + 3 v + 3 n | `unix_seconds` 1 fois et `append_line` 1 fois sur `/dev/null` : la ligne du journal |
+| `serve` (g) | n | 3 n | — : le scheduler date les requêtes avec l'horloge de V1 ; seuls les cycles de la cible lisent celle du shim |
 
 - La commande vient de `summary.trimmed.json`. clap l'analyse comme la ligne de commande. La commande de g s'arrête avant le `;`. Le shell donne à `$(cat inputs/<fichier>)` le texte de `tests/recordings/v1/inputs/<fichier>`, sans ses derniers sauts de ligne.
 - `bench` rend ses 16 tâches quel que soit le nombre de flux, et le contexte dépend de la plus longue. Le tokenizer reçoit donc les 16 prompts de e. Le test de d vérifie que ses 8 prompts sont les 8 premiers de e.

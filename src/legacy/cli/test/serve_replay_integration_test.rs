@@ -13,8 +13,10 @@ use crate::legacy::serve::scheduler::{Event, Job};
 fn scenario_g_serves_v1s_requests_through_the_scheduler() {
     let replay = LegacyReplay::read("g-serve-4-slots");
     let Command::Serve(args) = replay.command() else { panic!("g runs `serve`") };
-    // The serving reads no clock of the shim: the scheduler times the requests with V1's own clock.
-    let shim = LegacyReplay::shim(0, 0, MockClockService::new(), MockFilesService::new());
+    // The scheduler times the requests with V1's own clock; only each cycle of the target reads the shim's, once, and
+    // measures three spans.
+    let cycles = replay.scenario.cycle_ends().len();
+    let shim = LegacyReplay::shim(cycles, 3 * cycles, MockClockService::new(), MockFilesService::new());
     let tokenizer = replay.tokenizer([replay.scenario.warm_up()]);
     let requests = replay.scenario.requests();
     serve(&args, &shim, replay.tools(&tokenizer), |scheduler| {

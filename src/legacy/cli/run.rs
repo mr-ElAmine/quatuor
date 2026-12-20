@@ -10,12 +10,13 @@ use super::prompt::PromptArgs;
 use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
+use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::Engine;
 use crate::legacy::engine::draft::{Draft, default_threshold};
-use crate::legacy::engine::{CycleTime, Engine, Heads};
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{Reference, argmax};
@@ -337,9 +338,9 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
         if args.routes {
             record_routes(&engine, rows.len(), config.layers(), &mut prompt_routes);
         }
-        gpu += time.gpu;
-        inputs += time.inputs;
-        encode += time.encode;
+        gpu += time.gpu();
+        inputs += time.inputs();
+        encode += time.encode();
         next = *tokens.last().context("a cycle returns a token per row")?;
         last_rows = rows.len();
     }
@@ -385,10 +386,7 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
         if args.routes {
             record_routes(&engine, 1, config.layers(), &mut generated_routes);
         }
-        total.inputs += time.inputs;
-        total.encode += time.encode;
-        total.wait += time.wait;
-        total.gpu += time.gpu;
+        total += time;
         next = tokens[0];
         engine.record_accept(0, || vec![next]);
         out.push(next);
@@ -402,10 +400,10 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
         out.len(),
         steps / clock.seconds_since(begun),
         clock.seconds_since(begun) * 1e3 / steps,
-        total.inputs * 1e3 / steps,
-        total.encode * 1e3 / steps,
-        total.wait * 1e3 / steps,
-        total.gpu * 1e3 / steps
+        total.inputs() * 1e3 / steps,
+        total.encode() * 1e3 / steps,
+        total.wait() * 1e3 / steps,
+        total.gpu() * 1e3 / steps
     );
 
     if args.verify_test {

@@ -11,7 +11,7 @@ use crate::domain::kernel::kernel_types::ModelKernel;
 
 impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     /// The hyper-connection mixer: the block input `mixed` and, in `lo`, the inject weights.
-    pub(crate) fn hc_mix(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, hc: &HcWeights, n: usize) -> Result<(), AppError> {
+    pub(super) fn hc_mix(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, hc: &HcWeights, n: usize) -> Result<(), AppError> {
         let a = &self.a;
         let c = &self.config;
         let step = Step { eps: c.eps(), ..Step::default() };
@@ -28,7 +28,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     }
 
     /// Adds the block output to the streams, with the inject weights of the mixer `hc`.
-    pub(crate) fn combine(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, hc: &HcWeights, ffn: bool, n: usize) -> Result<(), AppError> {
+    pub(super) fn combine(&self, gpu: &mut GpuService<A>, cmd: &mut GpuCommands<A>, hc: &HcWeights, ffn: bool, n: usize) -> Result<(), AppError> {
         let a = &self.a;
         let c = &self.config;
         let d = hc.down().matrix();

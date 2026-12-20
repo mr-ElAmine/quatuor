@@ -7,6 +7,7 @@ use anyhow::Result;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
+use crate::domain::decoding::decoding_types::Heads;
 use crate::legacy::engine::Engine;
 use crate::legacy::gpu::metal;
 use crate::legacy::lab::{column, journal, linear, machine, snapshot};
@@ -222,7 +223,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             engine.set_half_dense(true);
             let mut last = 0;
             for chunk in ids.chunks(*rows) {
-                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, crate::legacy::engine::Heads::Last)?;
+                engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, Heads::Last)?;
                 last = chunk.len();
             }
             let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>())?;
@@ -254,7 +255,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
                 chunks.push(last);
             }
             for (c, chunk) in chunks.iter().enumerate() {
-                let heads = if dump.is_some() && c + 1 == chunks.len() { crate::legacy::engine::Heads::Every } else { crate::legacy::engine::Heads::Last };
+                let heads = if dump.is_some() && c + 1 == chunks.len() { Heads::Every } else { Heads::Last };
                 engine.cycle(&chunk.iter().map(|&t| (0, t)).collect::<Vec<_>>(), false, heads)?;
             }
             if let Some(path) = dump {

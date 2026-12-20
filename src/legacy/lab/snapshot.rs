@@ -7,7 +7,8 @@ use anyhow::{Result, ensure};
 use serde::Serialize;
 
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
-use crate::legacy::engine::{Engine, Heads};
+use crate::domain::decoding::decoding_types::Heads;
+use crate::legacy::engine::Engine;
 
 #[derive(Debug, Serialize)]
 pub struct SnapshotPoint {

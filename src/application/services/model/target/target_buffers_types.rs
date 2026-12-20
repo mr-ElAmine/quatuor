@@ -1,4 +1,6 @@
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::kernel::kernel_abi_types::Group;
+use crate::domain::kernel::kernel_abi_types::Row;
 
 /// The recurrent states and KV caches of every slot.
 pub struct TargetState<A: GpuInfrastructureInterface> {
@@ -93,4 +95,24 @@ pub struct TargetActivations<A: GpuInfrastructureInterface> {
     pub(crate) groups: A::Buffer,
     pub(crate) taps: A::Buffer,
     pub(crate) none: A::Buffer,
+}
+
+/// The host buffers of a cycle and of a prefetch, reserved at load and refilled in place: nothing in a cycle allocates.
+pub struct TargetScratch {
+    /// The length of each slot's history before the cycle.
+    pub(super) lengths: Vec<usize>,
+    /// The groups of the cycle's rows, one per slot; then those of the commit.
+    pub(super) groups: Vec<Group>,
+    /// The slot and the position of each row.
+    pub(super) infos: Vec<Row>,
+    /// The last row of each group, which gets the head.
+    pub(super) last: Vec<u32>,
+    /// The greedy tokens that the cycle returns.
+    pub(super) tokens: Vec<u32>,
+    /// The embedding row of one token.
+    pub(super) row: Vec<f32>,
+    /// The PLE table rows of each row of a cycle, `config.ple().heads()` per row.
+    pub(super) ple_rows: Vec<usize>,
+    /// The PLE table rows of one position that `prefetch` asks for.
+    pub(super) table_rows: Vec<usize>,
 }

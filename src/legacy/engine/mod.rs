@@ -9,87 +9,46 @@ pub mod weights;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use bytemuck::Pod;
 
 use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuProfileService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuPending, GpuSettled};
+use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuSettled};
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
 use crate::application::services::model::linear::linear_types::LinearMatrix;
 use crate::application::services::model::target::target_loader_service::TargetLoaderService;
 use crate::application::services::model::target::target_model_service::TargetModelService;
-use crate::application::services::model::target::target_weights_types::{MixerWeights, TargetMatrix, TargetVector};
+use crate::application::services::model::target::target_weights_types::{MixerWeights, TargetVector};
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::app_error_types::AppError;
-use crate::domain::decoding::decoding_constants::{GDN_THREADS, MAX_ROWS, VERIFY_ROWS};
+use crate::domain::decoding::decoding_constants::MAX_ROWS;
+use crate::domain::decoding::decoding_types::{CycleTime, Heads};
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
-use crate::domain::kernel::kernel_abi_types::{Group, IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, Row, Step};
-use crate::domain::kernel::kernel_types::{Kernel, ModelKernel};
+use crate::domain::kernel::kernel_abi_types::{IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, Row};
+use crate::domain::kernel::kernel_types::Kernel;
 use crate::domain::kernel::label_types::Label;
-use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use weights::Weights;
 
-/// The rows of a cycle that get the head (output norm, LM head, argmax).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Heads {
-    /// Every row: at most `VERIFY_ROWS` rows.
-    Every,
-    /// The last row of each stream: a prompt read needs only the token after it.
-    Last,
-}
-
 /// The most dispatches a profiled command buffer times: Metal allows 32 KB of samples.
 const PROFILED_DISPATCHES: usize = 2048;
-
-/// From this many slots, a commit goes to the GPU's side queue, which runs it alongside the
-/// draft. Against the main queue, with the GDN states in half: +4.4 % tokens per second at
-/// 8 streams and +2.7 % at 16, the same at 4; at 1, the wait on the other queue costs up to
-/// 1.5 ms per cycle.
-const SIDE_COMMIT_SLOTS: usize = 8;
-
-/// Where the time of a cycle went, in seconds.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CycleTime {
-    /// Embeddings, PLE rows and row descriptions written by the CPU.
-    pub inputs: f64,
-    /// Encoding the command buffer.
-    pub encode: f64,
-    /// From the commit to the end of the wait.
-    pub wait: f64,
-    /// The GPU's own start-to-end time.
-    pub gpu: f64,
-}
 
 pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
     gpu: RefCell<GpuService<A>>,
     /// The kernels by their Metal names, for the draft, which names its kernels by text until it leaves `src/legacy/`.
     names: KernelNames,
-    /// The proof of the last wait: the host reads and writes the buffers under it between cycles.
-    settled: GpuSettled,
-    /// The clock of the profile, which measures the GPU tick with it.
+    /// The clock of the profile, which measures the GPU tick with it, and of the target's cycles.
     clock: Arc<dyn ClockServiceInterface>,
     /// The weights service, which the draft's weights go through too.
     weights_service: &'a WeightsService,
-    /// The PLE table rows of each row of a cycle, `config.ple().heads()` per row, reserved at load.
-    ple_rows: Vec<usize>,
-    /// The tokens of each slot's stream so far.
-    history: Vec<Vec<u32>>,
-    /// The groups of the last cycle, when it verified a draft, and the length of each
-    /// slot's history before it.
-    verified: Option<Vec<(Group, usize)>>,
-    /// The last `commit`, which the GPU may still run alongside the draft: `settle` waits
-    /// for it before the CPU touches the state or the cycle buffers again.
-    committing: RefCell<Option<GpuPending<A>>>,
-    /// The target's data that the blocks read: its configuration, weight tables, buffers and modes.
+    /// The target: its configuration, weight tables, buffers and modes, its streams, and its cycles and commits.
     target: TargetModelService<'a, A>,
 }
 
@@ -164,19 +123,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let weights_service = shim.weights();
         let names = KernelNames::default();
         let target = TargetLoaderService::new(weights_service).load(&mut gpu, target_file, slots, context, taps, captures, &mut progress).legacy()?;
-        let settled = gpu.settle(None).legacy()?;
-        Ok(Self {
-            gpu: RefCell::new(gpu),
-            names,
-            settled,
-            clock,
-            weights_service,
-            ple_rows: Vec::with_capacity(MAX_ROWS * target.config.ple().heads()),
-            history: vec![Vec::new(); slots],
-            verified: None,
-            committing: RefCell::new(None),
-            target,
-        })
+        Ok(Self { gpu: RefCell::new(gpu), names, clock, weights_service, target })
     }
 
     /// Starts or stops the profile mode; stopping returns the GPU time per label.
@@ -191,20 +138,20 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
 
     /// The tokens of `slot`'s stream so far.
     pub fn history(&self, slot: usize) -> &[u32] {
-        &self.history[slot]
+        &self.target.history[slot]
     }
 
     /// Empties `slot` for a new stream. No cycle may be in flight.
     pub fn reset(&mut self, slot: usize) -> Result<()> {
-        self.settled = self.settle()?;
-        self.history[slot].clear();
+        self.target.settled = self.target.settle(self.gpu.get_mut()).legacy()?;
+        self.target.history[slot].clear();
         let g = &self.target.config.gdn();
         let conv = self.target.gdn_layers * (g.conv_kernel() - 1) * g.conv_dim();
-        self.gpu.borrow().write::<f32>(&mut self.target.state.conv, &self.settled)[slot * conv..(slot + 1) * conv].fill(0.0);
+        self.gpu.borrow().write::<f32>(&mut self.target.state.conv, &self.target.settled)[slot * conv..(slot + 1) * conv].fill(0.0);
         let ssm = self.target.gdn_layers * g.value_heads() * g.head() * g.head();
-        self.gpu.borrow().write::<u16>(&mut self.target.state.ssm, &self.settled)[slot * ssm..(slot + 1) * ssm].fill(0);
+        self.gpu.borrow().write::<u16>(&mut self.target.state.ssm, &self.target.settled)[slot * ssm..(slot + 1) * ssm].fill(0);
         let ple = (self.target.config.ple().conv_kernel() - 1) * self.target.config.ple().ngram() * self.target.config.streams() * self.target.config.embd();
-        self.gpu.borrow().write::<f32>(&mut self.target.state.ple, &self.settled)[slot * ple..(slot + 1) * ple].fill(0.0);
+        self.gpu.borrow().write::<f32>(&mut self.target.state.ple, &self.target.settled)[slot * ple..(slot + 1) * ple].fill(0.0);
         Ok(())
     }
 
@@ -220,14 +167,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
 
     /// The state at the end of `slot`'s history, and with `kv` the QSA keys and values of its
     /// positions: what `restore` needs to resume the stream there. No cycle may be in flight.
-    pub fn snapshot(&self, slot: usize, kv: bool) -> Result<Snapshot> {
-        let settled = self.settle()?;
+    pub fn snapshot(&mut self, slot: usize, kv: bool) -> Result<Snapshot> {
+        let settled = self.target.settle(self.gpu.get_mut()).legacy()?;
         let (conv, ssm, ple) = self.state_sizes();
         let part = |buffer: &A::Buffer, n: usize| self.gpu.borrow().read::<f32>(&buffer, &settled)[slot * n..(slot + 1) * n].to_vec();
         let (mut keys, mut values, mut index_keys, mut index_blocks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         if kv {
             let row = self.target.config.attn().kv_heads() * self.target.config.attn().head();
-            let positions = self.history[slot].len();
+            let positions = self.target.history[slot].len();
             let len = positions * row;
             for layer in 0..self.target.qsa_layers {
                 let at = (slot * self.target.qsa_layers + layer) * self.target.context * row;
@@ -243,7 +190,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             }
         }
         Ok(Snapshot {
-            tokens: self.history[slot].clone(),
+            tokens: self.target.history[slot].clone(),
             conv: part(&self.target.state.conv, conv),
             ssm: self.gpu.borrow().read::<u16>(&self.target.state.ssm, &settled)[slot * ssm..(slot + 1) * ssm].to_vec(),
             ple: part(&self.target.state.ple, ple),
@@ -259,11 +206,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// whose rows of the history's positions no cycle has written since. No cycle may be in
     /// flight.
     pub fn restore(&mut self, slot: usize, snapshot: &Snapshot) -> Result<()> {
-        self.settled = self.settle()?;
+        self.target.settled = self.target.settle(self.gpu.get_mut()).legacy()?;
         let (conv, ssm, ple) = self.state_sizes();
-        self.gpu.borrow().write::<f32>(&mut self.target.state.conv, &self.settled)[slot * conv..(slot + 1) * conv].copy_from_slice(&snapshot.conv);
-        self.gpu.borrow().write::<u16>(&mut self.target.state.ssm, &self.settled)[slot * ssm..(slot + 1) * ssm].copy_from_slice(&snapshot.ssm);
-        self.gpu.borrow().write::<f32>(&mut self.target.state.ple, &self.settled)[slot * ple..(slot + 1) * ple].copy_from_slice(&snapshot.ple);
+        self.gpu.borrow().write::<f32>(&mut self.target.state.conv, &self.target.settled)[slot * conv..(slot + 1) * conv].copy_from_slice(&snapshot.conv);
+        self.gpu.borrow().write::<u16>(&mut self.target.state.ssm, &self.target.settled)[slot * ssm..(slot + 1) * ssm].copy_from_slice(&snapshot.ssm);
+        self.gpu.borrow().write::<f32>(&mut self.target.state.ple, &self.target.settled)[slot * ple..(slot + 1) * ple].copy_from_slice(&snapshot.ple);
         if !snapshot.keys.is_empty() {
             let row = self.target.config.attn().kv_heads() * self.target.config.attn().head();
             let positions = snapshot.tokens.len();
@@ -271,19 +218,19 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             for layer in 0..self.target.qsa_layers {
                 let at = (slot * self.target.qsa_layers + layer) * self.target.context * row;
                 let from = layer * len..(layer + 1) * len;
-                self.gpu.borrow().write::<u16>(&mut self.target.state.keys, &self.settled)[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
-                self.gpu.borrow().write::<u16>(&mut self.target.state.values, &self.settled)[at..at + len].copy_from_slice(&snapshot.values[from]);
+                self.gpu.borrow().write::<u16>(&mut self.target.state.keys, &self.target.settled)[at..at + len].copy_from_slice(&snapshot.keys[from.clone()]);
+                self.gpu.borrow().write::<u16>(&mut self.target.state.values, &self.target.settled)[at..at + len].copy_from_slice(&snapshot.values[from]);
                 if self.target.indexer {
                     let (len, at) = (positions * IDX_DIM, (slot * self.target.qsa_layers + layer) * self.target.context * IDX_DIM);
-                    self.gpu.borrow().write::<u16>(&mut self.target.state.index_keys, &self.settled)[at..at + len]
+                    self.gpu.borrow().write::<u16>(&mut self.target.state.index_keys, &self.target.settled)[at..at + len]
                         .copy_from_slice(&snapshot.index_keys[layer * len..(layer + 1) * len]);
                     let (len, at) = (positions / IDX_BLOCK * IDX_DIM, at / IDX_BLOCK);
-                    self.gpu.borrow().write::<u16>(&mut self.target.state.index_blocks, &self.settled)[at..at + len]
+                    self.gpu.borrow().write::<u16>(&mut self.target.state.index_blocks, &self.target.settled)[at..at + len]
                         .copy_from_slice(&snapshot.index_blocks[layer * len..(layer + 1) * len]);
                 }
             }
         }
-        self.history[slot].clone_from(&snapshot.tokens);
+        self.target.history[slot].clone_from(&snapshot.tokens);
         Ok(())
     }
 
@@ -299,13 +246,13 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             MixerWeights::Gdn(_) => None,
         };
         let indexer = (0..self.target.config.layers()).filter_map(qsa).last().context("a QSA layer")?.indexer();
-        let vectors = self.gpu.borrow().read::<f32>(self.target.weights.vectors(), &self.settled);
+        let vectors = self.gpu.borrow().read::<f32>(self.target.weights.vectors(), &self.target.settled);
         let vector = |found: Result<TargetVector, AppError>| -> Result<&[f32]> {
             let at = found.legacy()?.offset() / 4;
             Ok(&vectors[at..at + dim])
         };
         let (q_norm, k_norm) = (vector(indexer.q_norm())?, vector(indexer.k_norm())?);
-        let rope = self.gpu.borrow().read::<f32>(&self.target.rope, &self.settled);
+        let rope = self.gpu.borrow().read::<f32>(&self.target.rope, &self.target.settled);
         let bf = |x: f32| half::bf16::from_f32(x).to_bits();
         let widen = |h: u16| half::bf16::from_bits(h).to_f32();
         // RMS norm, scale and rotation of one head at `pos`, as the kernels do it.
@@ -323,9 +270,9 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         };
         let near = |a: u16, b: u16| a.abs_diff(b) <= 1;
         let mut check = IndexerCheck::default();
-        let qraw = self.gpu.borrow().read::<f32>(&self.target.a.index_qraw, &self.settled);
-        let gpu_q = self.gpu.borrow().read::<u16>(&self.target.a.index_q, &self.settled);
-        let infos = self.gpu.borrow().read::<Row>(&self.target.a.rows, &self.settled);
+        let qraw = self.gpu.borrow().read::<f32>(&self.target.a.index_qraw, &self.target.settled);
+        let gpu_q = self.gpu.borrow().read::<u16>(&self.target.a.index_q, &self.target.settled);
+        let infos = self.gpu.borrow().read::<Row>(&self.target.a.rows, &self.target.settled);
         for &t in rows {
             for h in 0..heads {
                 let mut v = qraw[(t * heads + h) * dim..(t * heads + h + 1) * dim].to_vec();
@@ -338,9 +285,9 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 }
             }
         }
-        let keys =
-            &self.gpu.borrow().read::<u16>(&self.target.state.index_keys, &self.settled)[(slot * self.target.qsa_layers + layer) * self.target.context * dim..];
-        let blocks = &self.gpu.borrow().read::<u16>(&self.target.state.index_blocks, &self.settled)
+        let keys = &self.gpu.borrow().read::<u16>(&self.target.state.index_keys, &self.target.settled)
+            [(slot * self.target.qsa_layers + layer) * self.target.context * dim..];
+        let blocks = &self.gpu.borrow().read::<u16>(&self.target.state.index_blocks, &self.target.settled)
             [(slot * self.target.qsa_layers + layer) * self.target.context / IDX_BLOCK * dim..];
         for b in 0..positions / IDX_BLOCK {
             let mut v: Vec<f32> =
@@ -352,8 +299,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 check.block_far += usize::from(!near(blocks[b * dim + d], bf(x)));
             }
         }
-        let scores = self.gpu.borrow().read::<f32>(&self.target.a.index_scores, &self.settled);
-        let lists = self.gpu.borrow().read::<u32>(&self.target.a.index_lists, &self.settled);
+        let scores = self.gpu.borrow().read::<f32>(&self.target.a.index_scores, &self.target.settled);
+        let lists = self.gpu.borrow().read::<u32>(&self.target.a.index_lists, &self.target.settled);
         let width = self.target.context / IDX_BLOCK;
         for &t in rows {
             let complete = (infos[t].pos as usize + 1) / IDX_BLOCK;
@@ -381,15 +328,15 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         // tail past IDX_TOP complete blocks, else over every position up to its own.
         let at = &self.target.config.attn();
         let (q_heads, head, kv_width) = (at.heads(), at.head(), at.kv_heads() * at.head());
-        let queries = self.gpu.borrow().read::<f32>(&self.target.a.queries, &self.settled);
-        let qg = self.gpu.borrow().read::<f32>(&self.target.a.qg, &self.settled);
-        let attn = self.gpu.borrow().read::<f32>(&self.target.a.attn, &self.settled);
+        let queries = self.gpu.borrow().read::<f32>(&self.target.a.queries, &self.target.settled);
+        let qg = self.gpu.borrow().read::<f32>(&self.target.a.qg, &self.target.settled);
+        let attn = self.gpu.borrow().read::<f32>(&self.target.a.attn, &self.target.settled);
         let cache = (slot * self.target.qsa_layers + layer) * self.target.context * kv_width;
         let half = |h: &u16| half::f16::from_bits(*h).to_f32();
         let kc: Vec<f32> =
-            self.gpu.borrow().read::<u16>(&self.target.state.keys, &self.settled)[cache..cache + positions * kv_width].iter().map(half).collect();
+            self.gpu.borrow().read::<u16>(&self.target.state.keys, &self.target.settled)[cache..cache + positions * kv_width].iter().map(half).collect();
         let vc: Vec<f32> =
-            self.gpu.borrow().read::<u16>(&self.target.state.values, &self.settled)[cache..cache + positions * kv_width].iter().map(half).collect();
+            self.gpu.borrow().read::<u16>(&self.target.state.values, &self.target.settled)[cache..cache + positions * kv_width].iter().map(half).collect();
         for &t in rows.iter().step_by(8) {
             let pos = infos[t].pos as usize;
             let complete = (pos + 1) / IDX_BLOCK;
@@ -423,13 +370,13 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// The final hidden state of row `t` of the last cycle, before the LM head.
     pub fn hidden(&self, t: usize) -> &[f32] {
         let e = self.target.config.embd();
-        &self.gpu.borrow().read::<f32>(&self.target.a.mixed, &self.settled)[t * e..(t + 1) * e]
+        &self.gpu.borrow().read::<f32>(&self.target.a.mixed, &self.target.settled)[t * e..(t + 1) * e]
     }
 
     /// The logits of row `t` of the last cycle.
     pub fn logits(&self, t: usize) -> &[f32] {
         let v = self.target.config.vocab();
-        &self.gpu.borrow().read::<f32>(&self.target.a.logits, &self.settled)[t * v..(t + 1) * v]
+        &self.gpu.borrow().read::<f32>(&self.target.a.logits, &self.target.settled)[t * v..(t + 1) * v]
     }
 
     /// The draft's inputs of the last cycle: `[row][capture][embd]`.
@@ -440,7 +387,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// The experts chosen for row `t` of the last cycle at layer `il`.
     pub fn routes(&self, il: usize, t: usize) -> Vec<u32> {
         let used = self.target.config.moe().used();
-        let all = self.gpu.borrow().read::<u32>(&self.target.a.route, &self.settled);
+        let all = self.gpu.borrow().read::<u32>(&self.target.a.route, &self.target.settled);
         let at = (il * MAX_ROWS + t) * used * 2;
         all[at..at + 2 * used].iter().step_by(2).copied().collect()
     }
@@ -448,7 +395,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// The taps of row `t` of the last cycle: `[tap][embd]`.
     pub fn taps(&self, t: usize) -> &[f32] {
         let n = self.target.taps.len().max(1) * self.target.config.embd();
-        &self.gpu.borrow().read::<f32>(&self.target.a.taps, &self.settled)[t * n..(t + 1) * n]
+        &self.gpu.borrow().read::<f32>(&self.target.a.taps, &self.target.settled)[t * n..(t + 1) * n]
     }
 
     /// Runs one cycle on `rows` (slot, token): the rows of a slot must be consecutive, and
@@ -457,175 +404,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// A cycle that verifies a draft leaves the recurrent states as they were; `commit` then
     /// keeps the accepted rows of each slot.
     pub fn cycle(&mut self, rows: &[(usize, u32)], verify: bool, heads: Heads) -> Result<(CycleTime, Vec<u32>)> {
-        let begun = Instant::now();
-        ensure!(!rows.is_empty() && rows.len() <= MAX_ROWS, "a cycle runs 1 to {MAX_ROWS} rows");
-        ensure!(
-            rows.len() <= VERIFY_ROWS || (!verify && heads == Heads::Last),
-            "a cycle that verifies or gets the head on every row runs at most {VERIFY_ROWS} rows"
-        );
-        ensure!(self.verified.is_none(), "the last cycle verified a draft: commit it first");
-        if let Some(recorder) = self.gpu.get_mut().recorder() {
-            let tokens: Vec<Vec<u32>> = rows.chunk_by(|a, b| a.0 == b.0).map(|run| run.iter().map(|&(_, token)| token).collect()).collect();
-            let slots: Vec<TraceSlot<'_>> = rows
-                .chunk_by(|a, b| a.0 == b.0)
-                .zip(&tokens)
-                .map(|(run, tokens)| TraceSlot::new(run[0].0, self.history.get(run[0].0).map_or(0, Vec::len), tokens))
-                .collect();
-            let heads = if heads == Heads::Every { TraceHeads::Every } else { TraceHeads::Last };
-            recorder.cycle(&TraceCycle::new(heads, &slots, verify));
-        }
-        self.settled = self.settle()?;
-        let lengths: Vec<usize> = (0..self.target.slots).map(|slot| self.history[slot].len()).collect();
-        let mut groups: Vec<Group> = Vec::new();
-        let mut infos = Vec::with_capacity(rows.len());
-        for (t, &(slot, token)) in rows.iter().enumerate() {
-            ensure!(slot < self.target.slots, "no slot {slot}");
-            match groups.last_mut() {
-                Some(g) if g.slot == slot as u32 => g.count += 1,
-                _ => {
-                    ensure!(!groups.iter().any(|g| g.slot == slot as u32), "the rows of a stream must be consecutive");
-                    groups.push(Group { slot: slot as u32, first: t as u32, count: 1, unused: 0 });
-                }
-            }
-            let pos = self.history[slot].len();
-            ensure!(pos < self.target.context, "slot {slot} is full ({} positions)", self.target.context);
-            self.history[slot].push(token);
-            infos.push(Row { slot: slot as u32, pos: pos as u32 });
-        }
-        self.inputs(rows, &infos, &groups)?;
-        if verify {
-            self.verified = Some(groups.iter().map(|g| (*g, lengths[g.slot as usize])).collect());
-        }
-        let inputs = begun.elapsed().as_secs_f64();
-
-        let n = rows.len();
-        let verify = u32::from(verify);
-        // The most complete blocks of a row: past IDX_TOP, the row attends sparsely.
-        let blocks = infos.iter().map(|r| (r.pos as usize + 1) / IDX_BLOCK).max().unwrap_or(0);
-        let mut cmd = self.commands()?;
-        for il in 0..self.target.config.layers() {
-            if matches!(il, 1 | 4 | 10 | 20) {
-                // The GPU starts on the first layers while the next ones are encoded.
-                self.gpu.get_mut().send(&mut cmd).legacy()?;
-            }
-            let layer = self.target.weights.layer(il);
-            if let Some(ple) = layer.ple() {
-                self.target.ple(self.gpu.get_mut(), &mut cmd, ple, n, groups.len(), verify).legacy()?;
-            }
-            self.target.hc_mix(self.gpu.get_mut(), &mut cmd, layer.hc_attn(), n).legacy()?;
-            if let Some(k) = self.target.captures.iter().position(|&id| id + 1 == il) {
-                let step = Step { width: self.target.captures.len() as u32, layer: k as u32, ..Step::default() };
-                self.labelled(
-                    &mut cmd,
-                    "",
-                    Kernel::Model(ModelKernel::Capture),
-                    &[(&self.target.a.mixed).into(), (&self.target.a.captures).into()],
-                    step,
-                    Launch::new([self.target.config.embd() / 256, n, 1], [256, 1, 1], 0),
-                )?;
-            }
-            match layer.mixer() {
-                MixerWeights::Gdn(gdn) => self.target.gdn(self.gpu.get_mut(), &mut cmd, il, gdn, n, groups.len(), verify).legacy()?,
-                MixerWeights::Qsa(qsa) => self.target.qsa(self.gpu.get_mut(), &mut cmd, il, qsa, n, blocks).legacy()?,
-            }
-            self.target.combine(self.gpu.get_mut(), &mut cmd, layer.hc_attn(), false, n).legacy()?;
-            self.target.hc_mix(self.gpu.get_mut(), &mut cmd, layer.hc_ffn(), n).legacy()?;
-            self.target.ffn(self.gpu.get_mut(), &mut cmd, il, layer.ffn(), n).legacy()?;
-            self.target.combine(self.gpu.get_mut(), &mut cmd, layer.hc_ffn(), true, n).legacy()?;
-            if let Some(k) = self.target.taps.iter().position(|&l| l == il) {
-                let step = Step { width: self.target.taps.len() as u32, layer: k as u32, ..Step::default() };
-                self.labelled(
-                    &mut cmd,
-                    "",
-                    Kernel::Model(ModelKernel::HcTap),
-                    &[(&self.target.a.res).into(), (&self.target.a.taps).into()],
-                    step,
-                    Launch::new([self.target.config.embd() / 256, n, 1], [256, 1, 1], 0),
-                )?;
-            }
-        }
-        self.target.hc_mix(self.gpu.get_mut(), &mut cmd, self.target.weights.head().hc(), n).legacy()?;
-        let headed = match heads {
-            Heads::Every => {
-                self.linear(&mut cmd, self.target.weights.head().output(), &self.target.a.mixed, &self.target.a.logits, n)?;
-                n
-            }
-            Heads::Last => {
-                let last: Vec<u32> = groups.iter().map(|g| g.first + g.count - 1).collect();
-                self.gpu.borrow().write::<u32>(&mut self.target.a.head_rows, &self.settled)[..last.len()].copy_from_slice(&last);
-                let binds = [(&self.target.a.mixed).into(), (&self.target.a.head_in).into(), (&self.target.a.head_rows).into()];
-                let launch = Launch::new([self.target.config.embd() / 256, last.len(), 1], [256, 1, 1], 0);
-                self.labelled(&mut cmd, "", Kernel::Model(ModelKernel::GatherRows), &binds, Step::default(), launch)?;
-                self.linear(&mut cmd, self.target.weights.head().output(), &self.target.a.head_in, &self.target.a.logits, last.len())?;
-                last.len()
-            }
-        };
-        let step = Step { width: self.target.config.vocab() as u32, ..Step::default() };
-        self.labelled(
-            &mut cmd,
-            "",
-            Kernel::Model(ModelKernel::Argmax),
-            &[(&self.target.a.logits).into(), (&self.target.a.tokens).into()],
-            step,
-            Launch::linear(headed, 1024),
-        )?;
-        let encode = begun.elapsed().as_secs_f64() - inputs;
-        let (settled, timing) = self.finish(cmd)?;
-        self.settled = settled;
-        let gpu = self.gpu.get_mut();
-        if gpu.recorder().is_some() {
-            let tokens = gpu.read::<u32>(&self.target.a.tokens, &self.settled);
-            if let Some(recorder) = gpu.recorder() {
-                recorder.cycle_end(&tokens[..headed]);
-            }
-        }
-        let wait = begun.elapsed().as_secs_f64() - inputs - encode;
-        let time = CycleTime { inputs, encode, wait, gpu: timing.seconds() };
-        Ok((time, self.gpu.borrow().read::<u32>(&self.target.a.tokens, &self.settled)[..headed].to_vec()))
-    }
-
-    /// Writes the CPU-side inputs: the embedding of each row into its streams, the PLE table
-    /// rows of each row, and the row and group descriptions. The scattered table rows are
-    /// first all asked for, so that their reads from the disk overlap.
-    fn inputs(&mut self, rows: &[(usize, u32)], infos: &[Row], groups: &[Group]) -> Result<()> {
-        let (e, streams) = (self.target.config.embd(), self.target.config.streams());
-        let heads = self.target.config.ple().heads();
-        self.ple_rows.clear();
-        self.ple_rows.resize(infos.len() * heads, 0);
-        for (info, table_rows) in infos.iter().zip(self.ple_rows.chunks_exact_mut(heads)) {
-            self.target.config.ple().rows(&self.history[info.slot as usize], info.pos as usize, table_rows);
-        }
-        for (&(_, token), table_rows) in rows.iter().zip(self.ple_rows.chunks_exact(heads)) {
-            self.target.target_file.prefetch(token, table_rows).legacy()?;
-        }
-        let res = self.gpu.borrow().write::<f32>(&mut self.target.a.res, &self.settled);
-        let mut row = vec![0f32; e];
-        for (t, &(_, token)) in rows.iter().enumerate() {
-            self.target.target_file.embedding_row(token, &mut row).legacy()?;
-            for s in 0..streams {
-                res[(t * streams + s) * e..][..e].copy_from_slice(&row);
-            }
-        }
-        let emb = self.gpu.borrow().write::<f32>(&mut self.target.a.emb, &self.settled);
-        for (t, table_rows) in self.ple_rows.chunks_exact(heads).enumerate() {
-            self.target.target_file.ple_rows(table_rows, &mut emb[t * e..][..heads * self.target.config.ple().head()]).legacy()?;
-        }
-        self.gpu.borrow().write::<Row>(&mut self.target.a.rows, &self.settled)[..infos.len()].copy_from_slice(infos);
-        self.gpu.borrow().write::<Group>(&mut self.target.a.groups, &self.settled)[..groups.len()].copy_from_slice(groups);
-        Ok(())
+        let (time, tokens) = self.target.cycle(self.gpu.get_mut(), &*self.clock, rows, verify, heads).legacy()?;
+        Ok((time, tokens.to_vec()))
     }
 
     /// Asks the system to start reading the table rows of `tokens[positions]`, which a later
-    /// cycle of the stream of `tokens` will read: the 16 PLE rows of a token lie anywhere in a
-    /// table of 11.5 GB, and come from the disk unless the system keeps them. Sent while the
-    /// GPU runs the cycle before, the reads overlap with it.
-    pub fn prefetch(&self, tokens: &[u32], positions: std::ops::Range<usize>) -> Result<()> {
-        let mut table_rows = vec![0usize; self.target.config.ple().heads()];
-        for pos in positions {
-            self.target.config.ple().rows(tokens, pos, &mut table_rows);
-            self.target.target_file.prefetch(tokens[pos], &table_rows).legacy()?;
-        }
-        Ok(())
+    /// cycle of the stream of `tokens` will read (`TargetModelService::prefetch`).
+    pub fn prefetch(&mut self, tokens: &[u32], positions: std::ops::Range<usize>) -> Result<()> {
+        self.target.prefetch(tokens, positions).legacy()
     }
 
     /// One dispatch of the draft, which names its kernel by text, named in the profile and the skip filter by it.
@@ -681,20 +467,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.gpu.borrow_mut().commands(GpuQueue::Main).legacy()
     }
 
-    /// Waits for the GPU to finish the last `commit`.
-    fn settle(&self) -> Result<GpuSettled> {
-        let pending = self.committing.borrow_mut().take();
-        self.gpu.borrow_mut().settle(pending).legacy()
-    }
-
     /// Runs `cmd` and waits for it; in profile mode, its dispatches add to the profile.
     pub(crate) fn finish(&self, cmd: GpuCommands<A>) -> Result<(GpuSettled, GpuTiming)> {
         self.gpu.borrow_mut().finish(cmd).legacy()
     }
 
-    /// The proof of the last wait, for the host reads and writes between cycles.
+    /// The proof of the target's last wait, for the host reads and writes between cycles.
     pub(crate) fn settled(&self) -> &GpuSettled {
-        &self.settled
+        &self.target.settled
     }
 
     /// Records the tokens the stream of `slot` keeps, when the recording is on: only then does `tokens` run.
@@ -721,21 +501,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.target.target_file.embedding_row(token, out).legacy()
     }
 
-    /// `y = x W^T` for the `n` rows of `x`, `W` a matrix of the trunk's or the head's tables.
-    fn linear<'b>(
-        &self,
-        cmd: &mut GpuCommands<A>,
-        matrix: TargetMatrix,
-        x: impl Into<Bind<'b, A::Buffer>>,
-        y: impl Into<Bind<'b, A::Buffer>>,
-        n: usize,
-    ) -> Result<()>
-    where
-        A::Buffer: 'b,
-    {
-        self.target.linear(&mut self.gpu.borrow_mut(), cmd, matrix, x, y, n).legacy()
-    }
-
     /// `y = x W^T` for the `n` rows of `x`, `W` the matrix `name` of the draft's `weights`, through the linear service.
     pub(crate) fn linear_with<'b>(
         &self,
@@ -757,64 +522,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// verified a draft: the recurrent states move past them and the slot's stream ends
     /// after them. A slot of that cycle left out keeps none of its rows.
     pub fn commit(&mut self, accepted: &[(usize, usize)]) -> Result<()> {
-        let verified = self.verified.take().context("the last cycle verified no draft")?;
-        self.settled = self.settle()?;
-        let mut groups = Vec::new();
-        for &(group, length) in &verified {
-            let slot = group.slot as usize;
-            let count = accepted.iter().find(|&&(s, _)| s == slot).map_or(0, |&(_, c)| c);
-            ensure!(count <= group.count as usize, "slot {slot} ran {} rows, not {count}", group.count);
-            self.history[slot].truncate(length + count);
-            if count > 0 {
-                groups.push(Group { count: count as u32, ..group });
-            }
-        }
-        if groups.is_empty() {
-            return Ok(());
-        }
-        self.gpu.borrow().write::<Group>(&mut self.target.a.groups, &self.settled)[..groups.len()].copy_from_slice(&groups);
-        let (a, c) = (&self.target.a, &self.target.config);
-        let g = &c.gdn();
-        // A profile times each dispatch on the main queue.
-        let side = groups.len() >= SIDE_COMMIT_SLOTS && !self.gpu.borrow().profiling();
-        let mut cmd = if side { self.gpu.borrow_mut().commands(GpuQueue::Side).legacy()? } else { self.commands()? };
-        let step = Step { width: VERIFY_ROWS as u32, layers: self.target.gdn_layers as u32, eps: c.eps(), ..Step::default() };
-        let binds = [(&a.qkvz).into(), (&self.target.state.conv).into(), (&a.groups).into()];
-        self.labelled(
-            &mut cmd,
-            "",
-            Kernel::Model(ModelKernel::GdnConvCommit),
-            &binds,
-            step,
-            Launch::new([g.conv_dim() / 256, groups.len(), self.target.gdn_layers], [256, 1, 1], 0),
-        )?;
-        let binds = [
-            (&a.co).into(),
-            (&a.ba).into(),
-            self.target.weights.vectors().into(),
-            (&self.target.gdn_vectors).into(),
-            (&self.target.state.ssm).into(),
-            (&a.groups).into(),
-        ];
-        let launch = Launch::new([g.value_heads(), groups.len(), self.target.gdn_layers], [GDN_THREADS, 1, 1], 0);
-        self.labelled(&mut cmd, "", Kernel::Model(ModelKernel::GdnReplay), &binds, step, launch)?;
-        let binds = [(&self.target.state.ple).into(), (&a.ple_stash).into(), (&a.groups).into()];
-        let width = c.streams() * c.embd();
-        self.labelled(
-            &mut cmd,
-            "",
-            Kernel::Model(ModelKernel::PleCommit),
-            &binds,
-            Step::default(),
-            Launch::new([width / 256, groups.len(), 1], [256, 1, 1], 0),
-        )?;
-        // The next use of the state waits for the replay: on the side queue, the GPU runs it
-        // while the draft ingests the rows and proposes the next blocks. A profile waits.
-        if self.gpu.borrow().profiling() {
-            self.settled = self.finish(cmd)?.0;
-        } else {
-            *self.committing.borrow_mut() = Some(self.gpu.borrow_mut().commit(cmd));
-        }
-        Ok(())
+        self.target.commit(self.gpu.get_mut(), accepted).legacy()
     }
 }

@@ -9,13 +9,11 @@ use crate::application::services::infrastructure::gpu::test::gpu_infrastructure_
 use crate::application::services::infrastructure::gpu::test::gpu_service_fixture::ARGMAX;
 use crate::application::services::infrastructure::gpu::test::gpu_service_fixture::launch;
 use crate::application::services::infrastructure::gpu::test::gpu_service_fixture::service;
+use crate::domain::decoding::decoding_types::Heads;
 use crate::domain::gpu::gpu_types::Bind;
 use crate::domain::gpu::gpu_types::GpuQueue;
 use crate::domain::gpu::gpu_types::GpuStep;
 use crate::domain::kernel::label_types::Label;
-use crate::domain::trace::trace_types::TraceCycle;
-use crate::domain::trace::trace_types::TraceHeads;
-use crate::domain::trace::trace_types::TraceSlot;
 
 fn line(text: &str) -> FileWriterCall {
     FileWriterCall::Line(String::from(text))
@@ -98,11 +96,18 @@ fn a_buffer_identity_seen_again_with_another_length_fails_the_next_wait_once() {
 fn token_events_are_written_and_flushed() {
     let lines = FileWriterCalls::default();
     let mut recorder = GpuRecorderService::new(Box::new(FileWriterMock::new(lines.clone())));
-    recorder.cycle(&TraceCycle::new(TraceHeads::Last, &[TraceSlot::new(0, 3, &[11, 12])], false));
+    recorder.cycle(&[(0, 11), (0, 12)], &[vec![1, 2, 3]], Heads::Last, false);
+    // Each run of rows of one slot gives its history length; a slot past the history, which the cycle refuses after
+    // the event, gives 0.
+    recorder.cycle(&[(1, 5), (0, 6), (3, 7), (3, 8)], &[vec![1, 2, 3], vec![4]], Heads::Every, true);
     recorder.cycle_end(&[12]);
     recorder.accept(0, &[12]);
     let expected = [
         line(r#"{"event":"cycle","heads":"last","slots":[{"pos":3,"slot":0,"tokens":[11,12]}],"verify":false}"#),
+        FileWriterCall::Flush,
+        line(
+            r#"{"event":"cycle","heads":"every","slots":[{"pos":1,"slot":1,"tokens":[5]},{"pos":3,"slot":0,"tokens":[6]},{"pos":0,"slot":3,"tokens":[7,8]}],"verify":true}"#,
+        ),
         FileWriterCall::Flush,
         line(r#"{"event":"cycle_end","tokens":[12]}"#),
         FileWriterCall::Flush,

@@ -38,7 +38,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     }
 
     /// `y = x W^T` for the `n` rows of `x`, `W` a matrix of the trunk's or the head's tables.
-    pub(crate) fn linear<'b>(
+    pub(super) fn linear<'b>(
         &self,
         gpu: &mut GpuService<A>,
         cmd: &mut GpuCommands<A>,

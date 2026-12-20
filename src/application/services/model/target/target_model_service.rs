@@ -1,13 +1,17 @@
+use crate::application::services::infrastructure::gpu::gpu_service_types::GpuPending;
+use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::application::services::model::linear::linear_service::LinearService;
 use crate::application::services::model::target::target_buffers_types::TargetActivations;
+use crate::application::services::model::target::target_buffers_types::TargetScratch;
 use crate::application::services::model::target::target_buffers_types::TargetState;
 use crate::application::services::model::target::target_weights_types::TargetWeights;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
+use crate::domain::kernel::kernel_abi_types::Group;
 use crate::domain::model::model_types::ModelConfig;
 
-/// The target on the GPU, built by `TargetLoaderService`: what its blocks read, for `slots` streams of `context`
-/// positions each. The fields are `pub(crate)` while `src/legacy/` still reads them.
+/// The target on the GPU, built by `TargetLoaderService`: what its blocks read and the state of its cycles, for `slots`
+/// streams of `context` positions each. The fields that `src/legacy/` still reads are `pub(crate)`.
 pub struct TargetModelService<'a, A: GpuInfrastructureInterface> {
     /// The embedding and PLE rows of each token, and their prefetch.
     pub(crate) target_file: &'a dyn TargetFileServiceInterface,
@@ -38,4 +42,17 @@ pub struct TargetModelService<'a, A: GpuInfrastructureInterface> {
     /// Rows from which the half expert kernels of the iq formats run on matrix
     /// tiles: `STAGE_ROWS_EXPERTS`, changed only to compare them on other cycles.
     pub(crate) tile_rows: usize,
+    /// The tokens of each slot's stream so far, each reserved to `context` at load.
+    pub(crate) history: Vec<Vec<u32>>,
+    /// The proof of the last wait: the host reads and writes the buffers under it between cycles.
+    pub(crate) settled: GpuSettled,
+    /// The last commit, which the GPU may still run alongside the draft: `settle` waits for it before the CPU touches
+    /// the state or the cycle buffers again.
+    pub(super) committing: Option<GpuPending<A>>,
+    /// The groups of the last cycle that verified a draft, and the length of each slot's history before it; reserved to
+    /// `slots` at load.
+    pub(super) verified: Vec<(Group, usize)>,
+    /// `verified` holds the groups of the last cycle, which verified a draft that no commit has kept yet.
+    pub(super) uncommitted: bool,
+    pub(super) scratch: TargetScratch,
 }

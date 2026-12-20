@@ -31,3 +31,13 @@ pub const ATT_STEP: usize = 32;
 /// The SIMD groups `qsa_attend` aims at, one per chunk of a row and a key head: a cycle of
 /// many rows splits their positions in fewer chunks (measured best at 1024 rows: 2 chunks).
 pub const ATT_SIMD_GROUPS: usize = 4096;
+
+/// The layers before which a cycle's command buffer is sent: the GPU starts on the first layers while the next ones
+/// are encoded (+12 to +19 % tokens per second at 1 stream).
+pub const SEND_BEFORE_LAYERS: [usize; 4] = [1, 4, 10, 20];
+
+/// From this many slots, a commit goes to the GPU's side queue, which runs it alongside the
+/// draft. Against the main queue, with the GDN states in half: +4.4 % tokens per second at
+/// 8 streams and +2.7 % at 16, the same at 4; at 1, the wait on the other queue costs up to
+/// 1.5 ms per cycle.
+pub const SIDE_COMMIT_SLOTS: usize = 8;

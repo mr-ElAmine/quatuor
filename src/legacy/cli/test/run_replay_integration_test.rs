@@ -7,12 +7,13 @@ use crate::legacy::cli::run::generate;
 use crate::legacy::cli::test::legacy_replay_fixture::LegacyReplay;
 
 /// Replays scenario `name` through the body of `run`, with a clock that expects `now` and `seconds_since` so many
-/// times.
+/// times in the body, and once and three times in each cycle of the target, which times its inputs, its encoding and
+/// its wait.
 fn replay_run(name: &str, now: impl FnOnce(usize) -> usize, seconds: impl FnOnce(usize) -> usize) {
     let replay = LegacyReplay::read(name);
     let Command::Run(args) = replay.command() else { panic!("{name} runs `run`") };
-    let verify = replay.scenario.verify_cycles();
-    let shim = LegacyReplay::shim(now(verify), seconds(verify), MockClockService::new(), MockFilesService::new());
+    let (verify, cycles) = (replay.scenario.verify_cycles(), replay.scenario.cycle_ends().len());
+    let shim = LegacyReplay::shim(now(verify) + cycles, seconds(verify) + 3 * cycles, MockClockService::new(), MockFilesService::new());
     let prompt = replay.scenario.arguments().pop().unwrap();
     let tokenizer = replay.tokenizer([(prompt, replay.scenario.prompts().remove(0))]);
     generate(&args, &shim, replay.tools(&tokenizer)).unwrap();

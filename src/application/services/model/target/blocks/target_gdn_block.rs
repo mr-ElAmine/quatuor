@@ -21,7 +21,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
         (rows * (g.conv_dim() + g.value_dim()), rows * 2 * g.value_heads(), rows * g.conv_dim())
     }
 
-    pub(crate) fn gdn(
+    pub(super) fn gdn(
         &self,
         gpu: &mut GpuService<A>,
         cmd: &mut GpuCommands<A>,
