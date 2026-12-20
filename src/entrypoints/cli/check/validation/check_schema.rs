@@ -1,5 +1,7 @@
-use crate::domain::settings::check_settings_types::CheckSettings;
 use std::path::PathBuf;
+
+use crate::domain::settings::check_settings_types::CheckSettings;
+
 #[derive(clap::Args)]
 pub struct CheckSchema {
     #[arg(help = "Folder of the target GGUF shards")]

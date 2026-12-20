@@ -120,6 +120,7 @@ impl GpuReplayMock {
     pub fn zeroed() -> Self {
         Self { zero_outputs: true, ..Self::new(Vec::new(), Vec::new()) }
     }
+
     fn words(buffer: &GpuReplayBuffer) -> &[u64] {
         match *buffer.readback.lock().unwrap() {
             Some(words) => words,

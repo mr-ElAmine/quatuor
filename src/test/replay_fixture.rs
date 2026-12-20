@@ -1,4 +1,3 @@
-use crate::test::digest_fixture::digest_hex;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -6,6 +5,7 @@ use serde_json::Value;
 use sha2::Digest;
 use sha2::Sha256;
 
+use crate::test::digest_fixture::digest_hex;
 use crate::test::recordings_fixture::recording;
 
 /// One V1 scenario of `tests/recordings/v1/`, as the GPU-free replay reads it: its command line, its cycles from
@@ -18,7 +18,7 @@ pub struct ReplayScenario {
 }
 
 impl ReplayScenario {
-    /// The start of a token line: in the canonical form of `.cache/recordings/v1/FORMAT.md` (keys in byte order),
+    /// The start of a token line: in the canonical form of `tests/recordings/v1/trace-samples.jsonl` (keys in byte order),
     /// `event` comes first only in `cycle`, `cycle_end` and `accept`; every GPU event has an earlier key, `barrier`
     /// or `cb`.
     const TOKEN_LINE: &str = "{\"event\":";

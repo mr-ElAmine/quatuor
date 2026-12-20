@@ -3,16 +3,20 @@ use crate::application::services::profile::profile_error_code::PROFILE_MISSING;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
+
 pub struct ProfileService<'a> {
     console: &'a dyn ConsoleServiceInterface,
 }
+
 impl<'a> ProfileService<'a> {
     pub fn new(console: &'a dyn ConsoleServiceInterface) -> Self {
         Self { console }
     }
+
     pub fn finish(&self, profile: Option<ProfileTotals>, cycles: usize) -> Result<(), AppError> {
         self.print(profile.or_fail(PROFILE_MISSING, || String::from("the profile was on"))?, cycles)
     }
+
     /// Prints a profile of `cycles` cycles, the most costly label first.
     pub fn print(&self, profile: ProfileTotals, cycles: usize) -> Result<(), AppError> {
         let total: f64 = profile.values().map(|&(_, s)| s).sum();

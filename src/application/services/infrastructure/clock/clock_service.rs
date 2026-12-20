@@ -19,6 +19,7 @@ impl ClockServiceInterface for ClockService {
     fn unix_nanos(&self) -> u128 {
         self.adapter.unix_nanos()
     }
+
     fn unix_seconds(&self) -> u64 {
         self.adapter.unix_seconds()
     }

@@ -1,7 +1,7 @@
-use crate::application::services::infrastructure::console::test::console_mock::MockConsoleService;
 use std::sync::Arc;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
+use crate::application::services::infrastructure::console::test::console_mock::MockConsoleService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::services::infrastructure::gguf::test::gguf_mock::MockGgufService;
 use crate::application::services::infrastructure::server::test::server_mock::ServerMock;

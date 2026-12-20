@@ -7,10 +7,9 @@ use crate::application::services::infrastructure::clock::test::clock_mock::MockC
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::usecases::bench::bench_use_case::BenchUseCase;
 use crate::application::usecases::bench::bench_use_case::TASKS;
+use crate::configuration::container::test::command_replay_fixture::CommandReplay;
 use crate::domain::files::files_types::FilePath;
 use crate::entrypoints::cli::cli_root::cli_root_entrypoint::Command;
-
-use crate::configuration::container::test::command_replay_fixture::CommandReplay;
 use crate::test::replay_fixture::ReplayScenario;
 
 #[rstest]

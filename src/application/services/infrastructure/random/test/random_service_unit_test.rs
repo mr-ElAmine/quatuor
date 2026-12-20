@@ -12,6 +12,7 @@ fn the_seed_and_the_buffer_reach_the_adapter() {
     let service = RandomService::new(Box::new(adapter));
     assert_eq!(service.noise(23, 5), vec![0.25; 5]);
 }
+
 #[test]
 fn noise_initializes_all_values() {
     let mut random = MockRandomService::new();

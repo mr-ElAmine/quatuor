@@ -33,6 +33,7 @@ impl<A: GpuInfrastructureInterface> DraftModelService<'_, A> {
     ) -> Result<(), AppError> {
         gpu.dispatch(cmd, GpuStep::new(Label::kernel(Kernel::Draft(kernel)), binds, &params, launch))
     }
+
     pub(super) fn linear<'b>(
         &self,
         gpu: &mut GpuService<A>,
@@ -48,6 +49,7 @@ impl<A: GpuInfrastructureInterface> DraftModelService<'_, A> {
     {
         target.linear_draft(gpu, cmd, self.weights.matrix(matrix), x.into(), y.into(), n)
     }
+
     pub(super) fn check_space(filled: usize, count: usize, context: usize, slot: usize) -> Result<(), AppError> {
         if count > context.saturating_sub(filled) {
             return Err(AppError::new(DRAFT_CACHE_FULL, format!("the draft's cache of slot {slot} is full")));

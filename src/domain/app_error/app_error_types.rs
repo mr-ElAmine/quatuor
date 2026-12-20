@@ -98,24 +98,29 @@ pub enum PublicKind {
     InvalidRequest,
     NotFound,
 }
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct PublicMessage {
     kind: PublicKind,
     text: String,
 }
+
 impl PublicMessage {
     pub fn kind(&self) -> PublicKind {
         self.kind
     }
+
     pub fn text(&self) -> &str {
         &self.text
     }
 }
+
 impl AppError {
     pub fn public(mut self, kind: PublicKind) -> Self {
         self.0.public = Some(PublicMessage { kind, text: self.report_inline() });
         self
     }
+
     pub fn public_message(&self) -> Option<&PublicMessage> {
         self.0.public.as_ref()
     }

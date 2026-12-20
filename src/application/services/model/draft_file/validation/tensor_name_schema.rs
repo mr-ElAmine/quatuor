@@ -4,6 +4,7 @@ pub struct DraftTensorName<'a> {
     part: &'a str,
     matrix: bool,
 }
+
 impl<'a> DraftTensorName<'a> {
     pub fn new(layer: Option<usize>, part: &'a str, matrix: bool) -> Self {
         Self { layer, part, matrix }

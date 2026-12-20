@@ -1,8 +1,10 @@
+use serde::Deserialize;
+
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::entrypoints::api::api_error_code::API_INVALID;
-use serde::Deserialize;
+
 #[derive(Deserialize)]
 pub struct ChatCompletionRequestSchema {
     messages: Vec<ChatMessage>,
@@ -37,6 +39,7 @@ impl ChatCompletionRequestSchema {
     pub fn parse(body: &[u8]) -> Result<Self, AppError> {
         serde_json::from_slice(body).or_fail(API_INVALID, || String::from("invalid request"))
     }
+
     pub fn translate(self, default_effort: Effort, default_tokens: usize) -> Result<(Vec<Message>, Effort, usize, bool), AppError> {
         let messages = self
             .messages

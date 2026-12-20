@@ -1,24 +1,24 @@
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, Launch};
-use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
-use crate::domain::kernel::kernel_abi_types::ColumnParams;
-use crate::domain::kernel::kernel_types::Kernel;
-use crate::domain::kernel::lab_kernel_types::LabKernel;
-use crate::domain::kernel::label_types::Label;
-use crate::domain::model::model_types::{RowSelection, TensorRef};
-use crate::domain::quant::quant_column_types::ColumnMatrix;
-
 use crate::application::services::model::target_file::target_file_service::TargetFileService;
 use crate::application::usecases::lab::lab_error_code::{LAB_KERNEL, LAB_SHAPE};
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, Launch};
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::random_service_interface::RandomServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
+use crate::domain::kernel::kernel_abi_types::ColumnParams;
 use crate::domain::kernel::kernel_format_types::{ColumnFormat, ColumnRows, FragHalfTile, FragTile};
 use crate::domain::kernel::kernel_types::ColumnKernel;
+use crate::domain::kernel::kernel_types::Kernel;
+use crate::domain::kernel::lab_kernel_types::LabKernel;
+use crate::domain::kernel::label_types::Label;
 use crate::domain::lab::lab_types::{ProductPoint, Timing};
+use crate::domain::model::model_types::{RowSelection, TensorRef};
+use crate::domain::quant::quant_column_types::ColumnMatrix;
 use crate::domain::settings::lab_settings_types::{Family, Variant};
+
 struct Prepared<A: GpuInfrastructureInterface> {
     codes: Vec<A::Buffer>,
     meta: A::Buffer,
@@ -52,6 +52,7 @@ impl<A: GpuInfrastructureInterface> Prepared<A> {
         })
     }
 }
+
 #[derive(Clone, Copy)]
 enum Measured {
     Lab(LabKernel),
@@ -122,9 +123,11 @@ impl Measured {
             Self::Production(k) => k.to_string(),
         }
     }
+
     fn production(kernel: ColumnKernel) -> Self {
         Self::Production(Kernel::Column(kernel))
     }
+
     fn dense(format: ColumnFormat, family: Family, variant: Variant, count: usize, tiles: usize) -> Result<Self, AppError> {
         let tile = if count <= 8 { FragTile::Rb1 } else { FragTile::Rb2 };
         let unsupported = || format!("unsupported column kernel for {format}, {count} rows and {tiles} tiles");
@@ -155,6 +158,7 @@ impl Measured {
         Ok(kernel)
     }
 }
+
 pub struct ColumnUseCase<'a> {
     gguf: &'a TargetFileService,
     tensor: &'a str,
@@ -164,6 +168,7 @@ pub struct ColumnUseCase<'a> {
     random: &'a dyn RandomServiceInterface,
     clock: &'a dyn ClockServiceInterface,
 }
+
 impl<'a> ColumnUseCase<'a> {
     pub fn new(
         gguf: &'a TargetFileService,
@@ -179,6 +184,7 @@ impl<'a> ColumnUseCase<'a> {
         }
         Ok(Self { gguf, tensor, simd_groups, variants, repeats, random, clock })
     }
+
     pub fn dense<A: GpuInfrastructureInterface>(
         &self,
         gpu: &mut GpuService<A>,

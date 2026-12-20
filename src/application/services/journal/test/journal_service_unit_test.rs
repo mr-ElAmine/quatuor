@@ -1,3 +1,7 @@
+use std::path::{Path, PathBuf};
+
+use mockall::predicate::eq;
+
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::services::journal::journal_service::JournalService;
@@ -5,8 +9,7 @@ use crate::application::services::journal::validation::journal_schema::JournalSc
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
 use crate::test::error_code_fixture::TEST_FAILED;
-use mockall::predicate::eq;
-use std::path::{Path, PathBuf};
+
 #[test]
 fn journal_returns_the_write_error_unchanged() {
     let mut files = MockFilesService::new();

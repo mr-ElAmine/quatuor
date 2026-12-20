@@ -1,3 +1,5 @@
+use clap::{Parser, Subcommand};
+
 use crate::entrypoints::cli::agree::agree_entrypoint::AgreeEntrypoint;
 use crate::entrypoints::cli::bench::bench_entrypoint::BenchEntrypoint;
 use crate::entrypoints::cli::check::check_entrypoint::CheckEntrypoint;
@@ -7,7 +9,7 @@ use crate::entrypoints::cli::reference::reference_entrypoint::ReferenceEntrypoin
 use crate::entrypoints::cli::run::run_entrypoint::RunEntrypoint;
 use crate::entrypoints::cli::serve::serve_entrypoint::ServeEntrypoint;
 use crate::entrypoints::cli::tokenize::tokenize_entrypoint::TokenizeEntrypoint;
-use clap::{Parser, Subcommand};
+
 #[derive(Parser)]
 #[command(name = "quatuor", version, about = "Local inference engine for Qwen4-35B-A3B with DFlash2")]
 pub struct CliRootEntrypoint {
@@ -41,6 +43,7 @@ impl CliRootEntrypoint {
     pub fn command() -> Command {
         Self::parse().command
     }
+
     #[cfg(test)]
     pub fn replay(arguments: Vec<String>) -> Command {
         Self::try_parse_from(arguments).unwrap().command

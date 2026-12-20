@@ -5,7 +5,7 @@ use serde::Serialize;
 use crate::domain::gpu::gpu_types::Launch;
 
 // The fields of each event are declared in sorted order: serde writes them in this order, and a recording line has
-// its keys sorted (`.cache/recordings/v1/FORMAT.md`).
+// its keys sorted (`tests/recordings/v1/trace-samples.jsonl`).
 
 /// `begin`: a command buffer starts on a queue.
 #[derive(Serialize)]

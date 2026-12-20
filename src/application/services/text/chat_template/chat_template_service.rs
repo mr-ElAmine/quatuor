@@ -10,6 +10,7 @@ use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::settings::prompt_settings_types::PromptSettings;
 use crate::domain::text::chat_types::{Effort, Message, Role};
+
 pub struct ChatTemplateService<'a> {
     tokenizer: &'a dyn TokenizerServiceInterface,
     tokens: Vec<u32>,
@@ -60,9 +61,11 @@ impl ChatTemplateService<'_> {
     pub fn tokens(tokenizer: &dyn TokenizerServiceInterface, prompt: &PromptSettings) -> Result<Vec<u32>, AppError> {
         if prompt.chat() { Self::prompt(tokenizer, &[Message::new(Role::User, prompt.text())], prompt.effort()) } else { tokenizer.encode(prompt.text(), true) }
     }
+
     pub fn token(tokenizer: &dyn TokenizerServiceInterface, text: &str) -> Result<u32, AppError> {
         tokenizer.token_id(text).or_fail(CHAT_MISSING_TOKEN, || format!("no token {text:?}"))
     }
+
     /// The prompt tokens of a conversation, ending with the opening of the assistant's turn.
     pub fn prompt(tokenizer: &dyn TokenizerServiceInterface, messages: &[Message], effort: Effort) -> Result<Vec<u32>, AppError> {
         let mut b = ChatTemplateService { tokenizer, tokens: Vec::new() };

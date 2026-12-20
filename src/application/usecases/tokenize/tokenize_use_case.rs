@@ -6,14 +6,17 @@ use crate::domain::interface::services::console_service_interface::ConsoleServic
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::settings::tokenize_settings_types::TokenizeSettings;
 use crate::domain::text::chat_types::{Effort, Message, Role};
+
 pub struct TokenizeUseCase<'a> {
     settings: TokenizeSettings,
     models: ModelAccessService<'a>,
 }
+
 impl<'a> TokenizeUseCase<'a> {
     pub fn new(settings: TokenizeSettings, models: ModelAccessService<'a>) -> Self {
         Self { settings, models }
     }
+
     pub fn execute(&self, console: &dyn ConsoleServiceInterface) -> Result<(), AppError> {
         let args = &self.settings;
 

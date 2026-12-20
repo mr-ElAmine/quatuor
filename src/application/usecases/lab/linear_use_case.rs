@@ -10,13 +10,16 @@ use crate::domain::kernel::kernel_abi_types::LinearParams;
 use crate::domain::kernel::lab_kernel_types::{LabKernel, LinearTile};
 use crate::domain::lab::lab_types::{ProductPoint, Timing};
 use crate::domain::quant::quant_types::GgmlType;
+
 pub struct LinearUseCase<'a> {
     random: &'a dyn RandomServiceInterface,
 }
+
 impl<'a> LinearUseCase<'a> {
     pub fn new(random: &'a dyn RandomServiceInterface) -> Self {
         Self { random }
     }
+
     /// SIMD groups of a linear-map threadgroup: they split the input dimension.
     const SIMD_GROUPS: usize = 4;
 
@@ -35,6 +38,7 @@ impl<'a> LinearUseCase<'a> {
             rt == 1 || 8 * (rt / 2) < rows
         })
     }
+
     /// Measures the map `tensor` of `gguf` at each row count of `rows`.
     pub fn measure<A: GpuInfrastructureInterface>(
         &self,

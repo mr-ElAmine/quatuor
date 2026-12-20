@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::decoding::decoder::decoder_service::DecoderService;
 use crate::application::services::decoding::prompt_reading::prompt_reading_service::PromptReadingService;
 use crate::application::services::decoding::speculation::speculation_service::SpeculationService;
@@ -23,7 +25,7 @@ use crate::domain::interface::services::parallel_service_interface::ParallelServ
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::domain::settings::run_settings_types::RunSettings;
-use std::sync::Arc;
+
 /// The experts of each token, layer by layer: `[token][layer][expert]`.
 type Routes = Vec<Vec<Vec<u32>>>;
 
@@ -34,6 +36,7 @@ pub struct RunUseCase<'a> {
     console: &'a dyn ConsoleServiceInterface,
     parallel: &'a dyn ParallelServiceInterface,
 }
+
 impl<'a> RunUseCase<'a> {
     pub fn new(
         settings: RunSettings,
@@ -44,15 +47,17 @@ impl<'a> RunUseCase<'a> {
     ) -> Self {
         Self { settings, weights, clock, console, parallel }
     }
-    /// Greedy generation by speculative decoding: the draft proposes 7 tokens after the last
-    /// one, the target verifies them in one cycle, and the stream keeps the agreed prefix and
-    /// the target's next token.
+
     fn begin(&self, tokenizer: &dyn TokenizerServiceInterface, next: u32) -> Result<([u32; 2], Vec<u32>), AppError> {
         let stops = [tokenizer.eos(), ChatTemplateService::token(tokenizer, "<|endoftext|>")?];
         let out = vec![next];
         self.console.out(&String::from_utf8_lossy(&tokenizer.decode(&[next], true)))?;
         Ok((stops, out))
     }
+
+    /// Greedy generation by speculative decoding: the draft proposes 7 tokens after the last
+    /// one, the target verifies them in one cycle, and the stream keeps the agreed prefix and
+    /// the target's next token.
     fn speculate<A: GpuInfrastructureInterface>(
         &self,
         engine: &mut DecoderService<'_, A>,
@@ -105,17 +110,20 @@ impl<'a> RunUseCase<'a> {
         console.out_line("")?;
         let seconds = clock.seconds_since(begun);
         let per = |x: f64| x * 1e3 / cycles.max(1) as f64;
-        console.err_line(&format!("{} tokens: {:.1} tok/s; {} cycles, {:.2} tokens per cycle ({:.2} of {:.2} drafted tokens accepted); per cycle: draft {:.2} ms, verify {:.2} ms, commit and ingest {:.2} ms",
-        out.len(),
-        (out.len() - 1) as f64 / seconds,
-        cycles,
-        (out.len() - 1) as f64 / cycles.max(1) as f64,
-        accepted_sum as f64 / cycles.max(1) as f64,
-        verified as f64 / cycles.max(1) as f64,
-        per(drafting),
-        per(verifying),
-        per(keeping)
-    ))?;
+        console.err_line(&format!(
+            "{} tokens: {:.1} tok/s; {} cycles, {:.2} tokens per cycle \
+             ({:.2} of {:.2} drafted tokens accepted); per cycle: draft {:.2} ms, \
+             verify {:.2} ms, commit and ingest {:.2} ms",
+            out.len(),
+            (out.len() - 1) as f64 / seconds,
+            cycles,
+            (out.len() - 1) as f64 / cycles.max(1) as f64,
+            accepted_sum as f64 / cycles.max(1) as f64,
+            verified as f64 / cycles.max(1) as f64,
+            per(drafting),
+            per(verifying),
+            per(keeping)
+        ))?;
         console.err_line(&format!("accepted per cycle (0 to 7): {histogram:?}"))?;
         let rates: Vec<String> = calibration
             .iter()
@@ -378,6 +386,7 @@ impl<'a> RunUseCase<'a> {
         }
         Ok(())
     }
+
     fn compare(
         &self,
         mut model: ReferenceModelService<'_>,

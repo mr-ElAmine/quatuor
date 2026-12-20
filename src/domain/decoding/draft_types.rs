@@ -1,4 +1,5 @@
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+
 /// The tokens a draft proposes after an anchor, and its probability of each (its own
 /// softmax, before the selector's transitions).
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,12 +27,15 @@ impl Proposal {
         }
         path
     }
+
     pub fn tokens(&self) -> &[u32] {
         &self.tokens
     }
+
     pub fn probabilities(&self) -> &[f32] {
         &self.probabilities
     }
+
     /// How many leading tokens to verify: while the product of their probabilities stays
     /// at least `threshold` (all of them for a threshold of 0).
     pub fn budget(&self, threshold: f32) -> usize {
@@ -58,16 +62,20 @@ impl DraftSnapshot {
     pub fn new(filled: usize) -> Self {
         Self { filled, keys: Vec::default(), values: Vec::default() }
     }
+
     pub fn append_layer(&mut self, keys: &[f32], values: &[f32]) {
         self.keys.extend_from_slice(keys);
         self.values.extend_from_slice(values);
     }
+
     pub fn filled(&self) -> usize {
         self.filled
     }
+
     pub fn keys(&self) -> &[f32] {
         &self.keys
     }
+
     pub fn values(&self) -> &[f32] {
         &self.values
     }

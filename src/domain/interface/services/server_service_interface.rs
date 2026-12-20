@@ -6,6 +6,7 @@ pub trait ApiRouteInterface: Send + Sync {
     fn path(&self) -> &'static str;
     fn handle(&self, exchange: &mut dyn HttpExchangeInterface) -> Result<(), AppError>;
 }
+
 pub trait ServerServiceInterface: Send + Sync {
     fn serve(&self, port: u16, on_ready: ServerWork<'_>, handle: &RequestHandler<'_>, scheduler: ServerWork<'_>) -> Result<(), AppError>;
 }

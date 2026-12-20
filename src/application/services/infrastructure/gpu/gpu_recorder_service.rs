@@ -22,7 +22,7 @@ use crate::domain::trace::trace_types::TraceLine;
 use crate::domain::trace::trace_types::TraceSlot;
 
 /// `--record`: every GPU event of the process, and the token events of its callers, as one JSON line each in the
-/// format of `.cache/recordings/v1/FORMAT.md` (keys sorted, no spaces, no times).
+/// format of `tests/recordings/v1/trace-samples.jsonl` (keys sorted, no spaces, no times).
 pub struct GpuRecorderService {
     writer: Box<dyn FileWriterServiceInterface>,
     /// The first failure; the next wait reports it.

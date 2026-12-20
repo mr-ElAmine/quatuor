@@ -8,7 +8,7 @@ use crate::infrastructure::gguf::gguf_error_code::GGUF_FORMAT_INVALID;
 use crate::infrastructure::gguf::gguf_error_code::GGUF_MAGIC_INVALID;
 use crate::infrastructure::gguf::v1_reader::v1_reader_cursor_types::GgufCursor;
 
-/// V1's GGUF reader, kept by the S7 gate of spec decision 9: binrw read the same values 44 % slower.
+/// V1's GGUF reader. Reading the same values with `binrw` took 44% longer.
 pub struct V1ReaderInfrastructure;
 
 impl V1ReaderInfrastructure {

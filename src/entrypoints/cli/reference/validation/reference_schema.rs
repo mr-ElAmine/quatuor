@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use crate::domain::settings::reference_settings_types::ReferenceSettings;
 use crate::entrypoints::cli::prompt::validation::prompt_schema::PromptArgs;
-use std::path::PathBuf;
+
 #[derive(clap::Args)]
 pub struct ReferenceSchema {
     #[arg(help = "Folder of the target GGUF shards")]

@@ -8,6 +8,7 @@ pub struct SchedulerReadingService<'a> {
     rows: CycleRows,
     parts: ReadingParts,
 }
+
 impl<'a> SchedulerReadingService<'a> {
     pub fn nominate(&mut self, head: &'a [u32], slot: usize, read: usize) {
         match self.leaders.iter_mut().find(|l| l.0 == head) {
@@ -16,6 +17,7 @@ impl<'a> SchedulerReadingService<'a> {
             None => self.leaders.push((head, slot, read)),
         }
     }
+
     pub fn add(&mut self, slot: usize, prompt: &[u32], head: usize, read: usize) -> bool {
         let end = if read < head {
             if !self.leaders.iter().any(|l| l.1 == slot) {
@@ -33,12 +35,15 @@ impl<'a> SchedulerReadingService<'a> {
         self.rows.extend(prompt[read..read + count].iter().map(|&t| (slot, t)));
         true
     }
+
     pub fn into_parts(self) -> ReadingParts {
         self.parts
     }
+
     pub fn parts(&self) -> &[(usize, usize, usize)] {
         &self.parts
     }
+
     pub fn rows(&self) -> &[(usize, u32)] {
         &self.rows
     }

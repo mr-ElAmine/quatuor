@@ -1,10 +1,6 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::application::services::model::loading::engine_tools_types::EngineTools;
-use crate::domain::app_error::app_error_types::AppError;
-use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
-
 use mockall::predicate::eq;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
@@ -14,16 +10,16 @@ use crate::application::services::infrastructure::gpu::test::gpu_replay_mock::Gp
 use crate::application::services::infrastructure::parallel::parallel_service::ParallelService;
 use crate::application::services::infrastructure::tokenizer::test::tokenizer_mock::TokenizerPromptsMock;
 use crate::application::services::model::draft_file::test::draft_file_manifest_mock::DraftFileManifestMock;
+use crate::application::services::model::loading::engine_tools_types::EngineTools;
 use crate::application::services::model::target_file::test::target_file_manifest_mock::TargetFileManifestMock;
-use crate::domain::clock::clock_types::Instant;
-use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
-use crate::infrastructure::parallel::rayon::rayon_infrastructure::RayonInfrastructure;
-
-use crate::entrypoints::cli::cli_root::cli_root_entrypoint::{CliRootEntrypoint, Command};
-
 use crate::configuration::container::app_container::AppContainer;
 use crate::configuration::container::test::app_container_fixture::container;
-
+use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::clock::clock_types::Instant;
+use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
+use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
+use crate::entrypoints::cli::cli_root::cli_root_entrypoint::{CliRootEntrypoint, Command};
+use crate::infrastructure::parallel::rayon::rayon_infrastructure::RayonInfrastructure;
 use crate::test::replay_fixture::ReplayScenario;
 
 /// The late tools of a replay: the draft of `tests/model/draft.manifest.json` for any draft folder, and a GPU mock

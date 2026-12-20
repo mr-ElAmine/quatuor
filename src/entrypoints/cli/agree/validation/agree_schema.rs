@@ -1,8 +1,10 @@
+use std::path::PathBuf;
+
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::settings::agree_settings_types::AgreeSettings;
 use crate::entrypoints::cli::agree::agree_error_code::AGREE_ROWS;
-use std::path::PathBuf;
+
 #[derive(clap::Args)]
 pub struct AgreeSchema {
     #[arg(help = "Folder of the target GGUF shards")]

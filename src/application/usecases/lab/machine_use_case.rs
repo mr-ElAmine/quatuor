@@ -8,15 +8,18 @@ use crate::domain::interface::services::random_service_interface::RandomServiceI
 use crate::domain::kernel::kernel_abi_types::{LabFmaParams, LabStreamParams};
 use crate::domain::kernel::lab_kernel_types::{LabKernel, MachineKernel};
 use crate::domain::lab::lab_types::{ArithmeticPeak, BandwidthPoint, DispatchCost, Fluidity, Timing};
+
 pub struct MachineUseCase<'a> {
     clock: &'a dyn ClockServiceInterface,
     random: &'a dyn RandomServiceInterface,
     console: &'a dyn ConsoleServiceInterface,
 }
+
 impl<'a> MachineUseCase<'a> {
     pub fn new(clock: &'a dyn ClockServiceInterface, random: &'a dyn RandomServiceInterface, console: &'a dyn ConsoleServiceInterface) -> Self {
         Self { clock, random, console }
     }
+
     /// Read bandwidth of the GPU over a buffer of `buffer_bytes`, for several thread grains.
     pub fn bandwidth<A: GpuInfrastructureInterface>(
         &self,

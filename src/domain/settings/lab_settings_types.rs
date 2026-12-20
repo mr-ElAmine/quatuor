@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Family {
     /// One lane per output column, scalar products (1 to 8 rows).
@@ -69,21 +70,26 @@ pub enum Experiment {
         tiles: Option<usize>,
     },
 }
+
 pub struct LabSettings {
     experiment: Experiment,
     journal: PathBuf,
     repeats: usize,
 }
+
 impl LabSettings {
     pub fn new(experiment: Experiment, journal: PathBuf, repeats: usize) -> Self {
         Self { experiment, journal, repeats }
     }
+
     pub fn experiment(&self) -> &Experiment {
         &self.experiment
     }
+
     pub fn journal(&self) -> &std::path::Path {
         &self.journal
     }
+
     pub fn repeats(&self) -> usize {
         self.repeats
     }

@@ -5,12 +5,15 @@
 //! (`ignore_merges`). Qwen4 has no normalizer: unlike Qwen 3.5, its text is not put in NFC. Control and user-defined tokens are found in
 //! the text only when the caller asks for it: message text never becomes a control token.
 
+use std::collections::HashMap;
+
+use fancy_regex::Regex;
+
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::infrastructure::tokenizer_infrastructure_interface::TokenizerInfrastructureInterface;
 use crate::infrastructure::tokenizer::tokenizer_error_code::{TOKENIZER_INVALID_PATTERN, TOKENIZER_SPLIT, TOKENIZER_VOCABULARY};
-use fancy_regex::Regex;
-use std::collections::HashMap;
+
 /// The pre-tokenizer pattern of Qwen 3.5 and Qwen4 (`qwen35` and `qwen4` in llama.cpp).
 const QWEN_SPLIT: &str =
     r"(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";

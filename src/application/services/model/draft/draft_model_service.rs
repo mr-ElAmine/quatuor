@@ -4,6 +4,7 @@ use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::DraftRow;
 use crate::domain::model::model_types::DraftConfig;
+
 pub struct DraftModelService<'a, A: GpuInfrastructureInterface> {
     pub(super) scratch: DraftScratch,
     pub(super) config: DraftConfig,

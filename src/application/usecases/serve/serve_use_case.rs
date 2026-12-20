@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::decoding::decoder::decoder_service::DecoderService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::model::loading::engine_tools_types::EngineTools;
@@ -10,20 +12,20 @@ use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::clock::clock_types::Instant;
 use crate::domain::http::http_types::{RequestHandler, ServerWork};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
-
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
 use crate::domain::interface::services::server_service_interface::ServerServiceInterface;
 use crate::domain::settings::serve_settings_types::ServeSettings;
 use crate::domain::text::chat_types::{Message, Role};
-use std::sync::Arc;
+
 pub struct ServeUseCase<'a> {
     settings: &'a ServeSettings,
     weights: &'a WeightsService,
     clock: Arc<dyn ClockServiceInterface>,
     console: &'a dyn ConsoleServiceInterface,
 }
+
 impl<'a> ServeUseCase<'a> {
     pub fn new(
         settings: &'a ServeSettings,
@@ -33,6 +35,7 @@ impl<'a> ServeUseCase<'a> {
     ) -> Self {
         Self { settings, weights, clock, console }
     }
+
     pub fn execute<O: ModelOpenerServiceInterface>(
         &self,
         mut tools: EngineTools<'_, O>,

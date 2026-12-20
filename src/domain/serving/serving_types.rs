@@ -22,32 +22,41 @@ pub struct Summary {
     first_token: f64,
     ended: f64,
 }
+
 impl Summary {
     pub fn new(finish: Finish, prompt_tokens: usize, reused_tokens: usize, completion_tokens: usize, admitted: f64, first_token: f64, ended: f64) -> Self {
         Self { finish, prompt_tokens, reused_tokens, completion_tokens, admitted, first_token, ended }
     }
+
     pub fn finish(&self) -> Finish {
         self.finish
     }
+
     pub fn prompt_tokens(&self) -> usize {
         self.prompt_tokens
     }
+
     pub fn reused_tokens(&self) -> usize {
         self.reused_tokens
     }
+
     pub fn completion_tokens(&self) -> usize {
         self.completion_tokens
     }
+
     pub fn admitted(&self) -> f64 {
         self.admitted
     }
+
     pub fn first_token(&self) -> f64 {
         self.first_token
     }
+
     pub fn ended(&self) -> f64 {
         self.ended
     }
 }
+
 impl Event {
     /// Takes the longest prefix of `bytes` that is complete UTF-8 text; an invalid sequence is
     /// replaced, an unfinished one stays for the next tokens.

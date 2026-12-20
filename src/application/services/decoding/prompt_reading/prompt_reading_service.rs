@@ -7,6 +7,7 @@ use crate::domain::interface::services::decoder_service_interface::DecoderServic
 pub struct PromptReadingService {
     rows: CycleRows,
 }
+
 impl PromptReadingService {
     pub fn read(&mut self, decoder: &mut impl DecoderServiceInterface, slot: usize, prompt: &[u32], prefetch: bool) -> Result<u32, AppError> {
         let mut next = 0;
@@ -21,6 +22,7 @@ impl PromptReadingService {
         }
         Ok(next)
     }
+
     pub fn chunk_after(len: usize, c: usize) -> std::ops::Range<usize> {
         ((c + 1) * MAX_ROWS).min(len)..((c + 2) * MAX_ROWS).min(len)
     }

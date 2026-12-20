@@ -1,8 +1,9 @@
+use std::sync::Arc;
+
 use crate::application::services::serving::queue::queue_service::QueueService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::app_error::app_error_types::PublicKind;
 use crate::domain::http::http_types::HttpExchangeInterface;
-
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::server_service_interface::ApiRouteInterface;
@@ -14,11 +15,11 @@ use crate::entrypoints::api::routes::models::model_list::model_list_route::Model
 use crate::entrypoints::api::routes::system::health::health_route::HealthRoute;
 use crate::entrypoints::api::validation::api_schema::{ApiJsonSchema, ErrorSchema};
 
-use std::sync::Arc;
 pub struct ApiRootEntrypoint<'a> {
     routes: [Arc<dyn ApiRouteInterface + 'a>; 3],
     console: &'a dyn ConsoleServiceInterface,
 }
+
 impl<'a> ApiRootEntrypoint<'a> {
     const MODEL: &'static str = "qwen4-35b-a3b";
     pub fn new(
@@ -37,11 +38,13 @@ impl<'a> ApiRootEntrypoint<'a> {
             console,
         }
     }
+
     pub fn handle(&self, exchange: &mut dyn HttpExchangeInterface) {
         if let Err(error) = self.respond(exchange) {
             drop(self.console.err_line(&format!("request: {}", error.report_inline())));
         }
     }
+
     fn respond(&self, exchange: &mut dyn HttpExchangeInterface) -> Result<(), AppError> {
         let route = self.routes.iter().find(|r| r.method() == exchange.method() && r.path() == exchange.path());
         let result = match route {

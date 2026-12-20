@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::model::access::model_access_service::ModelAccessService;
 use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
@@ -11,7 +13,7 @@ use crate::domain::interface::services::console_service_interface::ConsoleServic
 use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::settings::agree_settings_types::AgreeSettings;
-use std::sync::Arc;
+
 /// The sums over the rows read.
 #[derive(Default)]
 struct Tally {
@@ -30,6 +32,7 @@ pub struct AgreeUseCase<'a> {
     clock: Arc<dyn ClockServiceInterface>,
     weights: &'a WeightsService,
 }
+
 impl<'a> AgreeUseCase<'a> {
     pub fn new(
         settings: AgreeSettings,
@@ -40,6 +43,7 @@ impl<'a> AgreeUseCase<'a> {
     ) -> Self {
         Self { settings, models, console, clock, weights }
     }
+
     pub fn execute<A: GpuInfrastructureInterface>(&self, adapter: impl FnOnce() -> Result<A, AppError>) -> Result<(), AppError> {
         let args = &self.settings;
         let console = self.console;

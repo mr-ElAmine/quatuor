@@ -40,6 +40,7 @@ pub struct DraftLoaderService<'a> {
     weights: &'a WeightsService,
     target: &'a dyn TargetFileServiceInterface,
 }
+
 impl<'a> DraftLoaderService<'a> {
     pub fn new(weights: &'a WeightsService, target: &'a dyn TargetFileServiceInterface) -> Self {
         Self { weights, target }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::decoding::decoder::decoder_service::DecoderService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::model::draft::draft_loader_service::DraftLoaderService;
@@ -8,7 +10,6 @@ use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuI
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
-use std::sync::Arc;
 
 /// The target and draft load separately so the command can time them in order.
 pub struct ModelLoadingService<'a> {
@@ -18,6 +19,7 @@ pub struct ModelLoadingService<'a> {
     slots: usize,
     context: usize,
 }
+
 impl<'a> ModelLoadingService<'a> {
     pub fn new(
         weights: &'a WeightsService,
@@ -28,6 +30,7 @@ impl<'a> ModelLoadingService<'a> {
     ) -> Self {
         Self { weights, target, clock, slots, context }
     }
+
     pub fn load<A: GpuInfrastructureInterface>(
         &self,
         mut gpu: GpuService<A>,
@@ -38,6 +41,7 @@ impl<'a> ModelLoadingService<'a> {
         let target = TargetLoaderService::new(self.weights).load(&mut gpu, self.target, self.slots, self.context, taps, captures, &mut progress)?;
         Ok(DecoderService::new(gpu, target, Arc::clone(&self.clock)))
     }
+
     pub fn draft<A: GpuInfrastructureInterface>(
         &self,
         decoder: &mut DecoderService<'a, A>,

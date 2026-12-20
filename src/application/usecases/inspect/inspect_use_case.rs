@@ -4,15 +4,18 @@ use crate::domain::files::files_types::FilePath;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::model::model_gguf_types::GgufValue;
 use crate::domain::settings::inspect_settings_types::InspectSettings;
+
 pub struct InspectUseCase<'a> {
     settings: InspectSettings,
     models: ModelAccessService<'a>,
     console: &'a dyn ConsoleServiceInterface,
 }
+
 impl<'a> InspectUseCase<'a> {
     pub fn new(settings: InspectSettings, models: ModelAccessService<'a>, console: &'a dyn ConsoleServiceInterface) -> Self {
         Self { settings, models, console }
     }
+
     pub fn execute(&self) -> Result<(), AppError> {
         let args = &self.settings;
         let console = self.console;

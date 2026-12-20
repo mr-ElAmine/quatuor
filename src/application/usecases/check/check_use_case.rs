@@ -7,16 +7,19 @@ use crate::domain::interface::services::console_service_interface::ConsoleServic
 use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::settings::check_settings_types::CheckSettings;
+
 pub struct CheckUseCase<'a> {
     settings: CheckSettings,
     models: ModelAccessService<'a>,
 
     parallel: &'a dyn ParallelServiceInterface,
 }
+
 impl<'a> CheckUseCase<'a> {
     pub fn new(settings: CheckSettings, models: ModelAccessService<'a>, parallel: &'a dyn ParallelServiceInterface) -> Self {
         Self { settings, models, parallel }
     }
+
     pub fn execute(&self, console: &dyn ConsoleServiceInterface) -> Result<(), AppError> {
         let args = &self.settings;
 

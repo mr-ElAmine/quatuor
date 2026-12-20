@@ -6,6 +6,7 @@ pub enum HttpMethod {
     Post,
     Other,
 }
+
 pub trait HttpExchangeInterface {
     fn method(&self) -> HttpMethod;
     fn path(&self) -> &str;
@@ -16,5 +17,6 @@ pub trait HttpExchangeInterface {
     fn stream_chunk(&mut self, text: &str) -> Result<(), AppError>;
     fn stream_end(&mut self) -> Result<(), AppError>;
 }
+
 pub type RequestHandler<'a> = dyn Fn(&mut dyn HttpExchangeInterface) + Sync + 'a;
 pub type ServerWork<'a> = Box<dyn FnOnce() -> Result<(), AppError> + 'a>;

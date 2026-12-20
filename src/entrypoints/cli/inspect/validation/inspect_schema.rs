@@ -1,5 +1,7 @@
-use crate::domain::settings::inspect_settings_types::InspectSettings;
 use std::path::PathBuf;
+
+use crate::domain::settings::inspect_settings_types::InspectSettings;
+
 #[derive(clap::Args)]
 pub struct InspectSchema {
     #[arg(help = "Folder of the target GGUF shards")]

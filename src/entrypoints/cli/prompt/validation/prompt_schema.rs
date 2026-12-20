@@ -1,6 +1,7 @@
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::settings::prompt_settings_types::PromptSettings;
 use crate::domain::text::chat_types::Effort;
+
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub enum EffortArg {
     Xhigh,
@@ -46,10 +47,12 @@ pub struct DraftCompression {
     #[arg(long)]
     draft_bf16: bool,
 }
+
 impl DraftCompression {
     pub fn vocabulary(&self) -> usize {
         self.draft_vocab
     }
+
     pub fn bf16(&self) -> bool {
         self.draft_bf16
     }

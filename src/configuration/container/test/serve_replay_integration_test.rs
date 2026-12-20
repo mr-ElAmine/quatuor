@@ -1,15 +1,11 @@
-use crate::domain::clock::clock_types::Instant;
-
-use crate::domain::serving::serving_types::Event;
-
-use crate::infrastructure::server::tiny_http::test::client_fixture::with_client;
-
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::usecases::serve::serve_use_case::ServeUseCase;
-use crate::entrypoints::cli::cli_root::cli_root_entrypoint::Command;
-
 use crate::configuration::container::test::command_replay_fixture::CommandReplay;
+use crate::domain::clock::clock_types::Instant;
+use crate::domain::serving::serving_types::Event;
+use crate::entrypoints::cli::cli_root::cli_root_entrypoint::Command;
+use crate::infrastructure::server::tiny_http::test::client_fixture::with_client;
 
 #[test]
 fn scenario_g_serves_v1s_requests_through_the_scheduler() {

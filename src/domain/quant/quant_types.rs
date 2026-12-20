@@ -3,10 +3,10 @@
 //! The arithmetic follows ggml's `dequantize_row_*` (ggml-quants.c; MIT licence, Copyright (c) 2023-2026 The ggml authors; see `THIRD_PARTY_NOTICES.md`) operation
 //! for operation, so the values are bit-identical to llama.cpp's CPU reference.
 
-use crate::domain::kernel::lab_kernel_types::LinearFormat;
 use half::bf16;
 use half::f16;
 
+use crate::domain::kernel::lab_kernel_types::LinearFormat;
 use crate::domain::quant::quant_tables_constants::IQ1S_GRID;
 use crate::domain::quant::quant_tables_constants::IQ2S_GRID;
 use crate::domain::quant::quant_tables_constants::IQ2XS_GRID;

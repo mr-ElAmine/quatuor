@@ -1,3 +1,5 @@
+use arrayvec::ArrayVec;
+
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::decoding::decoding_constants::MAX_BLOCKS;
 use crate::domain::decoding::decoding_types::{CycleRows, CycleTime, Heads};
@@ -5,7 +7,6 @@ use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use arrayvec::ArrayVec;
 
 /// Every request keeps the common prefix and one target token, including when its budget is zero.
 #[derive(Default)]
@@ -16,37 +17,46 @@ pub struct SpeculationService {
     entries: ArrayVec<(usize, usize, usize), MAX_BLOCKS>,
     fresh: ArrayVec<(usize, ArrayVec<u32, D_BLOCK>), MAX_BLOCKS>,
 }
+
 pub struct StepTime {
     draft: f64,
     verify: f64,
     commit: f64,
     cycle: CycleTime,
 }
+
 impl StepTime {
     pub fn draft(&self) -> f64 {
         self.draft
     }
+
     pub fn verify(&self) -> f64 {
         self.verify
     }
+
     pub fn commit(&self) -> f64 {
         self.commit
     }
+
     pub fn cycle(&self) -> CycleTime {
         self.cycle
     }
 }
+
 impl SpeculationService {
     pub fn fresh(&self) -> impl Iterator<Item = (usize, &[u32])> {
         self.fresh.iter().map(|(slot, tokens)| (*slot, tokens.as_slice()))
     }
+
     pub fn rows(&self) -> usize {
         self.rows.len()
     }
+
     pub fn first(&self) -> (&[u32], &[f32]) {
         let (proposal, budget) = &self.proposals[0];
         (&self.fresh[0].1, &proposal.probabilities()[..*budget])
     }
+
     pub fn step(
         &mut self,
         decoder: &mut impl DecoderServiceInterface,

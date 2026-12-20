@@ -1,5 +1,7 @@
-use crate::domain::settings::tokenize_settings_types::TokenizeSettings;
 use std::path::PathBuf;
+
+use crate::domain::settings::tokenize_settings_types::TokenizeSettings;
+
 #[derive(clap::Args)]
 pub struct TokenizeSchema {
     #[arg(help = "Folder of the target GGUF shards")]

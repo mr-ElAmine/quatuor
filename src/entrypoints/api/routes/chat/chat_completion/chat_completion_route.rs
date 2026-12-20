@@ -5,7 +5,6 @@ use crate::domain::app_error::app_error_extension::PublicExecution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::app_error::app_error_types::PublicKind;
 use crate::domain::http::http_types::{HttpExchangeInterface, HttpMethod};
-
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::server_service_interface::ApiRouteInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
@@ -24,6 +23,7 @@ pub struct ChatCompletionRoute<'a> {
     clock: &'a dyn ClockServiceInterface,
     jobs: QueueService,
 }
+
 impl<'a> ChatCompletionRoute<'a> {
     const MAX_BODY: usize = 8 << 20;
     pub fn new(
@@ -35,6 +35,7 @@ impl<'a> ChatCompletionRoute<'a> {
     ) -> Self {
         Self { model, settings, tokenizer, clock, jobs }
     }
+
     fn prepare(&self, body: &[u8]) -> Result<(Vec<u32>, usize, usize, bool), AppError> {
         if body.len() > Self::MAX_BODY {
             return Err(AppError::new(API_INVALID, format!("the body exceeds {} bytes", Self::MAX_BODY)));
@@ -44,9 +45,11 @@ impl<'a> ChatCompletionRoute<'a> {
         let head = ChatTemplateService::head(self.tokenizer, &messages, effort)?;
         Ok((prompt, head, limit, stream))
     }
+
     fn identity(&self) -> (String, u64) {
         (format!("chatcmpl-{:x}", self.clock.unix_nanos()), self.clock.unix_seconds())
     }
+
     fn complete(&self, exchange: &mut dyn HttpExchangeInterface, events: EventStream) -> Result<(), AppError> {
         let mut text = String::new();
         for event in events {
@@ -62,6 +65,7 @@ impl<'a> ChatCompletionRoute<'a> {
         }
         Err(EventStream::dropped())
     }
+
     fn stream(&self, exchange: &mut dyn HttpExchangeInterface, events: EventStream) -> Result<(), AppError> {
         exchange.stream_start()?;
         let (id, created) = self.identity();
@@ -85,13 +89,16 @@ impl<'a> ChatCompletionRoute<'a> {
         exchange.stream_end()
     }
 }
+
 impl ApiRouteInterface for ChatCompletionRoute<'_> {
     fn method(&self) -> HttpMethod {
         HttpMethod::Post
     }
+
     fn path(&self) -> &'static str {
         "/v1/chat/completions"
     }
+
     fn handle(&self, exchange: &mut dyn HttpExchangeInterface) -> Result<(), AppError> {
         let body = exchange.read_body(Self::MAX_BODY)?;
         let (prompt, head, limit, stream) = self.prepare(&body).or_public(PublicKind::InvalidRequest)?;

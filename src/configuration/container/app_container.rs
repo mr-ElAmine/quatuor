@@ -1,3 +1,7 @@
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
 use crate::application::services::infrastructure::clock::clock_service::ClockService;
 use crate::application::services::infrastructure::console::console_service::ConsoleService;
 use crate::application::services::infrastructure::files::files_service::FilesService;
@@ -53,9 +57,6 @@ use crate::infrastructure::random::rand::rand_infrastructure::RandInfrastructure
 use crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure;
 use crate::infrastructure::tensor_file::safetensors::safetensors_infrastructure::SafetensorsInfrastructure;
 use crate::infrastructure::tokenizer::byte_bpe::byte_bpe_infrastructure::ByteBpeInfrastructure;
-use std::path::Path;
-use std::process::ExitCode;
-use std::sync::Arc;
 
 /// The composition root: it builds each tool once and hands it to its consumers.
 pub struct AppContainer {
@@ -83,6 +84,7 @@ impl AppContainer {
         let server = Arc::new(ServerService::new(Arc::new(TinyHttpInfrastructure)));
         Self::new(clock, files, gguf, tensor_files, server, parallel, console)
     }
+
     pub fn new(
         clock: Arc<dyn ClockServiceInterface>,
         files: Arc<dyn FilesServiceInterface>,
@@ -102,15 +104,19 @@ impl AppContainer {
             ByteBpeInfrastructure::new(vocabulary.model(), vocabulary.pre(), vocabulary.tokens(), vocabulary.types(), vocabulary.merges(), vocabulary.eos())?;
         Ok(TokenizerService::new(adapter))
     }
+
     pub fn journal(&self) -> JournalService<'_> {
         JournalService::new(&*self.clock, &*self.files)
     }
+
     pub fn server(&self) -> &dyn ServerServiceInterface {
         &*self.server
     }
+
     pub fn console(&self) -> &dyn ConsoleServiceInterface {
         &*self.console
     }
+
     /// The clock, for the engine's profile.
     pub fn clock(&self) -> Arc<dyn ClockServiceInterface> {
         Arc::clone(&self.clock)
@@ -119,6 +125,7 @@ impl AppContainer {
     pub fn parallel(&self) -> &dyn ParallelServiceInterface {
         &*self.parallel
     }
+
     pub fn weights(&self) -> &WeightsService {
         &self.weights
     }
@@ -126,6 +133,7 @@ impl AppContainer {
     pub fn models(&self) -> ModelAccessService<'_> {
         ModelAccessService::new(&*self.gguf, &self.model_config, &*self.tensor_files, &*self.files, Self::tokenizer)
     }
+
     /// The draft's folder `dir`: its config.json and its safetensors file, `Q8_0` where V1 quantizes with `quantize`.
     pub fn draft_file(&self, dir: &Path, quantize: bool) -> Result<DraftFileService, AppError> {
         DraftFileService::open(self.files.as_ref(), self.tensor_files.as_ref(), &FilePath::new(dir.to_path_buf()), quantize)
@@ -145,6 +153,7 @@ impl AppContainer {
         let (file, tokenizer) = self.models().open(settings.target())?;
         Ok((recorder, file, tokenizer))
     }
+
     /// Connects the selected command to the services it needs. Each arm keeps the opening order of V1.
     pub fn execute(&self, command: Command) -> Result<(), AppError> {
         match command {
@@ -187,6 +196,7 @@ impl AppContainer {
             }
         }
     }
+
     /// The exit code of a command: 0, or 1 after its error report on stderr.
     pub fn exit_code(console: &dyn ConsoleServiceInterface, result: Result<(), AppError>) -> ExitCode {
         let Err(error) = result else {
@@ -198,6 +208,7 @@ impl AppContainer {
         }
     }
 }
+
 impl ModelOpenerServiceInterface for AppContainer {
     type Adapter = Objc2MetalInfrastructure;
 

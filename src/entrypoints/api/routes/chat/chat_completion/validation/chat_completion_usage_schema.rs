@@ -1,5 +1,7 @@
-use crate::domain::serving::serving_types::{Finish, Summary};
 use serde::Serialize;
+
+use crate::domain::serving::serving_types::{Finish, Summary};
+
 #[derive(Serialize)]
 pub struct ChatCompletionUsageSchema {
     completion_tokens: usize,
@@ -8,10 +10,12 @@ pub struct ChatCompletionUsageSchema {
     timings: Timings,
     total_tokens: usize,
 }
+
 #[derive(Serialize)]
 struct Details {
     cached_tokens: usize,
 }
+
 #[derive(Serialize)]
 struct Timings {
     first_token: f64,
@@ -19,6 +23,7 @@ struct Timings {
     tokens_per_second: f64,
     total: f64,
 }
+
 impl ChatCompletionUsageSchema {
     pub fn new(summary: &Summary) -> Self {
         let first_token = summary.first_token();
@@ -34,6 +39,7 @@ impl ChatCompletionUsageSchema {
             total_tokens: prompt_tokens + completion_tokens,
         }
     }
+
     pub fn reason(summary: &Summary) -> &'static str {
         match summary.finish() {
             Finish::Stop => "stop",

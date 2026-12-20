@@ -1,4 +1,5 @@
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+
 /// The draft's head keeps the tokens below this id, and the control and user-defined tokens (V1's `--draft-vocab`).
 pub const DRAFT_VOCAB: usize = 65_536;
 
@@ -32,6 +33,7 @@ pub const GDN_THREADS: usize = 512;
 
 /// The positions a row attends split into at most `ATT_CHUNKS` chunks, in whole steps of 32.
 pub const ATT_STEP: usize = 32;
+
 /// The SIMD groups `qsa_attend` aims at, one per chunk of a row and a key head: a cycle of
 /// many rows splits their positions in fewer chunks (measured best at 1024 rows: 2 chunks).
 pub const ATT_SIMD_GROUPS: usize = 4096;

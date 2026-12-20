@@ -11,6 +11,7 @@ fn closing_the_inbox_stops_submissions() {
     let Err(error) = jobs.submit(vec![7], 0, 1, Instant::new(0.0)) else { panic!("a closed queue accepted a job") };
     assert_eq!(error.code(), QUEUE_CLOSED);
 }
+
 #[test]
 fn dropping_a_job_ends_its_stream_after_pending_events() {
     let (jobs, inbox) = QueueService::open();

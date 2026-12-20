@@ -19,15 +19,19 @@ impl ConsoleServiceInterface for ConsoleService {
     fn err_line(&self, text: &str) -> Result<(), AppError> {
         self.adapter.write_err(&format!("{text}\n"))
     }
+
     fn out(&self, text: &str) -> Result<(), AppError> {
         self.adapter.write_out(text)
     }
+
     fn err(&self, text: &str) -> Result<(), AppError> {
         self.adapter.write_err(text)
     }
+
     fn flush_out(&self) -> Result<(), AppError> {
         self.adapter.flush_out()
     }
+
     fn out_line(&self, text: &str) -> Result<(), AppError> {
         self.out(&format!("{text}\n"))
     }

@@ -1,5 +1,7 @@
-use crate::domain::decoding::decoding_types::CycleTime;
 use serde::Serialize;
+
+use crate::domain::decoding::decoding_types::CycleTime;
+
 #[derive(Serialize)]
 pub struct SpeculativePoint {
     streams: usize,
@@ -60,9 +62,11 @@ impl SpeculativePoint {
             commit_milliseconds: per(keeping),
         }
     }
+
     pub fn cycles(&self) -> usize {
         self.cycles
     }
+
     pub fn report(&self) -> String {
         format!(
             "{} streams, threshold {}: {:6.1} tok/s in all, {:5.1} per stream; per stream and cycle {:.2} tokens for {:.2} rows; per cycle: draft {:.1} ms, verify {:.1} ms (GPU {:.1}, inputs {:.1}), commit {:.1} ms",
@@ -80,6 +84,7 @@ impl SpeculativePoint {
         )
     }
 }
+
 impl Point {
     pub fn new(streams: usize, precision: (bool, bool), tokens: usize, seconds: f64, total: CycleTime) -> Self {
         let cycles = tokens as f64;
@@ -95,6 +100,7 @@ impl Point {
             inputs_milliseconds: total.inputs() * 1e3 / cycles,
         }
     }
+
     pub fn report(&self) -> String {
         let streams = self.streams;
         format!(

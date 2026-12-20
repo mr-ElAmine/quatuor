@@ -3,9 +3,8 @@ use rstest::rstest;
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::usecases::run::run_use_case::RunUseCase;
-use crate::entrypoints::cli::cli_root::cli_root_entrypoint::Command;
-
 use crate::configuration::container::test::command_replay_fixture::CommandReplay;
+use crate::entrypoints::cli::cli_root::cli_root_entrypoint::Command;
 
 /// Replays scenario `name` through the body of `run`, with a clock that expects `now` and `seconds_since` so many
 /// times in the body, and once and three times in each cycle of the target, which times its inputs, its encoding and

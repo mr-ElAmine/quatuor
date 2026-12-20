@@ -28,6 +28,7 @@ pub struct DraftLayerWeights {
     pub(super) q_norm: usize,
     pub(super) k_norm: usize,
 }
+
 pub struct DraftWeights<A: GpuInfrastructureInterface> {
     pub(super) codes: A::Buffer,
     pub(super) scales: A::Buffer,
@@ -39,13 +40,16 @@ pub struct DraftWeights<A: GpuInfrastructureInterface> {
     pub(super) hidden_norm: usize,
     pub(super) norm: usize,
 }
+
 impl<A: GpuInfrastructureInterface> DraftWeights<A> {
     pub(super) fn vector(&self, offset: usize) -> Bind<'_, A::Buffer> {
         Bind::new(&self.vectors, offset)
     }
+
     pub(super) fn matrix(&self, weight: DraftMatrix) -> LinearMatrix<'_, A::Buffer> {
         LinearMatrix::new(weight.handle, &self.codes, &self.scales, weight.part)
     }
+
     pub(super) fn bytes(&self, gpu: &GpuService<A>) -> usize {
         [&self.codes, &self.scales, &self.vectors].into_iter().map(|arena| gpu.buffer_length(arena)).sum()
     }

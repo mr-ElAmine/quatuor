@@ -1,14 +1,12 @@
-use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::application::services::journal::validation::journal_schema::JournalSchema;
-use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
-use crate::application::services::model::target_file::target_file_service::TargetFileService;
-use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
-use crate::domain::lab::lab_types::ProductPoint;
 use std::sync::Arc;
 
 use crate::application::services::decoding::decoder::decoder_service::DecoderService;
+use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::journal::journal_service::JournalService;
+use crate::application::services::journal::validation::journal_schema::JournalSchema;
 use crate::application::services::model::access::model_access_service::ModelAccessService;
+use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
+use crate::application::services::model::target_file::target_file_service::TargetFileService;
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::usecases::lab::column_use_case::ColumnUseCase;
 use crate::application::usecases::lab::lab_error_code::{LAB_SHAPE, LAB_SHORT_TEXT};
@@ -23,8 +21,11 @@ use crate::domain::interface::services::clock_service_interface::ClockServiceInt
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::domain::interface::services::random_service_interface::RandomServiceInterface;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
+use crate::domain::lab::lab_types::ProductPoint;
 use crate::domain::lab::lab_types::SnapshotPoint;
 use crate::domain::settings::lab_settings_types::{Experiment, LabSettings};
+
 pub struct LabUseCase<'a> {
     settings: LabSettings,
     models: ModelAccessService<'a>,
@@ -34,6 +35,7 @@ pub struct LabUseCase<'a> {
     journal: JournalService<'a>,
     random: &'a dyn RandomServiceInterface,
 }
+
 impl<'a> LabUseCase<'a> {
     pub fn new(
         settings: LabSettings,
@@ -46,6 +48,7 @@ impl<'a> LabUseCase<'a> {
     ) -> Self {
         Self { settings, models, console, clock, weights, journal, random }
     }
+
     pub fn execute<A: GpuInfrastructureInterface>(&self, mut gpu: GpuService<A>) -> Result<(), AppError> {
         let args = &self.settings;
         let machine = MachineUseCase::new(self.clock.as_ref(), self.random, self.console);
@@ -182,6 +185,7 @@ impl<'a> LabUseCase<'a> {
         }
         Ok(())
     }
+
     fn decoder<'b, A: GpuInfrastructureInterface>(
         &'b self,
         gpu: GpuService<A>,
@@ -196,6 +200,7 @@ impl<'a> LabUseCase<'a> {
         engine.set_half_dense(half_dense);
         Ok(engine)
     }
+
     fn device<A: GpuInfrastructureInterface>(&self, gpu: &mut GpuService<A>) -> Result<(), AppError> {
         let info = gpu.device();
         self.console.out_line(&format!(
@@ -210,6 +215,7 @@ impl<'a> LabUseCase<'a> {
         self.console.out_line(&format!("lane -> first element (row, column): {map:?}"))?;
         Ok(())
     }
+
     /// Reads `head` in slot 0 and snapshots it, then reads `tail` after it; restores the
     /// snapshot in slot 1, then in slot 0 without its KV rows, and reads `tail` again each time.
     fn snapshot<A: GpuInfrastructureInterface>(&self, engine: &mut DecoderService<'_, A>, head: &[u32], tail: &[u32]) -> Result<SnapshotPoint, AppError> {

@@ -1,4 +1,3 @@
-use crate::test::fixed_clock_mock::FixedClock;
 use std::collections::BTreeMap;
 
 use crate::application::services::infrastructure::console::test::console_mock::MockConsoleService;
@@ -9,6 +8,7 @@ use crate::domain::settings::serve_settings_types::ServerSettings;
 use crate::domain::text::chat_types::Effort;
 use crate::entrypoints::api::api_root::api_root_entrypoint::ApiRootEntrypoint;
 use crate::entrypoints::api::test::exchange_mock::MockExchange;
+use crate::test::fixed_clock_mock::FixedClock;
 
 #[test]
 fn only_public_messages_reach_the_client() {

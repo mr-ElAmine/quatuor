@@ -18,6 +18,7 @@ impl ParallelInfrastructureInterface for RayonInfrastructure {
     fn map_indexed(&self, indices: std::ops::Range<usize>, work: &(dyn Fn(usize) -> Result<Vec<f32>, AppError> + Sync)) -> Result<Vec<Vec<f32>>, AppError> {
         indices.into_par_iter().map(work).collect()
     }
+
     fn for_each_disjoint<'v>(
         &self,
         jobs: Vec<(&'v mut [u32], &'v mut [u16])>,

@@ -1,4 +1,3 @@
-use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -14,6 +13,7 @@ use crate::application::services::model::weights::weights_types::WeightLayout;
 use crate::application::services::model::weights::weights_types::WeightMatrix;
 use crate::application::services::model::weights::weights_types::WeightSource;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
 use crate::domain::model::model_types::TensorRef;

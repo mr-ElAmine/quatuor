@@ -81,6 +81,7 @@ impl LinearTile {
         }
     }
 }
+
 impl LabKernel {
     /// The lab kernels: the length of the lab pipeline table.
     pub const COUNT: usize = Self::COLUMN_MMA + FragFormat::COUNT * FragTile::COUNT;

@@ -1,8 +1,10 @@
+use std::path::PathBuf;
+
 use crate::domain::settings::bench_settings_types::BenchSettings;
 use crate::domain::settings::bench_settings_types::BenchVariations;
 use crate::domain::settings::engine_settings_types::EngineSettings;
 use crate::entrypoints::cli::prompt::validation::prompt_schema::DraftCompression;
-use std::path::PathBuf;
+
 #[derive(clap::Args)]
 pub struct BenchSchema {
     #[arg(help = "Folder of the target GGUF shards")]
@@ -47,17 +49,20 @@ pub struct BenchSchema {
     #[arg(long)]
     record: Option<PathBuf>,
 }
+
 #[derive(Clone)]
 struct SkipLabels {
     text: String,
     labels: Vec<String>,
 }
+
 #[derive(clap::Parser)]
 #[command(disable_help_flag = true)]
 struct Labels {
     #[arg(value_delimiter = '|', allow_hyphen_values = true)]
     values: Vec<String>,
 }
+
 impl std::str::FromStr for SkipLabels {
     type Err = clap::Error;
     fn from_str(text: &str) -> Result<Self, Self::Err> {
@@ -66,6 +71,7 @@ impl std::str::FromStr for SkipLabels {
         Ok(Self { text: text.to_owned(), labels })
     }
 }
+
 impl BenchSchema {
     pub fn into_settings(self) -> BenchSettings {
         BenchSettings::new(

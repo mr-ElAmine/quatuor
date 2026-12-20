@@ -216,7 +216,7 @@ impl TargetFileServiceInterface for TargetFileService {
             let size = tensor.range().len() / tensor.rows().max(1);
             let start = tensor.range().start.saturating_add(row.saturating_mul(size));
             let shard = shards.get(tensor.shard()).or_fail(TARGET_FILE_TENSOR_INVALID, || format!("tensor {} lies in no shard", tensor.name()))?;
-            // V1 dropped a refused advice (departure 6): it now fails with the mmap tool's code.
+            // Propagate a refused prefetch with the mmap service's error code.
             shard.will_need(start..start.saturating_add(size))?;
         }
         Ok(())

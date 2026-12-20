@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::model::access::model_access_service::ModelAccessService;
 use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
 use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
@@ -8,7 +10,7 @@ use crate::domain::interface::services::console_service_interface::ConsoleServic
 use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::settings::reference_settings_types::ReferenceSettings;
-use std::sync::Arc;
+
 pub struct ReferenceUseCase<'a> {
     settings: ReferenceSettings,
     models: ModelAccessService<'a>,
@@ -16,6 +18,7 @@ pub struct ReferenceUseCase<'a> {
     parallel: &'a dyn ParallelServiceInterface,
     clock: Arc<dyn ClockServiceInterface>,
 }
+
 impl<'a> ReferenceUseCase<'a> {
     pub fn new(
         settings: ReferenceSettings,
@@ -26,6 +29,7 @@ impl<'a> ReferenceUseCase<'a> {
     ) -> Self {
         Self { settings, models, console, parallel, clock }
     }
+
     pub fn execute(&self) -> Result<(), AppError> {
         let args = &self.settings;
         let console = self.console;

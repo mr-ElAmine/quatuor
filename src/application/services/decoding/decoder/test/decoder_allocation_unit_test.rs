@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::decoding::speculation::speculation_service::SpeculationService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::test::gpu_replay_mock::GpuReplayMock;
@@ -10,7 +12,6 @@ use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::test::fixed_clock_mock::FixedClock;
-use std::sync::Arc;
 
 #[test]
 fn ten_warm_steps_with_four_full_draft_blocks_allocate_nothing() {

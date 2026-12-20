@@ -1,6 +1,8 @@
+use std::path::Path;
+
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
-use std::path::Path;
+
 /// The tools V1 makes later, each where V1 makes it: the draft folder's files, then the GPU.
 pub trait ModelOpenerServiceInterface {
     type Adapter;

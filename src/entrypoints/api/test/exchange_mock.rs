@@ -1,7 +1,8 @@
+use mockall::mock;
+
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::http::http_types::{HttpExchangeInterface, HttpMethod};
 
-use mockall::mock;
 type Written = Result<(), AppError>;
 type ReadBody = Result<Vec<u8>, AppError>;
 mock! {

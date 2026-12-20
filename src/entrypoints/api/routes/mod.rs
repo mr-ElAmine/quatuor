@@ -1,5 +1,3 @@
 pub mod chat;
-
-pub mod system;
-
 pub mod models;
+pub mod system;

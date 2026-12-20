@@ -12,6 +12,7 @@ use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
 use crate::domain::model::model_types::{ModelConfig, TensorRef};
+
 impl ReferenceModelService<'_> {
     fn dot(a: &[f32], b: &[f32]) -> f32 {
         let mut acc = [0f32; 8];
@@ -42,6 +43,7 @@ impl ReferenceModelService<'_> {
         1.0 / (mean + eps).sqrt()
     }
 }
+
 /// A matrix of the GGUF: `rows` outputs of `cols` inputs, starting at row `first` (one expert
 /// of an expert tensor is a range of its rows).
 #[derive(Clone, Copy)]
@@ -162,6 +164,7 @@ impl<'a> ReferenceModelService<'a> {
     pub fn taps(&self) -> &[f32] {
         &self.taps.values
     }
+
     fn matrix(&self, name: &str) -> Result<Matrix<'a>, AppError> {
         let info = self.gguf.tensor(name)?;
         Ok(Matrix { parallel: self.parallel, info, bytes: self.gguf.bytes(info)?, rows: info.rows() })

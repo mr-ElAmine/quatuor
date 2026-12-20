@@ -1,7 +1,9 @@
+use serde::Serialize;
+
 use crate::application::services::journal::journal_error_code::JOURNAL_ENCODE;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
-use serde::Serialize;
+
 #[derive(Serialize)]
 pub struct JournalSchema<'a, T: Serialize> {
     unix_time: u64,

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::application::services::decoding::decoder::decoder_service::DecoderService;
 use crate::application::services::decoding::prompt_reading::prompt_reading_service::PromptReadingService;
 use crate::application::services::decoding::speculation::speculation_service::SpeculationService;
@@ -24,7 +26,6 @@ use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::domain::settings::bench_settings_types::BenchSettings;
 use crate::domain::text::chat_types::{Effort, Message, Role};
 
-use std::sync::Arc;
 pub const TASKS: [&str; 16] = [
     "Write a Python function that reverses the words of a sentence.",
     "Explain what a Rust lifetime is in two sentences.",
@@ -51,6 +52,7 @@ pub struct BenchUseCase<'a> {
     console: &'a dyn ConsoleServiceInterface,
     journal: JournalService<'a>,
 }
+
 impl<'a> BenchUseCase<'a> {
     pub fn new(
         settings: BenchSettings,
@@ -61,6 +63,7 @@ impl<'a> BenchUseCase<'a> {
     ) -> Self {
         Self { settings, weights, clock, console, journal }
     }
+
     fn read(engine: &mut impl DecoderServiceInterface, prompts: &[Vec<u32>], streams: usize, speculative: bool) -> Result<Vec<u32>, AppError> {
         let mut next = vec![0; streams];
         let mut reader = PromptReadingService::default();
@@ -73,6 +76,7 @@ impl<'a> BenchUseCase<'a> {
         }
         Ok(next)
     }
+
     fn plain<A: GpuInfrastructureInterface>(
         engine: &mut DecoderService<'_, A>,
         clock: &dyn ClockServiceInterface,

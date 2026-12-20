@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use crate::domain::settings::lab_settings_types::LabSettings;
 use crate::domain::settings::lab_settings_types::{Experiment, Family as LabFamily, Variant as LabVariant};
-use std::path::PathBuf;
+
 #[derive(clap::Args)]
 pub struct LabSchema {
     #[command(subcommand)]
@@ -169,6 +171,7 @@ impl From<Family> for LabFamily {
         }
     }
 }
+
 impl From<Variant> for LabVariant {
     fn from(value: Variant) -> Self {
         match value {

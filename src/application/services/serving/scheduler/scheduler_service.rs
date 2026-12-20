@@ -29,8 +29,10 @@ use crate::domain::interface::services::decoder_service_interface::DecoderServic
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::domain::serving::serving_types::{Event, Finish, Summary};
+
 /// Head snapshots kept, the least recently used dropped first.
 const HEADS: usize = 4;
+
 enum Phase {
     /// The prompt's first `read` tokens are in the slot.
     Reading { read: usize },

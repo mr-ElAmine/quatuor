@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::decoding::decoding_constants::{DRAFT_VOCAB, VERIFY_ROWS};
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
@@ -5,7 +7,7 @@ use crate::domain::settings::serve_settings_types::ServeSettings;
 use crate::domain::settings::serve_settings_types::ServerSettings;
 use crate::entrypoints::cli::prompt::validation::prompt_schema::EffortArg;
 use crate::entrypoints::cli::serve::serve_error_code::SERVE_SLOTS;
-use std::path::PathBuf;
+
 #[derive(clap::Args)]
 pub struct ServeSchema {
     #[arg(help = "Folder of the target GGUF shards")]

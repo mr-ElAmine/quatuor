@@ -1,9 +1,11 @@
+use std::path::PathBuf;
+
 use crate::domain::settings::engine_settings_types::EngineSettings;
 use crate::domain::settings::run_settings_types::RunChecks;
 use crate::domain::settings::run_settings_types::RunSettings;
 use crate::entrypoints::cli::prompt::validation::prompt_schema::DraftCompression;
 use crate::entrypoints::cli::prompt::validation::prompt_schema::PromptArgs;
-use std::path::PathBuf;
+
 #[derive(clap::Args)]
 pub struct RunSchema {
     #[arg(help = "Folder of the target GGUF shards")]
@@ -45,6 +47,7 @@ pub struct RunSchema {
     #[arg(long)]
     record: Option<PathBuf>,
 }
+
 #[derive(clap::Args)]
 struct Diagnostics {
     #[arg(help = "Compare each layer of the prompt's last row, the final hidden state and the greedy tokens with the CPU reference")]
@@ -60,6 +63,7 @@ struct Diagnostics {
     #[arg(long)]
     routes: bool,
 }
+
 impl RunSchema {
     pub fn into_settings(self) -> RunSettings {
         RunSettings::new(
