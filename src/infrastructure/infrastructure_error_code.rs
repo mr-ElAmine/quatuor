@@ -6,9 +6,11 @@ use crate::infrastructure::gpu::gpu_error_code;
 use crate::infrastructure::mmap::mmap_error_code;
 use crate::infrastructure::server::server_error_code;
 use crate::infrastructure::tensor_file::tensor_file_error_code;
+use crate::infrastructure::tokenizer::tokenizer_error_code;
 
 /// The codes of every owner of this layer.
 pub const OWNERS: &[&[ErrorCode]] = &[
+    tokenizer_error_code::ALL,
     server_error_code::ALL,
     console_error_code::ALL,
     files_error_code::ALL,

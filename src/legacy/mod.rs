@@ -9,4 +9,3 @@ mod model;
 
 #[cfg(test)]
 mod test;
-mod text;

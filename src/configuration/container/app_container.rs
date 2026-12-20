@@ -1,5 +1,8 @@
 use crate::application::services::infrastructure::server::server_service::ServerService;
+use crate::application::services::infrastructure::tokenizer::tokenizer_service::TokenizerService;
+use crate::domain::model::model_vocabulary_types::TokenizerVocabulary;
 use crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure;
+use crate::infrastructure::tokenizer::byte_bpe::byte_bpe_infrastructure::ByteBpeInfrastructure;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -45,6 +48,11 @@ impl AppContainer {
         Self { console: console.clone(), legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, server, parallel, console) }
     }
 
+    pub fn tokenizer(vocabulary: &TokenizerVocabulary) -> Result<TokenizerService, AppError> {
+        let adapter =
+            ByteBpeInfrastructure::new(vocabulary.model(), vocabulary.pre(), vocabulary.tokens(), vocabulary.types(), vocabulary.merges(), vocabulary.eos())?;
+        Ok(TokenizerService::new(adapter))
+    }
     pub fn console(&self) -> &dyn ConsoleServiceInterface {
         self.console.as_ref()
     }

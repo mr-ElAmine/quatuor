@@ -1,6 +1,7 @@
 //! `quatuor reference`: greedy generation with the CPU reference forward pass.
 
 use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -10,9 +11,9 @@ use anyhow::Result;
 use crate::entrypoints::cli::prompt::validation::prompt_schema::PromptArgs;
 
 use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
+use crate::configuration::container::app_container::AppContainer;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -30,11 +31,11 @@ pub struct Args {
 
 pub fn run(args: Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
+    let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
     let prompt = ChatTemplateService::tokens(&tokenizer, &args.prompt.into_settings()).legacy()?;
     eprintln!("prompt: {} tokens", prompt.len());
     let mut model = ReferenceModelService::new(gguf.file(), shim.parallel(), Vec::new());
-    let stops = [tokenizer.eos, ChatTemplateService::token(&tokenizer, "<|endoftext|>").legacy()?];
+    let stops = [tokenizer.eos(), ChatTemplateService::token(&tokenizer, "<|endoftext|>").legacy()?];
     let started = Instant::now();
     let mut last = started;
     let mut steps = Vec::new();

@@ -1,15 +1,16 @@
 //! `quatuor tokenize`: the tokens of a text, or of a one-message conversation.
 
 use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::legacy::legacy_shim::LegacyResult;
 use std::path::PathBuf;
 
 use anyhow::Result;
 
+use crate::configuration::container::app_container::AppContainer;
 use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -27,11 +28,11 @@ pub struct Args {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
+    let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
     let tokens = if args.chat {
         ChatTemplateService::prompt(&tokenizer, &[Message::new(Role::User, args.text.clone())], Effort::default()).legacy()?
     } else {
-        tokenizer.encode(&args.text, args.special)?
+        tokenizer.encode(&args.text, args.special).legacy()?
     };
     println!("{}", serde_json::to_string(&tokens)?);
     let pieces: Vec<String> = tokens.iter().map(|&t| String::from_utf8_lossy(&tokenizer.decode(&[t], true)).into_owned()).collect();

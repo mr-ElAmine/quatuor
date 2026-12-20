@@ -1,6 +1,6 @@
+use crate::test::digest_fixture::digest_hex;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::fmt::Write;
 
 use serde_json::Value;
 use sha2::Digest;
@@ -194,11 +194,7 @@ impl ReplayScenario {
             hasher.update(line.as_bytes());
             hasher.update(b"\n");
         }
-        let mut hash = String::new();
-        for byte in hasher.finalize() {
-            write!(hash, "{byte:02x}").unwrap();
-        }
-        hash
+        digest_hex(hasher)
     }
 
     /// The token lines, read as JSON.

@@ -8,3 +8,5 @@ pub mod parallel_infrastructure_interface;
 pub mod tensor_file_infrastructure_interface;
 
 pub mod server_infrastructure_interface;
+
+pub mod tokenizer_infrastructure_interface;

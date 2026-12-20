@@ -1,6 +1,7 @@
 //! `quatuor lab`: run the micro-benchmarks of the kernel laboratory.
 
 use crate::application::services::journal::validation::journal_schema::JournalSchema;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -8,6 +9,7 @@ use anyhow::Result;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
+use crate::configuration::container::app_container::AppContainer;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::decoding::decoding_types::Heads;
 use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
@@ -16,7 +18,6 @@ use crate::legacy::lab::{column, linear, machine, snapshot};
 use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -203,8 +204,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         Experiment::Snapshot { target, text, head, tail } => {
             let gguf = Gguf::open_dir(shim, target)?;
-            let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
-            let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
+            let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
+            let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false).legacy()?;
             anyhow::ensure!(tokens.len() >= head + tail, "{} has {} tokens, fewer than --head plus --tail", text.display(), tokens.len());
             let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 2, (head + tail).next_multiple_of(256));
             let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
@@ -216,8 +217,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         Experiment::Indexer { target, text, tokens, rows } => {
             let gguf = Gguf::open_dir(shim, target)?;
-            let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
-            let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
+            let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
+            let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false).legacy()?;
             anyhow::ensure!(ids.len() >= *tokens, "{} has {} tokens, fewer than --tokens", text.display(), ids.len());
             ids.truncate(*tokens);
             let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 1, tokens.next_multiple_of(256));
@@ -235,8 +236,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         Experiment::Top { target, text, rows, count, dump, float_dense } => {
             let gguf = Gguf::open_dir(shim, target)?;
-            let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
-            let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
+            let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
+            let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false).legacy()?;
             let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 1, (ids.len() + 1).next_multiple_of(256));
             let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
             engine.set_half_experts(true);

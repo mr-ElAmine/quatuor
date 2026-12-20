@@ -10,3 +10,5 @@ pub mod parallel;
 pub mod tensor_file;
 
 pub mod server;
+
+pub mod tokenizer;

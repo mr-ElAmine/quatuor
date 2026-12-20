@@ -5,16 +5,12 @@
 //! (`ignore_merges`). Qwen4 has no normalizer: unlike Qwen 3.5, its text is not put in NFC. Control and user-defined tokens are found in
 //! the text only when the caller asks for it: message text never becomes a control token.
 
-use std::collections::HashMap;
-
-use anyhow::{Context, Result, ensure};
-use fancy_regex::Regex;
-
+use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
-use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
-use crate::domain::model::model_vocabulary_types::TokenizerVocabulary;
-use crate::legacy::legacy_shim::LegacyShim;
-
+use crate::domain::interface::infrastructure::tokenizer_infrastructure_interface::TokenizerInfrastructureInterface;
+use crate::infrastructure::tokenizer::tokenizer_error_code::{TOKENIZER_INVALID_PATTERN, TOKENIZER_SPLIT, TOKENIZER_VOCABULARY};
+use fancy_regex::Regex;
+use std::collections::HashMap;
 /// The pre-tokenizer pattern of Qwen 3.5 and Qwen4 (`qwen35` and `qwen4` in llama.cpp).
 const QWEN_SPLIT: &str =
     r"(?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
@@ -23,7 +19,7 @@ const QWEN_SPLIT: &str =
 const TYPE_CONTROL: u64 = 3;
 const TYPE_USER_DEFINED: u64 = 4;
 
-pub struct Tokenizer {
+pub struct ByteBpeInfrastructure {
     /// Byte-alphabet string of each token, to its id.
     ids: HashMap<String, u32>,
     /// The bytes each token stands for.
@@ -38,37 +34,39 @@ pub struct Tokenizer {
     specials: Vec<(String, u32)>,
     split: Regex,
     byte_char: [char; 256],
-    pub eos: u32,
+    eos: u32,
 }
 
-/// GPT-2's map of the 256 bytes to printable characters.
-fn byte_chars() -> [char; 256] {
-    let mut map = ['\0'; 256];
-    let mut extra = 0;
-    for b in 0..256u32 {
-        let printable = (33..=126).contains(&b) || (161..=172).contains(&b) || (174..=255).contains(&b);
-        let code = if printable {
-            b
-        } else {
-            extra += 1;
-            255 + extra
-        };
-        map[b as usize] = char::from_u32(code).expect("valid code point");
+impl ByteBpeInfrastructure {
+    /// GPT-2's map of the 256 bytes to printable characters.
+    fn byte_chars() -> Result<[char; 256], AppError> {
+        let mut map = ['\0'; 256];
+        let mut extra = 0;
+        for b in 0..256u32 {
+            let printable = (33..=126).contains(&b) || (161..=172).contains(&b) || (174..=255).contains(&b);
+            let code = if printable {
+                b
+            } else {
+                extra += 1;
+                255 + extra
+            };
+            map[b as usize] = char::from_u32(code).or_fail(TOKENIZER_VOCABULARY, || String::from("valid code point"))?;
+        }
+        Ok(map)
     }
-    map
-}
 
-impl Tokenizer {
-    pub fn from_vocabulary(vocabulary: &TokenizerVocabulary) -> Result<Self> {
-        let model = vocabulary.model();
-        ensure!(model == "gpt2", "unsupported tokenizer model {model}");
-        let pre = vocabulary.pre();
-        ensure!(pre == "qwen4", "unsupported pre-tokenizer {pre}");
-        let tokens = vocabulary.tokens();
-        let types = vocabulary.types();
-        ensure!(types.len() == tokens.len(), "one type per token");
+    pub fn new(model: &str, pre: &str, tokens: &[String], types: &[u64], merges_in: &[String], eos: u32) -> Result<Self, AppError> {
+        if model != "gpt2" {
+            return Err(AppError::new(TOKENIZER_VOCABULARY, format!("unsupported tokenizer model {model}")));
+        }
+        if pre != "qwen4" {
+            return Err(AppError::new(TOKENIZER_VOCABULARY, format!("unsupported pre-tokenizer {pre}")));
+        }
+        if types.len() != tokens.len() {
+            return Err(AppError::new(TOKENIZER_VOCABULARY, "one type per token"));
+        }
 
-        let byte_char = byte_chars();
+        let byte_char = Self::byte_chars()?;
         let mut char_byte = HashMap::new();
         for (b, &c) in byte_char.iter().enumerate() {
             char_byte.insert(c, b as u8);
@@ -96,29 +94,38 @@ impl Tokenizer {
 
         let mut byte_token = [0u32; 256];
         for (b, c) in byte_char.iter().enumerate() {
-            byte_token[b] = *ids.get(&c.to_string()).with_context(|| format!("no token for byte {b}"))?;
+            byte_token[b] = *ids.get(&c.to_string()).or_fail(TOKENIZER_VOCABULARY, || format!("no token for byte {b}"))?;
         }
 
         let mut merges = HashMap::new();
-        for (rank, merge) in vocabulary.merges().iter().enumerate() {
-            let (left, right) = merge.split_once(' ').with_context(|| format!("merge {merge:?}"))?;
+        for (rank, merge) in merges_in.iter().enumerate() {
+            let (left, right) = merge.split_once(' ').or_fail(TOKENIZER_VOCABULARY, || format!("merge {merge:?}"))?;
             let joined = format!("{left}{right}");
             if let (Some(&l), Some(&r), Some(&m)) = (ids.get(left), ids.get(right), ids.get(&joined)) {
                 merges.entry((l, r)).or_insert((rank as u32, m));
             }
         }
 
-        let eos = vocabulary.eos();
-        Ok(Self { ids, bytes, control, byte_token, merges, specials, split: Regex::new(QWEN_SPLIT)?, byte_char, eos })
+        Ok(Self {
+            ids,
+            bytes,
+            control,
+            byte_token,
+            merges,
+            specials,
+            split: Regex::new(QWEN_SPLIT).or_fail(TOKENIZER_INVALID_PATTERN, || String::from("invalid tokenizer expression"))?,
+            byte_char,
+            eos,
+        })
     }
 
-    pub fn is_control(&self, id: u32) -> bool {
+    fn is_control(&self, id: u32) -> bool {
         self.control.get(id as usize).copied().unwrap_or(false)
     }
 
     /// The tokens of `text`. With `special`, the strings of control and user-defined
     /// tokens in the text become those tokens.
-    pub fn encode(&self, text: &str, special: bool) -> Result<Vec<u32>> {
+    fn encode_text(&self, text: &str, special: bool) -> Result<Vec<u32>, AppError> {
         let mut out = Vec::new();
         if !special {
             self.encode_plain(text, &mut out)?;
@@ -144,12 +151,12 @@ impl Tokenizer {
         Ok(out)
     }
 
-    fn encode_plain(&self, text: &str, out: &mut Vec<u32>) -> Result<()> {
+    fn encode_plain(&self, text: &str, out: &mut Vec<u32>) -> Result<(), AppError> {
         if text.is_empty() {
             return Ok(());
         }
         for piece in self.split.find_iter(text) {
-            self.encode_piece(piece?.as_str(), out);
+            self.encode_piece(piece.or_fail(TOKENIZER_SPLIT, || String::from("cannot split input"))?.as_str(), out);
         }
         Ok(())
     }
@@ -178,7 +185,7 @@ impl Tokenizer {
     }
 
     /// The bytes of `ids`; control tokens only with `control`.
-    pub fn decode(&self, ids: &[u32], control: bool) -> Vec<u8> {
+    fn decode_ids(&self, ids: &[u32], control: bool) -> Vec<u8> {
         let mut out = Vec::new();
         for &id in ids {
             if control || !self.is_control(id) {
@@ -189,13 +196,13 @@ impl Tokenizer {
     }
 }
 
-impl TokenizerServiceInterface for Tokenizer {
+impl TokenizerInfrastructureInterface for ByteBpeInfrastructure {
     fn encode(&self, text: &str, special: bool) -> Result<Vec<u32>, AppError> {
-        LegacyShim::convert(Tokenizer::encode(self, text, special))
+        self.encode_text(text, special)
     }
 
     fn decode(&self, ids: &[u32], control: bool) -> Vec<u8> {
-        Tokenizer::decode(self, ids, control)
+        self.decode_ids(ids, control)
     }
 
     fn token_id(&self, text: &str) -> Option<u32> {

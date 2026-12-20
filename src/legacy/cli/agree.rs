@@ -4,12 +4,14 @@
 //! second with the option. Each row compares their next-token distributions: the greedy
 //! choices, the divergence KL(exact || lossy), and how often each guesses the text's token.
 
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
+use crate::configuration::container::app_container::AppContainer;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::decoding::decoding_types::Heads;
 use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
@@ -17,7 +19,6 @@ use crate::legacy::gpu::metal;
 use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -59,7 +60,7 @@ struct Tally {
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     ensure!((1..=VERIFY_ROWS).contains(&args.rows), "--rows runs from 1 to {VERIFY_ROWS}");
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
+    let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
     let context = (args.tokens + args.rows).next_multiple_of(256);
     let loader = ModelLoadingService::new(shim.weights(), gguf.target_file(), shim.clock(), 2, context);
     let mut engine = loader.load(GpuService::new(metal()?, None), Vec::new(), Vec::new(), |_| ()).legacy()?;
@@ -69,7 +70,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let mut tally = Tally::default();
     for path in &args.text {
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-        let mut tokens = tokenizer.encode(&text, false)?;
+        let mut tokens = tokenizer.encode(&text, false).legacy()?;
         tokens.truncate(args.tokens + 1);
         ensure!(tokens.len() > 1, "{} has fewer than two tokens", path.display());
         engine.reset(0).legacy()?;

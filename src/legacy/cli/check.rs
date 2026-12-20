@@ -2,16 +2,17 @@
 //! outputs of another engine (tools/splash_reference.py).
 
 use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
+use crate::configuration::container::app_container::AppContainer;
 use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -27,14 +28,14 @@ pub struct Args {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
+    let tokenizer = AppContainer::tokenizer(gguf.target_file().vocabulary()).legacy()?;
     let fixtures: Value = serde_json::from_slice(&std::fs::read(&args.fixtures)?)?;
 
     let mut failures = 0;
     for case in fixtures["tokenize"].as_array().context("tokenize cases")? {
         let text = case["text"].as_str().context("text")?;
         let expected: Vec<u32> = serde_json::from_value(case["tokens"].clone())?;
-        let ours = tokenizer.encode(text, true)?;
+        let ours = tokenizer.encode(text, true).legacy()?;
         if ours != expected {
             failures += 1;
             println!("tokenize {text:?}\n  expected {expected:?}\n  ours     {ours:?}");
@@ -66,7 +67,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             })
             .collect();
         let ours = ChatTemplateService::prompt(&tokenizer, &messages, effort).legacy()?;
-        let expected = tokenizer.encode(rendered, true)?;
+        let expected = tokenizer.encode(rendered, true).legacy()?;
         if ours != expected {
             template_failures += 1;
             println!("template {rendered:?}\n  ours {:?}", String::from_utf8_lossy(&tokenizer.decode(&ours, true)));
@@ -78,7 +79,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         for case in fixtures["greedy"].as_array().context("greedy cases")? {
             let prompt = case["prompt"].as_str().context("prompt")?;
             let expected = case["text"].as_str().context("text")?;
-            let tokens = tokenizer.encode(prompt, true)?;
+            let tokens = tokenizer.encode(prompt, true).legacy()?;
             let mut model = ReferenceModelService::new(gguf.file(), shim.parallel(), Vec::new());
             let out = ReferenceModelService::greedy(&mut model, &tokens, 40, &[], |_, _| {}).legacy()?;
             let text = String::from_utf8_lossy(&tokenizer.decode(&out, true)).into_owned();

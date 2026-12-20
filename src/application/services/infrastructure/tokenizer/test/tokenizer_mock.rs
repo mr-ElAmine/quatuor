@@ -1,3 +1,4 @@
+use crate::domain::interface::infrastructure::tokenizer_infrastructure_interface::TokenizerInfrastructureInterface;
 use std::collections::BTreeMap;
 
 use crate::domain::app_error::app_error_types::AppError;
@@ -40,5 +41,21 @@ impl TokenizerServiceInterface for TokenizerPromptsMock {
 
     fn eos(&self) -> u32 {
         self.eos
+    }
+}
+
+pub struct PartialByteMock;
+impl TokenizerInfrastructureInterface for PartialByteMock {
+    fn encode(&self, _text: &str, special: bool) -> Result<Vec<u32>, AppError> {
+        Ok(vec![u32::from(special)])
+    }
+    fn decode(&self, _ids: &[u32], control: bool) -> Vec<u8> {
+        if control { vec![0xa1] } else { Vec::new() }
+    }
+    fn token_id(&self, text: &str) -> Option<u32> {
+        (text == "end").then_some(1)
+    }
+    fn eos(&self) -> u32 {
+        1
     }
 }
