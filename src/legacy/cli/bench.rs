@@ -1,19 +1,19 @@
 //! `quatuor bench`: decode throughput of the GPU engine with several streams at once.
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
 
+use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
-use crate::legacy::gpu::metal;
 use crate::legacy::lab::journal;
-use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -113,7 +113,13 @@ struct SpeculativePoint {
 }
 
 /// Plain decoding of `streams` streams at once: the cycle time and the GPU time per cycle.
-fn plain(engine: &mut Engine<'_>, prompts: &[Vec<u32>], streams: usize, tokens: usize) -> Result<(f64, f64)> {
+fn plain<A: GpuInfrastructureInterface>(
+    engine: &mut Engine<'_, A>,
+    clock: &dyn ClockServiceInterface,
+    prompts: &[Vec<u32>],
+    streams: usize,
+    tokens: usize,
+) -> Result<(f64, f64)> {
     let mut next = vec![0u32; streams];
     for (s, prompt) in prompts.iter().cycle().take(streams).enumerate() {
         engine.reset(s)?;
@@ -123,23 +129,24 @@ fn plain(engine: &mut Engine<'_>, prompts: &[Vec<u32>], streams: usize, tokens: 
         }
     }
     let mut gpu = 0.0;
-    let begun = Instant::now();
+    let begun = clock.now();
     for _ in 0..tokens {
         let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
         let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
         gpu += time.gpu;
         next = tokens;
     }
-    Ok((begun.elapsed().as_secs_f64() / tokens as f64, gpu / tokens as f64))
+    Ok((clock.seconds_since(begun) / tokens as f64, gpu / tokens as f64))
 }
 
 /// Speculative decoding of `streams` streams at once: one draft call proposes a block for
 /// each stream, one target cycle verifies them all, and each stream keeps its agreed prefix.
 /// All streams stay active until the first one has `tokens` tokens, as in a server whose
 /// slots stay full.
-fn speculative(
-    engine: &mut Engine<'_>,
-    draft: &mut Draft,
+fn speculative<A: GpuInfrastructureInterface>(
+    engine: &mut Engine<'_, A>,
+    draft: &mut Draft<A>,
+    clock: &dyn ClockServiceInterface,
     prompts: &[Vec<u32>],
     streams: usize,
     tokens: usize,
@@ -161,15 +168,15 @@ fn speculative(
     let mut produced = vec![1usize; streams];
     let (mut cycles, mut verified) = (0usize, 0usize);
     let (mut drafting, mut verifying, mut verifying_gpu, mut verifying_inputs, mut keeping) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    let begun = Instant::now();
+    let begun = clock.now();
     let active: Vec<usize> = (0..streams).collect();
     while produced.iter().all(|&p| p < tokens) {
-        let at = Instant::now();
+        let at = clock.now();
         let requests: Vec<(usize, u32)> = active.iter().map(|&s| (s, next[s])).collect();
         let proposals = draft.propose(engine, &requests)?;
         let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens[..p.budget(threshold)]).collect();
-        drafting += at.elapsed().as_secs_f64();
-        let at = Instant::now();
+        drafting += clock.seconds_since(at);
+        let at = clock.now();
         let mut rows = Vec::with_capacity(active.len() * D_BLOCK);
         for (&s, proposal) in active.iter().zip(&proposals) {
             rows.push((s, next[s]));
@@ -177,10 +184,10 @@ fn speculative(
         }
         verified += rows.len();
         let (time, target) = engine.cycle(&rows, true, Heads::Every)?;
-        verifying += at.elapsed().as_secs_f64();
+        verifying += clock.seconds_since(at);
         verifying_gpu += time.gpu;
         verifying_inputs += time.inputs;
-        let at = Instant::now();
+        let at = clock.now();
         let mut kept = Vec::with_capacity(active.len());
         let mut ingest = Vec::with_capacity(active.len());
         let mut first = 0;
@@ -196,10 +203,10 @@ fn speculative(
         }
         engine.commit(&kept)?;
         draft.ingest(engine, &ingest)?;
-        keeping += at.elapsed().as_secs_f64();
+        keeping += clock.seconds_since(at);
         cycles += 1;
     }
-    let seconds = begun.elapsed().as_secs_f64();
+    let seconds = clock.seconds_since(begun);
     let total: usize = produced.iter().map(|&p| p - 1).sum();
     let per = |x: f64| x * 1e3 / cycles.max(1) as f64;
     let stream_cycles = (cycles * streams).max(1) as f64;
@@ -235,29 +242,46 @@ struct Point {
     inputs_milliseconds: f64,
 }
 
+/// `bench` on the command line: V1's tools, then the measures.
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
-    let mut recorder = shim.recorder(args.record.as_deref())?;
+    let recorder = shim.recorder(args.record.as_deref())?;
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
+    measure(args, shim, LegacyTools { recorder, target_file: gguf.target_file(), gguf: None, tokenizer: &tokenizer, opener: shim })
+}
+
+/// The measures of `bench` with the tools its caller built: the clock, the journal and the weights service come from
+/// `shim`.
+pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTools<'_, O>) -> Result<()> {
+    let LegacyTools { mut recorder, target_file, tokenizer, opener, .. } = tools;
+    let clock = shim.clock();
     let prompts: Vec<Vec<u32>> =
-        TASKS.iter().map(|t| chat::prompt(&tokenizer, &[Message::new(Role::User, (*t).to_owned())], Effort::Off)).collect::<Result<_>>()?;
+        TASKS.iter().map(|t| chat::prompt(tokenizer, &[Message::new(Role::User, (*t).to_owned())], Effort::Off)).collect::<Result<_>>()?;
     let slots = args.streams.iter().copied().max().unwrap_or(1).min(VERIFY_ROWS);
     let context = (prompts.iter().map(Vec::len).max().unwrap_or(0) + args.tokens + 2 * D_BLOCK).next_multiple_of(256);
     if let Some(dir) = &args.draft {
         let slots = slots.min(VERIFY_ROWS / D_BLOCK);
-        let file = shim.draft_file(dir, !args.draft_bf16).legacy()?;
-        let mut engine =
-            Engine::new(GpuService::new(metal()?, recorder.take()), shim, &gguf, slots, context, Vec::new(), file.config().targets().to_vec(), |_| ())?;
+        let file = opener.open_draft(dir, !args.draft_bf16)?;
+        let mut engine = Engine::new(
+            GpuService::new(opener.adapter()?, recorder.take()),
+            shim,
+            target_file,
+            slots,
+            context,
+            Vec::new(),
+            file.config().targets().to_vec(),
+            |_| (),
+        )?;
         engine.set_half_experts(!args.exact);
         engine.set_half_dense(!args.exact);
         if let Some(rows) = args.tile_rows {
             engine.set_tile_rows(rows);
         }
-        let mut draft = Draft::open(Box::new(file), &engine, slots, context, args.draft_vocab)?;
+        let mut draft = Draft::open(file, &engine, slots, context, args.draft_vocab)?;
         for &streams in &args.streams {
             let thresholds = if args.threshold.is_empty() { vec![default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
             for &threshold in &thresholds {
-                let point = speculative(&mut engine, &mut draft, &prompts, streams.clamp(1, slots), args.tokens, threshold, false)?;
+                let point = speculative(&mut engine, &mut draft, clock.as_ref(), &prompts, streams.clamp(1, slots), args.tokens, threshold, false)?;
                 println!(
                     "{} streams, threshold {}: {:6.1} tok/s in all, {:5.1} per stream; per stream and cycle {:.2} tokens for {:.2} rows; per cycle: draft {:.1} ms, verify {:.1} ms (GPU {:.1}, inputs {:.1}), commit {:.1} ms",
                     point.streams,
@@ -274,14 +298,14 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
                 );
                 journal::record(shim, &args.journal, "bench-speculative", &point)?;
                 if args.profile > 0 {
-                    let point = speculative(&mut engine, &mut draft, &prompts, streams.clamp(1, slots), args.profile, threshold, true)?;
+                    let point = speculative(&mut engine, &mut draft, clock.as_ref(), &prompts, streams.clamp(1, slots), args.profile, threshold, true)?;
                     super::run::print_profile(engine.profile(false).context("the profile was on")?, point.cycles);
                 }
             }
         }
         return Ok(());
     }
-    let mut engine = Engine::new(GpuService::new(metal()?, recorder.take()), shim, &gguf, slots, context, Vec::new(), Vec::new(), |_| ())?;
+    let mut engine = Engine::new(GpuService::new(opener.adapter()?, recorder.take()), shim, target_file, slots, context, Vec::new(), Vec::new(), |_| ())?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     if let Some(rows) = args.tile_rows {
@@ -291,7 +315,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         for &streams in &args.streams {
             for skipped in &args.skip {
                 engine.skip(if skipped == "-" { Vec::new() } else { skipped.split('|').map(str::to_owned).collect() });
-                let (_, gpu) = plain(&mut engine, &prompts, streams.clamp(1, slots), args.tokens)?;
+                let (_, gpu) = plain(&mut engine, clock.as_ref(), &prompts, streams.clamp(1, slots), args.tokens)?;
                 println!("{streams} streams, without {skipped:<28}: GPU {:6.2} ms per cycle", gpu * 1e3);
             }
         }
@@ -308,7 +332,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             }
         }
         let mut total = CycleTime::default();
-        let begun = Instant::now();
+        let begun = clock.now();
         for _ in 0..args.tokens {
             let rows: Vec<(usize, u32)> = next.iter().enumerate().map(|(s, &t)| (s, t)).collect();
             let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
@@ -316,7 +340,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             total.gpu += time.gpu;
             next = tokens;
         }
-        let seconds = begun.elapsed().as_secs_f64();
+        let seconds = clock.seconds_since(begun);
         let cycles = args.tokens as f64;
         let point = Point {
             half_experts: engine.half_experts(),

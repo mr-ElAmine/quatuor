@@ -6,7 +6,8 @@
 
 use anyhow::Result;
 
-use super::tokenizer::Tokenizer;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
+use crate::legacy::legacy_shim::LegacyResult;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -51,18 +52,18 @@ impl Message {
 }
 
 struct Builder<'a> {
-    tokenizer: &'a Tokenizer,
+    tokenizer: &'a dyn TokenizerServiceInterface,
     tokens: Vec<u32>,
 }
 
 impl Builder<'_> {
     fn template(&mut self, text: &str) -> Result<()> {
-        self.tokens.extend(self.tokenizer.encode(text, true)?);
+        self.tokens.extend(self.tokenizer.encode(text, true).legacy()?);
         Ok(())
     }
 
     fn data(&mut self, text: &str) -> Result<()> {
-        self.tokens.extend(self.tokenizer.encode(text, false)?);
+        self.tokens.extend(self.tokenizer.encode(text, false).legacy()?);
         Ok(())
     }
 }
@@ -97,7 +98,7 @@ impl Builder<'_> {
 }
 
 /// The prompt tokens of a conversation, ending with the opening of the assistant's turn.
-pub fn prompt(tokenizer: &Tokenizer, messages: &[Message], effort: Effort) -> Result<Vec<u32>> {
+pub fn prompt(tokenizer: &dyn TokenizerServiceInterface, messages: &[Message], effort: Effort) -> Result<Vec<u32>> {
     let mut b = Builder { tokenizer, tokens: Vec::new() };
     b.header(effort)?;
     for message in messages {
@@ -111,7 +112,7 @@ pub fn prompt(tokenizer: &Tokenizer, messages: &[Message], effort: Effort) -> Re
 /// the effort line before them, which agents that share a system prompt have in common. The
 /// prompt starts with them, since each piece is encoded on its own. Without a system
 /// message, 0.
-pub fn head(tokenizer: &Tokenizer, messages: &[Message], effort: Effort) -> Result<usize> {
+pub fn head(tokenizer: &dyn TokenizerServiceInterface, messages: &[Message], effort: Effort) -> Result<usize> {
     let leading = messages.iter().take_while(|m| m.role == Role::System).count();
     if leading == 0 {
         return Ok(0);

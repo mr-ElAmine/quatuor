@@ -57,7 +57,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let context = (args.tokens + args.rows).next_multiple_of(256);
-    let mut engine = Engine::new(GpuService::new(metal()?, None), shim, &gguf, 2, context, Vec::new(), Vec::new(), |_| ())?;
+    let mut engine = Engine::new(GpuService::new(metal()?, None), shim, gguf.target_file(), 2, context, Vec::new(), Vec::new(), |_| ())?;
     if let Some(rows) = args.tile_rows {
         engine.set_tile_rows(rows);
     }

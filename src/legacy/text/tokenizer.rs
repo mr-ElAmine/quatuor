@@ -10,7 +10,10 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, ensure};
 use fancy_regex::Regex;
 
+use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::model::model_vocabulary_types::TokenizerVocabulary;
+use crate::legacy::legacy_shim::LegacyShim;
 
 /// The pre-tokenizer pattern of Qwen 3.5 and Qwen4 (`qwen35` and `qwen4` in llama.cpp).
 const QWEN_SPLIT: &str =
@@ -109,11 +112,6 @@ impl Tokenizer {
         Ok(Self { ids, bytes, control, byte_token, merges, specials, split: Regex::new(QWEN_SPLIT)?, byte_char, eos })
     }
 
-    /// The id of a token given by its exact string, such as `<|im_start|>`.
-    pub fn token(&self, text: &str) -> Result<u32> {
-        self.ids.get(text).copied().with_context(|| format!("no token {text:?}"))
-    }
-
     pub fn is_control(&self, id: u32) -> bool {
         self.control.get(id as usize).copied().unwrap_or(false)
     }
@@ -189,4 +187,27 @@ impl Tokenizer {
         }
         out
     }
+}
+
+impl TokenizerServiceInterface for Tokenizer {
+    fn encode(&self, text: &str, special: bool) -> Result<Vec<u32>, AppError> {
+        LegacyShim::convert(Tokenizer::encode(self, text, special))
+    }
+
+    fn decode(&self, ids: &[u32], control: bool) -> Vec<u8> {
+        Tokenizer::decode(self, ids, control)
+    }
+
+    fn token_id(&self, text: &str) -> Option<u32> {
+        self.ids.get(text).copied()
+    }
+
+    fn eos(&self) -> u32 {
+        self.eos
+    }
+}
+
+/// The id of a token given by its exact string, such as `<|im_start|>`.
+pub fn token(tokenizer: &dyn TokenizerServiceInterface, text: &str) -> Result<u32> {
+    tokenizer.token_id(text).with_context(|| format!("no token {text:?}"))
 }

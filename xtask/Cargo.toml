@@ -18,6 +18,6 @@ pulldown-cmark = { version = "=0.13.6", default-features = false }
 serde.workspace = true
 serde-saphyr = { version = "=3.0.0", default-features = false, features = ["deserialize"] }
 serde_json.workspace = true
-sha2 = "=0.11.3"
+sha2.workspace = true
 syn = { version = "=3.0.10", features = ["full", "visit", "parsing"] }
 toml.workspace = true

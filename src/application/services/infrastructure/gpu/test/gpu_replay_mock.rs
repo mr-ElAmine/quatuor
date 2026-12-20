@@ -1,0 +1,212 @@
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::collections::VecDeque;
+use std::fs;
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use crate::domain::app_error::app_error_extension::Execution;
+use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::gpu::gpu_types::Bind;
+use crate::domain::gpu::gpu_types::GpuDevice;
+use crate::domain::gpu::gpu_types::GpuLibrary;
+use crate::domain::gpu::gpu_types::GpuQueue;
+use crate::domain::gpu::gpu_types::GpuTimer;
+use crate::domain::gpu::gpu_types::GpuTiming;
+use crate::domain::gpu::gpu_types::Launch;
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::kernel::kernel_types::Kernel;
+use crate::domain::kernel::kernel_types::ModelKernel;
+use crate::domain::kernel::lab_kernel_types::LabKernel;
+use crate::test::error_code_fixture::TEST_FAILED;
+
+/// The most threads per group of each production kernel on the M2 Pro, by name; the catalog live test writes it.
+const LIMITS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/metal/kernel-limits.m2-pro.json");
+
+/// The most threads a threadgroup may have on the M2 Pro: the limit of the lab kernels, which the limits file does not
+/// list.
+const GROUP_THREADS: u32 = 1024;
+
+/// What the host sees of a buffer once the mock wrote a readback into it: a copy of the buffer's words that lives as
+/// long as the process, because `host` lends a view for the buffer's lifetime, which the mock cannot shorten.
+type Readback = Arc<Mutex<Option<&'static [u64]>>>;
+
+/// The GPU port of the GPU-free replay (tests.md, "Le rejeu sans GPU"). It runs no kernel. Its buffers are zeroed
+/// memory that the system commits page by page on first touch (`vec!` of zeros takes it from `alloc_zeroed`), so the
+/// weight arenas, which the manifest mocks never fill, cost no memory. Each buffer gets its own identity, the pipelines
+/// get the M2 Pro's thread limits, and after the wait of each target cycle the next recorded `cycle_end` tokens go into
+/// the output of the cycle's last `argmax`: the greedy tokens that V1's engine reads back (V1 `src/engine/mod.rs:876`
+/// dispatches `argmax` into `tokens`, `:881` reads `tokens` after `finish`).
+pub struct GpuReplayMock {
+    limits: BTreeMap<String, u32>,
+    lab: BTreeSet<String>,
+    argmax: String,
+    state: Mutex<GpuReplayState>,
+}
+
+/// The mock's counters, changed through `&self`.
+struct GpuReplayState {
+    next_identity: u64,
+    cycle_ends: VecDeque<Vec<u32>>,
+}
+
+/// A buffer of the replay: its identity, the bytes asked for, zeroed words (so that any `Pod` view is aligned), and the
+/// readback that replaces the words once the mock wrote one.
+pub struct GpuReplayBuffer {
+    identity: u64,
+    bytes: usize,
+    words: Vec<u64>,
+    readback: Readback,
+}
+
+/// A pipeline of the replay: its thread limit, and whether it is the greedy `argmax` of a target cycle.
+#[derive(Clone, Copy)]
+pub struct GpuReplayPipeline {
+    max_threads: u32,
+    argmax: bool,
+}
+
+/// A command buffer of the replay: whether it is timed, and the output of its last `argmax`.
+pub struct GpuReplayCommands {
+    timed: bool,
+    output: Option<GpuReplayOutput>,
+}
+
+/// Where the next readback goes: the buffer's readback, the byte offset of the binding, and the buffer's words as they
+/// were when the dispatch was encoded.
+struct GpuReplayOutput {
+    readback: Readback,
+    offset: usize,
+    words: Vec<u64>,
+}
+
+impl GpuReplayMock {
+    /// A mock that gives back these `cycle_end` tokens, one list per target cycle, in order.
+    pub fn new(cycle_ends: Vec<Vec<u32>>) -> Self {
+        let text = fs::read_to_string(LIMITS).expect("tests/metal/kernel-limits.m2-pro.json is missing: run make live");
+        Self {
+            limits: serde_json::from_str(&text).expect("the kernel limits are a JSON object of thread counts"),
+            lab: (0..LabKernel::COUNT).filter_map(LabKernel::from_index).map(|kernel| kernel.to_string()).collect(),
+            argmax: Kernel::Model(ModelKernel::Argmax).to_string(),
+            state: Mutex::new(GpuReplayState { next_identity: 0, cycle_ends: cycle_ends.into() }),
+        }
+    }
+
+    /// The words the host sees in `buffer`.
+    fn words(buffer: &GpuReplayBuffer) -> &[u64] {
+        match *buffer.readback.lock().unwrap() {
+            Some(words) => words,
+            None => &buffer.words,
+        }
+    }
+
+    /// The identity of the next buffer.
+    fn next_identity(&self) -> u64 {
+        let mut state = self.state.lock().unwrap();
+        state.next_identity += 1;
+        state.next_identity - 1
+    }
+
+    /// The tokens of the next recorded `cycle_end`, while one is left.
+    fn next_cycle_end(&self) -> Option<Vec<u32>> {
+        self.state.lock().unwrap().cycle_ends.pop_front()
+    }
+}
+
+impl GpuReplayOutput {
+    /// Writes `tokens` at the binding's offset of the buffer's words, then shows the result to the host.
+    fn write(self, tokens: &[u32]) {
+        let mut words = self.words;
+        let bytes: &mut [u8] = bytemuck::cast_slice_mut(&mut words);
+        bytes[self.offset..][..tokens.len() * 4].copy_from_slice(bytemuck::cast_slice(tokens));
+        *self.readback.lock().unwrap() = Some(words.leak());
+    }
+}
+
+impl GpuInfrastructureInterface for GpuReplayMock {
+    type Buffer = GpuReplayBuffer;
+    type Pipeline = GpuReplayPipeline;
+    type Commands = GpuReplayCommands;
+    type Pending = GpuReplayCommands;
+
+    fn buffer(&self, bytes: usize) -> Result<GpuReplayBuffer, AppError> {
+        // At least 16 bytes of storage, as the Metal adapter allocates.
+        Ok(GpuReplayBuffer { identity: self.next_identity(), bytes, words: vec![0; bytes.max(16).div_ceil(8)], readback: Readback::default() })
+    }
+
+    fn buffer_length(&self, buffer: &GpuReplayBuffer) -> usize {
+        buffer.bytes
+    }
+
+    fn buffer_identity(&self, buffer: &GpuReplayBuffer) -> u64 {
+        buffer.identity
+    }
+
+    fn host<'b>(&self, buffer: &'b GpuReplayBuffer) -> &'b [u8] {
+        &bytemuck::cast_slice(Self::words(buffer))[..buffer.bytes]
+    }
+
+    fn host_mut<'b>(&self, buffer: &'b mut GpuReplayBuffer) -> &'b mut [u8] {
+        if let Some(words) = buffer.readback.lock().unwrap().take() {
+            buffer.words.copy_from_slice(words);
+        }
+        &mut bytemuck::cast_slice_mut(&mut buffer.words)[..buffer.bytes]
+    }
+
+    fn pipeline(&mut self, library: GpuLibrary, name: &str) -> Result<GpuReplayPipeline, AppError> {
+        let max_threads = match library {
+            GpuLibrary::Production => self.limits.get(name).copied(),
+            GpuLibrary::Lab => self.lab.contains(name).then_some(GROUP_THREADS),
+        };
+        let max_threads = max_threads.or_fail(TEST_FAILED, || format!("the replay has no kernel {name}"))?;
+        Ok(GpuReplayPipeline { max_threads, argmax: library == GpuLibrary::Production && name == self.argmax })
+    }
+
+    fn max_threads(&self, pipeline: &GpuReplayPipeline) -> u32 {
+        pipeline.max_threads
+    }
+
+    fn open(&self, _queue: GpuQueue, timer: Option<GpuTimer>) -> Result<GpuReplayCommands, AppError> {
+        Ok(GpuReplayCommands { timed: timer.is_some(), output: None })
+    }
+
+    fn barrier(&self, _commands: &mut GpuReplayCommands) {}
+
+    fn next_pass(&self, _commands: &mut GpuReplayCommands, _label: &str) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn dispatch(&self, commands: &mut GpuReplayCommands, pipeline: &GpuReplayPipeline, binds: &[Bind<'_, GpuReplayBuffer>], _params: &[u8], _launch: Launch) {
+        if pipeline.argmax {
+            // V1's argmax binds the logits, then the greedy tokens.
+            let tokens = binds.get(1).expect("argmax binds its tokens at index 1");
+            let buffer = tokens.buffer();
+            commands.output = Some(GpuReplayOutput { readback: Arc::clone(&buffer.readback), offset: tokens.offset(), words: Self::words(buffer).to_vec() });
+        }
+    }
+
+    fn split(&self, _commands: &mut GpuReplayCommands) -> Result<(), AppError> {
+        Ok(())
+    }
+
+    fn submit(&self, commands: GpuReplayCommands) -> GpuReplayCommands {
+        commands
+    }
+
+    fn wait(&self, pending: GpuReplayCommands) -> Result<GpuTiming, AppError> {
+        if let Some(output) = pending.output {
+            let tokens = self.next_cycle_end().or_fail(TEST_FAILED, || String::from("a target cycle past the last recorded cycle_end"))?;
+            output.write(&tokens);
+        }
+        Ok(GpuTiming::new(0.0, 0.0, pending.timed.then(Vec::new)))
+    }
+
+    fn sample_timestamps(&self) -> (u64, u64) {
+        (0, 0)
+    }
+
+    fn device(&self) -> GpuDevice {
+        // The M2 Pro of docs/experiences.md, with its rounded sizes: 20.1 GB per buffer, a working set of 26.8 GB.
+        GpuDevice::new("Apple M2 Pro".to_owned(), 20_100_000_000, 26_800_000_000, 0, true)
+    }
+}

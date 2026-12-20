@@ -3,21 +3,22 @@
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use anyhow::{Context, Result};
 
 use super::prompt::PromptArgs;
+use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
-use crate::legacy::gpu::metal;
-use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{Reference, argmax};
-use crate::legacy::text::tokenizer::Tokenizer;
+use crate::legacy::text::tokenizer::{Tokenizer, token};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -83,16 +84,17 @@ pub struct Args {
 /// Greedy generation by speculative decoding: the draft proposes 7 tokens after the last
 /// one, the target verifies them in one cycle, and the stream keeps the agreed prefix and
 /// the target's next token.
-fn speculate(
-    engine: &mut Engine<'_>,
-    draft: &mut Draft,
-    tokenizer: &Tokenizer,
+fn speculate<A: GpuInfrastructureInterface>(
+    engine: &mut Engine<'_, A>,
+    draft: &mut Draft<A>,
+    tokenizer: &dyn TokenizerServiceInterface,
+    clock: &dyn ClockServiceInterface,
     prompt: &[u32],
     max_tokens: usize,
     threshold: f32,
     quiet: bool,
 ) -> Result<usize> {
-    let begun = Instant::now();
+    let begun = clock.now();
     let mut next = 0;
     for (c, chunk) in prompt.chunks(MAX_ROWS).enumerate() {
         engine.prefetch(prompt, chunk_after(prompt.len(), c))?;
@@ -102,11 +104,11 @@ fn speculate(
         next = *tokens.last().context("a cycle returns a token per row")?;
     }
     engine.record_accept(0, || vec![next]);
-    eprintln!("prompt: {} tokens in {:.2} s", prompt.len(), begun.elapsed().as_secs_f64());
-    let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
+    eprintln!("prompt: {} tokens in {:.2} s", prompt.len(), clock.seconds_since(begun));
+    let stops = [tokenizer.eos(), token(tokenizer, "<|endoftext|>")?];
     let mut out = vec![next];
     print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
-    let begun = Instant::now();
+    let begun = clock.now();
     let (mut cycles, mut accepted_sum, mut verified) = (0usize, 0usize, 0usize);
     let (mut drafting, mut verifying, mut keeping) = (0.0, 0.0, 0.0);
     let mut histogram = [0usize; D_BLOCK];
@@ -114,18 +116,18 @@ fn speculate(
     // and how many of them the target accepted.
     let mut calibration = [(0usize, 0usize); 10];
     while out.len() < max_tokens && !stops.contains(&next) {
-        let at = Instant::now();
+        let at = clock.now();
         let proposal = draft.propose(engine, &[(0, next)])?[0];
         let probabilities = proposal.probabilities;
         let proposal = &proposal.tokens[..proposal.budget(threshold)];
-        drafting += at.elapsed().as_secs_f64();
-        let at = Instant::now();
+        drafting += clock.seconds_since(at);
+        let at = clock.now();
         let mut rows = vec![(0, next)];
         rows.extend(proposal.iter().map(|&t| (0, t)));
         verified += proposal.len();
         let (_, target) = engine.cycle(&rows, true, Heads::Every)?;
-        verifying += at.elapsed().as_secs_f64();
-        let at = Instant::now();
+        verifying += clock.seconds_since(at);
+        let at = clock.now();
         let accepted = proposal.iter().zip(&target).take_while(|(d, t)| d == t).count();
         engine.record_accept(0, || proposal[..accepted].iter().chain([&target[accepted]]).copied().collect());
         for (i, &p) in probabilities.iter().enumerate().take((accepted + 1).min(proposal.len())) {
@@ -135,7 +137,7 @@ fn speculate(
         }
         engine.commit(&[(0, accepted + 1)])?;
         draft.ingest(engine, &[(0, 0, accepted + 1)])?;
-        keeping += at.elapsed().as_secs_f64();
+        keeping += clock.seconds_since(at);
         let mut fresh = proposal[..accepted].to_vec();
         fresh.push(target[accepted]);
         fresh.truncate(max_tokens - out.len());
@@ -153,7 +155,7 @@ fn speculate(
         histogram[accepted] += 1;
     }
     println!();
-    let seconds = begun.elapsed().as_secs_f64();
+    let seconds = clock.seconds_since(begun);
     let per = |x: f64| x * 1e3 / cycles.max(1) as f64;
     eprintln!(
         "{} tokens: {:.1} tok/s; {} cycles, {:.2} tokens per cycle ({:.2} of {:.2} drafted tokens accepted); per cycle: draft {:.2} ms, verify {:.2} ms, commit and ingest {:.2} ms",
@@ -181,7 +183,13 @@ fn speculate(
 /// Generates `generated` again from `prompt`, through verified cycles whose drafts are the
 /// next 7 tokens of `generated` with one made wrong at a varying place (none every fourth
 /// cycle). Returns the tokens kept and the mean count accepted per cycle.
-fn verify_test(engine: &mut Engine<'_>, prompt: &[u32], generated: &[u32], vocab: u32, lengths: &[usize]) -> Result<(Vec<u32>, f64)> {
+fn verify_test<A: GpuInfrastructureInterface>(
+    engine: &mut Engine<'_, A>,
+    prompt: &[u32],
+    generated: &[u32],
+    vocab: u32,
+    lengths: &[usize],
+) -> Result<(Vec<u32>, f64)> {
     engine.reset(0)?;
     for chunk in prompt.chunks(MAX_ROWS) {
         let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (0, t)).collect();
@@ -214,7 +222,7 @@ fn verify_test(engine: &mut Engine<'_>, prompt: &[u32], generated: &[u32], vocab
 /// The experts of each token, layer by layer: `[token][layer][expert]`.
 type Routes = Vec<Vec<Vec<u32>>>;
 
-fn record_routes(engine: &Engine<'_>, rows: usize, layers: usize, routes: &mut Routes) {
+fn record_routes<A: GpuInfrastructureInterface>(engine: &Engine<'_, A>, rows: usize, layers: usize, routes: &mut Routes) {
     for t in 0..rows {
         routes.push((0..layers).map(|il| engine.routes(il, t)).collect());
     }
@@ -264,42 +272,51 @@ fn difference(cpu: &[f32], gpu: &[f32]) -> (f32, f32) {
     (diff, cpu.iter().map(|v| v.abs()).fold(0.0, f32::max))
 }
 
+/// `run` on the command line: V1's tools, then the generation.
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let recorder = shim.recorder(args.record.as_deref())?;
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
-    let prompt = args.prompt.tokens(&tokenizer)?;
-    let config = gguf.target_file().config();
+    generate(args, shim, LegacyTools { recorder, target_file: gguf.target_file(), gguf: Some(&gguf), tokenizer: &tokenizer, opener: shim })
+}
+
+/// The generation of `run` with the tools its caller built: the clock and the weights service come from `shim`.
+pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTools<'_, O>) -> Result<()> {
+    let LegacyTools { recorder, target_file, gguf, tokenizer, opener } = tools;
+    let clock = shim.clock();
+    let prompt = args.prompt.tokens(tokenizer)?;
+    let config = target_file.config();
     let taps: Vec<usize> = if args.check { (0..config.layers()).collect() } else { Vec::new() };
-    let started = Instant::now();
-    let draft_file = args.draft.as_deref().map(|dir| shim.draft_file(dir, !args.draft_bf16)).transpose().legacy()?;
+    let started = clock.now();
+    let draft_file = args.draft.as_deref().map(|dir| opener.open_draft(dir, !args.draft_bf16)).transpose()?;
     let captures = draft_file.as_ref().map(|file| file.config().targets().to_vec()).unwrap_or_default();
-    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim, &gguf, 1, args.context, taps.clone(), captures, |line| eprint!("{line}"))?;
+    let mut engine =
+        Engine::new(GpuService::new(opener.adapter()?, recorder), shim, target_file, 1, args.context, taps.clone(), captures, |line| eprint!("{line}"))?;
     // The check compares with the exact CPU reference, and the verify test compares cycles of
     // 2 to 8 rows with cycles of one: in half precision, their kernels round differently and
     // can flip a near tie.
     let exact = args.exact || args.check || args.verify_test;
     engine.set_half_experts(!exact);
     engine.set_half_dense(!exact);
-    eprintln!("\rweights: {:.2} GB on the GPU, loaded in {:.1} s", engine.weight_bytes() as f64 / 1e9, started.elapsed().as_secs_f64());
+    eprintln!("\rweights: {:.2} GB on the GPU, loaded in {:.1} s", engine.weight_bytes() as f64 / 1e9, clock.seconds_since(started));
 
     if let Some(file) = draft_file {
-        let started = Instant::now();
-        let mut draft = Draft::open(Box::new(file), &engine, 1, args.context, args.draft_vocab)?;
-        eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, started.elapsed().as_secs_f64());
+        let started = clock.now();
+        let mut draft = Draft::open(file, &engine, 1, args.context, args.draft_vocab)?;
+        eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, clock.seconds_since(started));
         let threshold = args.threshold.unwrap_or_else(|| default_threshold(1));
-        speculate(&mut engine, &mut draft, &tokenizer, &prompt, args.max_tokens, threshold, false)?;
+        speculate(&mut engine, &mut draft, tokenizer, clock.as_ref(), &prompt, args.max_tokens, threshold, false)?;
         if args.profile > 0 {
             engine.reset(0)?;
             draft.reset(0);
             engine.profile(true);
-            let cycles = speculate(&mut engine, &mut draft, &tokenizer, &prompt, args.max_tokens.min(args.profile * 4), threshold, true)?;
+            let cycles = speculate(&mut engine, &mut draft, tokenizer, clock.as_ref(), &prompt, args.max_tokens.min(args.profile * 4), threshold, true)?;
             print_profile(engine.profile(false).context("the profile was on")?, cycles);
         }
         return Ok(());
     }
 
-    let begun = Instant::now();
+    let begun = clock.now();
     let (mut gpu, mut inputs, mut encode, mut next, mut last_rows) = (0.0, 0.0, 0.0, 0, 0);
     let (mut prompt_routes, mut generated_routes) = (Routes::new(), Routes::new());
     // The prompt profile takes the full cycles after the first, which waits for the pages of
@@ -332,7 +349,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     eprintln!(
         "prompt: {} tokens in {:.2} s ({:.2} s on the GPU, inputs {:.2} s, encoding {:.2} s)",
         prompt.len(),
-        begun.elapsed().as_secs_f64(),
+        clock.seconds_since(begun),
         gpu,
         inputs,
         encode
@@ -342,7 +359,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let mut reference_hidden = Vec::new();
     let mut reference = None;
     if args.check {
-        let mut model = Reference::new(&gguf, taps.clone())?;
+        let mut model = Reference::new(gguf.context("the check reads the target's GGUF shards")?, taps.clone())?;
         let hidden = model.forward(&prompt)?;
         let t = prompt.len() - 1;
         let gpu_taps = engine.taps(last_rows - 1);
@@ -357,10 +374,10 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         reference = Some(model);
     }
 
-    let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
+    let stops = [tokenizer.eos(), token(tokenizer, "<|endoftext|>")?];
     let mut out = vec![next];
     print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[next], true)));
-    let begun = Instant::now();
+    let begun = clock.now();
     let mut total = CycleTime::default();
     while out.len() < args.max_tokens && !stops.contains(&next) {
         let (time, tokens) = engine.cycle(&[(0, next)], false, Heads::Last)?;
@@ -382,8 +399,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     eprintln!(
         "{} tokens: {:.1} tok/s, {:.2} ms per cycle: inputs {:.2}, encoding {:.2}, wait {:.2} of which GPU {:.2}",
         out.len(),
-        steps / begun.elapsed().as_secs_f64(),
-        begun.elapsed().as_secs_f64() * 1e3 / steps,
+        steps / clock.seconds_since(begun),
+        clock.seconds_since(begun) * 1e3 / steps,
         total.inputs * 1e3 / steps,
         total.encode * 1e3 / steps,
         total.wait * 1e3 / steps,

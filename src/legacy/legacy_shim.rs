@@ -61,9 +61,10 @@ impl LegacyShim {
 
     /// An `anyhow` result as an `AppError` result: the outermost text is the message, and the rest of the
     /// chain becomes the causes, so that `report_block` prints V1's "Caused by:" block.
-    pub fn convert(result: anyhow::Result<()>) -> Result<(), AppError> {
-        let Err(error) = result else {
-            return Ok(());
+    pub fn convert<T>(result: anyhow::Result<T>) -> Result<T, AppError> {
+        let error = match result {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
         };
         let error = match error.downcast::<LegacyFailure>() {
             Ok(LegacyFailure(inner)) => return Err(inner),

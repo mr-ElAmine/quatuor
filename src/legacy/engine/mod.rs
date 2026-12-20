@@ -32,7 +32,6 @@ use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
-use crate::legacy::model::target_file::Gguf;
 use weights::{Matrix, Weights};
 
 /// Rows of one cycle: the column kernels take at most 8.
@@ -331,7 +330,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     pub fn new(
         mut gpu: GpuService<A>,
         shim: &'a LegacyShim,
-        gguf: &'a Gguf,
+        target_file: &'a dyn TargetFileServiceInterface,
         slots: usize,
         context: usize,
         taps: Vec<usize>,
@@ -340,7 +339,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     ) -> Result<Self> {
         let clock = shim.clock();
         let weights_service = shim.weights();
-        let target_file = gguf.target_file();
         let config = target_file.config().clone();
         // Past the indexer's top_k tokens, QSA attends sparsely (kernels/model.metal, IDX_*).
         let indexer = context > config.attn().indexer_top_k();

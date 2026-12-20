@@ -22,7 +22,7 @@ use anyhow::{Context, Result};
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::{Draft, DraftSnapshot, default_threshold};
 use crate::legacy::engine::{Engine, Heads, MAX_ROWS, Snapshot};
-use crate::legacy::text::tokenizer::Tokenizer;
+use crate::legacy::text::tokenizer::{Tokenizer, token};
 
 /// Head snapshots kept, the least recently used dropped first.
 const HEADS: usize = 4;
@@ -130,7 +130,7 @@ impl<'s, 'g> Scheduler<'s, 'g> {
         context: usize,
         threshold: Option<f32>,
     ) -> Result<Self> {
-        let stops = vec![tokenizer.eos, tokenizer.token("<|endoftext|>")?, tokenizer.token("<|im_end|>")?];
+        let stops = vec![tokenizer.eos, token(tokenizer, "<|endoftext|>")?, token(tokenizer, "<|im_end|>")?];
         Ok(Self {
             engine,
             draft,

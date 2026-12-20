@@ -11,27 +11,17 @@ use rstest::rstest;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
-use crate::application::services::infrastructure::gguf::test::gguf_mock::MockGgufService;
 use crate::application::services::infrastructure::parallel::test::parallel_mock::MockParallelService;
-use crate::application::services::infrastructure::tensor_file::test::tensor_file_mock::MockTensorFileService;
-use crate::application::services::model::model_config::model_config_service::ModelConfigService;
-use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
 use crate::legacy::legacy_error_code::LEGACY_FAILED;
 use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::test::legacy_shim_fixture;
 use crate::test::error_code_fixture::TEST_FAILED;
 
-/// A shim over these clock and files mocks; its model tools expect no call.
+/// A shim over these clock and files mocks; its model tools and its weights service expect no call.
 fn shim(clock: MockClockService, files: MockFilesService) -> LegacyShim {
-    LegacyShim::new(
-        Arc::new(clock),
-        Arc::new(files),
-        Arc::new(MockGgufService::new()),
-        Arc::new(MockTensorFileService::new()),
-        ModelConfigService::new(Arc::new(MockGgufService::new())),
-        WeightsService::new(Arc::new(MockParallelService::new())),
-    )
+    legacy_shim_fixture::shim(clock, files, Arc::new(MockParallelService::new()))
 }
 
 fn not_found(context: &str) -> anyhow::Error {
@@ -47,7 +37,7 @@ fn not_found(context: &str) -> anyhow::Error {
 fn convert_keeps_anyhow_chain_and_report(#[case] error: anyhow::Error) {
     let block = format!("Error: {error:?}");
     let inline = format!("{error:#}");
-    let converted = LegacyShim::convert(Err(error)).unwrap_err();
+    let converted = LegacyShim::convert::<()>(Err(error)).unwrap_err();
     assert_eq!(converted.code(), LEGACY_FAILED);
     assert_eq!(converted.report_block(), block);
     assert_eq!(converted.report_inline(), inline);
@@ -69,7 +59,7 @@ fn an_app_error_crosses_v1_code_and_comes_back_unchanged() {
     let shim = shim(MockClockService::new(), files);
     let error = shim.append_line(Path::new("mesures/journal.jsonl"), "{}").unwrap_err();
     assert_eq!(format!("{error:#}"), "cannot open mesures/journal.jsonl");
-    assert_eq!(LegacyShim::convert(Err(error)), Err(AppError::new(TEST_FAILED, "cannot open mesures/journal.jsonl")));
+    assert_eq!(LegacyShim::convert::<()>(Err(error)), Err(AppError::new(TEST_FAILED, "cannot open mesures/journal.jsonl")));
 }
 
 #[test]

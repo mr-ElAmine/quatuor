@@ -10,7 +10,7 @@ use super::prompt::PromptArgs;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{self, Reference};
-use crate::legacy::text::tokenizer::Tokenizer;
+use crate::legacy::text::tokenizer::{Tokenizer, token};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -32,7 +32,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let prompt = args.prompt.tokens(&tokenizer)?;
     eprintln!("prompt: {} tokens", prompt.len());
     let mut model = Reference::new(&gguf, Vec::new())?;
-    let stops = [tokenizer.eos, tokenizer.token("<|endoftext|>")?];
+    let stops = [tokenizer.eos, token(&tokenizer, "<|endoftext|>")?];
     let started = Instant::now();
     let mut last = started;
     let mut steps = Vec::new();

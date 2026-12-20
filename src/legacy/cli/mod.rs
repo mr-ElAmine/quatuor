@@ -9,7 +9,10 @@ mod prompt;
 mod reference;
 mod run;
 mod serve;
+#[cfg(test)]
+mod test;
 mod tokenize;
+mod tools;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

@@ -65,6 +65,7 @@ Dépendances de test, compilées pour `cargo test` seulement et absentes du bina
 | --- | --- | --- |
 | mockall | 0.15.0 | MIT ou Apache-2.0 |
 | rstest | 0.29.1 | MIT ou Apache-2.0 |
+| sha2 | 0.11.3 | MIT ou Apache-2.0 |
 | tempfile | 3.27.0 | MIT ou Apache-2.0 |
 | toml | 1.2.3 | MIT ou Apache-2.0 |
 

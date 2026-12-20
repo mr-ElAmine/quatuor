@@ -2,8 +2,9 @@
 
 use anyhow::Result;
 
+use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
+use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
-use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 pub enum EffortArg {
@@ -36,8 +37,8 @@ impl EffortArg {
 }
 
 impl PromptArgs {
-    pub fn tokens(&self, tokenizer: &Tokenizer) -> Result<Vec<u32>> {
+    pub fn tokens(&self, tokenizer: &dyn TokenizerServiceInterface) -> Result<Vec<u32>> {
         let effort = self.effort.effort();
-        if self.chat { chat::prompt(tokenizer, &[Message::new(Role::User, self.text.clone())], effort) } else { tokenizer.encode(&self.text, true) }
+        if self.chat { chat::prompt(tokenizer, &[Message::new(Role::User, self.text.clone())], effort) } else { tokenizer.encode(&self.text, true).legacy() }
     }
 }

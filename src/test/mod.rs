@@ -1,3 +1,4 @@
 pub mod error_code_fixture;
 pub mod live_models_fixture;
 pub mod recordings_fixture;
+pub mod replay_fixture;
