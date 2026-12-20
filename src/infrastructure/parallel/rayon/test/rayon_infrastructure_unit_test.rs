@@ -45,3 +45,13 @@ fn a_failed_job_ends_the_pass_with_its_error() {
     let failure = RayonInfrastructure.for_each_disjoint(jobs(&mut codes, &mut scales, 1), 512, &work, &mut |_| ()).unwrap_err();
     assert_eq!(failure, AppError::new(TEST_FAILED, "job 40"));
 }
+
+#[test]
+#[should_panic(expected = "job 40 panics")]
+fn a_panicking_job_wakes_the_caller_and_panics_there() {
+    // Before the pass's end woke the caller on unwinding too, this test slept forever.
+    let (mut codes, mut scales) = (vec![0_u32; 64], vec![0_u16; 64]);
+    let work = |number: usize, _: &mut [u32], _: &mut [u16]| if number == 40 { panic!("job 40 panics") } else { Ok(()) };
+    let outcome = RayonInfrastructure.for_each_disjoint(jobs(&mut codes, &mut scales, 1), 512, &work, &mut |_| ());
+    panic!("the pass returned {outcome:?} after a job panicked");
+}

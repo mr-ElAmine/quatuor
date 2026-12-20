@@ -137,6 +137,7 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 - `for_each_disjoint` prend les jobs par valeur, dans un `Vec` : un job est une paire de tranches de sortie (`&mut [u32]`, `&mut [u16]`), précalculées et disjointes. Le travail reçoit le numéro du job et ses deux tranches. Le premier échec arrête la passe, et `for_each_disjoint` le rend.
   - Raison des tranches nues : l'adaptateur importe seulement son port et `domain/app_error/` ([architecture.md](architecture.md)). Un type de job du domaine lui serait interdit.
 - La progression est appelée sur le thread appelant, à chaque multiple de 512 jobs faits et à la fin, comme V1. Le service fixe le pas de 512 et ajoute le total au compte de l'adaptateur. L'adaptateur compte les jobs faits par un atomique ; le thread appelant dort entre deux comptes à signaler.
+- La fin de la passe réveille le thread appelant, aussi quand un job panique (`RayonPassEnd`, au `Drop`). La portée de `rayon` rend alors la panique à l'appelant : le processus sort en 101, comme V1, au lieu de dormir sans fin.
 - `map_indexed` servira l'oracle CPU, une ligne par job. Il arrive avec lui.
 - `std::thread::available_parallelism` est interdit. Raison : le pool de `rayon` possède le nombre de threads.
 
