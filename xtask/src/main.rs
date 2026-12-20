@@ -1,5 +1,5 @@
 //! The project's own commands: `cargo xtask check` runs every step of `make check`, in order; `cargo xtask live` runs the
-//! live tests; `cargo xtask parity-live` is gate G2, `cargo xtask logits` gate G3, `cargo xtask bench-ab` gate G6 and
+//! live tests and `cargo xtask manifests` the manifest generators; `cargo xtask parity-live` is gate G2, `cargo xtask logits` gate G3, `cargo xtask bench-ab` gate G6 and
 //! `cargo xtask kernels-ir` gate G7.
 
 mod bench;
@@ -17,6 +17,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 use crate::kernels::kernels_ir_command::KernelsIrCommand;
 use crate::live::live_command::LiveCommand;
+use crate::live::manifests_command::ManifestsCommand;
 use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
@@ -35,6 +36,8 @@ enum XtaskCommandSchema {
     /// Runs every `#[ignore]` test (the real GPU and the real models) on one test thread; refused while a `quatuor`
     /// process runs.
     Live,
+    /// Writes tests/model/target.manifest.json and draft.manifest.json from the models of local.toml, then checks them.
+    Manifests,
     /// Records the scenarios with the release binary and compares each file with V1's recording (G2).
     ParityLive {
         /// The scenarios to run; all seven when none is named.
@@ -68,6 +71,7 @@ fn main() -> Result<(), CheckError> {
     match XtaskSchema::parse().command {
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::Live => LiveCommand::new(Workspace::locate()?).run(),
+        XtaskCommandSchema::Manifests => ManifestsCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::ParityLive { scenarios } => ParityLiveCommand::new(Workspace::locate()?, scenarios).run(),
         XtaskCommandSchema::Logits { binary } => LogitsCommand::new(Workspace::locate()?, binary).run(),
         XtaskCommandSchema::BenchAb { quick, control } => BenchAbCommand::new(Workspace::locate()?, quick, control).run(),

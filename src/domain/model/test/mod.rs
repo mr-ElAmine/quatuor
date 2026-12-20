@@ -1,1 +1,3 @@
 mod model_gguf_types_unit_test;
+mod model_ple_types_unit_test;
+mod model_tensor_name_types_unit_test;

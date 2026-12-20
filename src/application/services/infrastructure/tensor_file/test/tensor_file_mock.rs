@@ -6,7 +6,6 @@ use crate::domain::interface::infrastructure::tensor_file_infrastructure_interfa
 use crate::domain::interface::services::tensor_file_service_interface::TensorFileServiceInterface;
 use crate::domain::model::model_tensor_file_types::TensorFile;
 use crate::domain::model::model_tensor_file_types::TensorFileLayout;
-use crate::domain::model::model_tensor_file_types::TensorFileTensor;
 
 mock! {
     /// The safetensors reader, for the service's tests: `MockTensorFileInfrastructure`.
@@ -23,6 +22,5 @@ mock! {
 
     impl TensorFileServiceInterface for TensorFileService {
         fn open(&self, path: &FilePath) -> Result<TensorFile, AppError>;
-        fn tensor(&self, file: &TensorFile, name: &str) -> Result<TensorFileTensor, AppError>;
     }
 }

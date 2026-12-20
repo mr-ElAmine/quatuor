@@ -18,6 +18,11 @@ impl LiveModels {
         Self { target: folder("target"), draft: folder("draft") }
     }
 
+    /// The folder of the target's GGUF shards.
+    pub fn target(&self) -> &Path {
+        &self.target
+    }
+
     /// The folder of the draft.
     pub fn draft(&self) -> &Path {
         &self.draft

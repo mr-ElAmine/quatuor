@@ -10,9 +10,9 @@ use std::thread;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use crate::legacy::formats::quant::dequantize;
-use crate::legacy::model::config::{Config, Ple};
-use crate::legacy::model::target_file::{Gguf, TensorInfo};
+use crate::domain::model::model_types::{ModelConfig, TensorRef};
+use crate::legacy::legacy_shim::LegacyResult;
+use crate::legacy::model::target_file::Gguf;
 
 fn workers() -> usize {
     thread::available_parallelism().map(usize::from).unwrap_or(4)
@@ -51,9 +51,9 @@ fn inv_rms(x: &[f32], eps: f32) -> f32 {
 /// of an expert tensor is a range of its rows).
 #[derive(Clone, Copy)]
 struct Matrix<'a> {
-    gguf: &'a Gguf,
-    info: &'a TensorInfo,
-    first: usize,
+    info: &'a TensorRef,
+    /// The stored bytes of the `rows` rows.
+    bytes: &'a [u8],
     rows: usize,
 }
 
@@ -103,10 +103,11 @@ impl Matrix<'_> {
     /// Rows `a..b`, each against every token: `[row][token]`.
     fn rows_times(&self, a: usize, b: usize, x: &[f32], tokens: usize) -> Vec<f32> {
         let cols = self.cols();
+        let row = self.bytes.len() / self.rows.max(1);
         let mut w = vec![0f32; cols];
         let mut out = Vec::with_capacity((b - a) * tokens);
         for r in a..b {
-            dequantize(self.info.ty, self.gguf.row_bytes(self.info, self.first + r, 1), &mut w);
+            self.info.format().dequantize(&self.bytes[r * row..][..row], &mut w);
             for t in 0..tokens {
                 out.push(dot(&w, &x[t * cols..(t + 1) * cols]));
             }
@@ -138,7 +139,7 @@ pub struct Taps {
 
 pub struct Reference<'a> {
     gguf: &'a Gguf,
-    pub config: Config,
+    pub config: ModelConfig,
     /// Every token of the sequence so far.
     tokens: Vec<u32>,
     layers: Vec<LayerState>,
@@ -149,56 +150,55 @@ pub struct Reference<'a> {
 
 impl<'a> Reference<'a> {
     pub fn new(gguf: &'a Gguf, taps: Vec<usize>) -> Result<Self> {
-        let config = Config::from_gguf(gguf)?;
-        let g = &config.gdn;
+        let config = gguf.target_file().config().clone();
+        let g = &config.gdn();
         let layers = config
-            .recurrent
+            .recurrent()
             .iter()
             .map(|&recurrent| {
                 if recurrent {
-                    LayerState::Gdn { conv: vec![0.0; (g.conv_kernel - 1) * g.conv_dim()], state: vec![0.0; g.value_heads * g.head * g.head] }
+                    LayerState::Gdn { conv: vec![0.0; (g.conv_kernel() - 1) * g.conv_dim()], state: vec![0.0; g.value_heads() * g.head() * g.head()] }
                 } else {
                     LayerState::Attention { keys: Vec::new(), values: Vec::new() }
                 }
             })
             .collect();
-        let history = (config.ple.conv_kernel - 1) * config.ple.ngram * config.streams * config.embd;
+        let history = (config.ple().conv_kernel() - 1) * config.ple().ngram() * config.streams() * config.embd();
         Ok(Self { gguf, config, tokens: Vec::new(), layers, ple_history: vec![0.0; history], taps: Taps { layers: taps, values: Vec::new() } })
     }
 
     fn matrix(&self, name: &str) -> Result<Matrix<'a>> {
         let info = self.gguf.tensor(name)?;
-        Ok(Matrix { gguf: self.gguf, info, first: 0, rows: info.rows() })
+        Ok(Matrix { info, bytes: self.gguf.bytes(info)?, rows: info.rows() })
     }
 
     fn expert(&self, name: &str, expert: usize) -> Result<Matrix<'a>> {
         let info = self.gguf.tensor(name)?;
-        ensure!(info.dims.len() == 3, "{name} is not an expert tensor");
-        let rows = info.dims[1] as usize;
-        Ok(Matrix { gguf: self.gguf, info, first: expert * rows, rows })
+        ensure!(info.dims().len() == 3, "{name} is not an expert tensor");
+        let rows = info.dims()[1];
+        Ok(Matrix { info, bytes: self.gguf.row_bytes(info, expert * rows, rows)?, rows })
     }
 
     fn vector(&self, name: &str) -> Result<Vec<f32>> {
         let info = self.gguf.tensor(name)?;
-        let count: usize = info.dims.iter().map(|&d| d as usize).product();
+        let count: usize = info.dims().iter().product();
         let mut out = vec![0f32; count];
-        dequantize(info.ty, self.gguf.bytes(info), &mut out);
+        self.gguf.target_file().dequantize(info, &mut out).legacy()?;
         Ok(out)
     }
 
     /// Runs `tokens` after the sequence so far and returns the final hidden state of each,
     /// `[token][embd]`, before the LM head.
     pub fn forward(&mut self, tokens: &[u32]) -> Result<Vec<f32>> {
-        let (e, streams) = (self.config.embd, self.config.streams);
+        let (e, streams) = (self.config.embd(), self.config.streams());
         let count = tokens.len();
         let start = self.tokens.len();
         self.tokens.extend_from_slice(tokens);
 
-        let embd = self.gguf.tensor("token_embd.weight")?;
         let mut res = vec![0f32; count * streams * e];
         let mut row = vec![0f32; e];
         for (t, &token) in tokens.iter().enumerate() {
-            dequantize(embd.ty, self.gguf.row_bytes(embd, token as usize, 1), &mut row);
+            self.gguf.target_file().embedding_row(token, &mut row).legacy()?;
             for s in 0..streams {
                 res[(t * streams + s) * e..][..e].copy_from_slice(&row);
             }
@@ -206,14 +206,14 @@ impl<'a> Reference<'a> {
 
         let tap_count = self.taps.layers.len();
         self.taps.values = vec![0.0; count * tap_count * e];
-        for il in 0..self.config.layers {
-            if il == self.config.ple.layer {
+        for il in 0..self.config.layers() {
+            if il == self.config.ple().layer() {
                 self.ple(&mut res, start, count)?;
             }
             let p = format!("blk.{il}.");
             let (mixed, inject) =
                 self.hc_mix(&res, &format!("{p}hc_attn_norm.weight"), &format!("{p}hc_attn_down_inject.weight"), &format!("{p}hc_attn_up.weight"))?;
-            let out = if self.config.recurrent[il] { self.gdn(il, &mixed)? } else { self.attention(il, &mixed, start)? };
+            let out = if self.config.recurrent()[il] { self.gdn(il, &mixed)? } else { self.attention(il, &mixed, start)? };
             self.combine(&mut res, &out, &inject);
             let (mixed, inject) =
                 self.hc_mix(&res, &format!("{p}hc_ffn_norm.weight"), &format!("{p}hc_ffn_down_inject.weight"), &format!("{p}hc_ffn_up.weight"))?;
@@ -242,7 +242,7 @@ impl<'a> Reference<'a> {
     /// The hyper-connection mixer: the block input of the streams `res` (`[token][stream][embd]`)
     /// and, when the mixer has them, the weights `[token][stream]` its output is added back with.
     fn hc_mix(&self, res: &[f32], norm: &str, down: &str, up: &str) -> Result<(Vec<f32>, Vec<f32>)> {
-        let (e, streams, eps, rank) = (self.config.embd, self.config.streams, self.config.eps, self.config.hc_rank);
+        let (e, streams, eps, rank) = (self.config.embd(), self.config.streams(), self.config.eps(), self.config.hc_rank());
         let count = res.len() / (streams * e);
         let gamma = self.vector(norm)?;
         let mut xn = vec![0f32; res.len()];
@@ -284,7 +284,7 @@ impl<'a> Reference<'a> {
 
     /// Adds a block output to every stream, each with its weight `2 sigmoid(inject)`.
     fn combine(&self, res: &mut [f32], out: &[f32], inject: &[f32]) {
-        let (e, streams) = (self.config.embd, self.config.streams);
+        let (e, streams) = (self.config.embd(), self.config.streams());
         for (t, block) in out.chunks_exact(e).enumerate() {
             for s in 0..streams {
                 let w = 2.0 * sigmoid(inject[t * streams + s]);
@@ -298,8 +298,8 @@ impl<'a> Reference<'a> {
 
     /// Gated DeltaNet token mixer.
     fn gdn(&mut self, il: usize, x: &[f32]) -> Result<Vec<f32>> {
-        let g = self.config.gdn.clone();
-        let (hd, kh, vh, kernel, eps) = (g.head, g.key_heads, g.value_heads, g.conv_kernel, self.config.eps);
+        let g = self.config.gdn().clone();
+        let (hd, kh, vh, kernel, eps) = (g.head(), g.key_heads(), g.value_heads(), g.conv_kernel(), self.config.eps());
         let cd = g.conv_dim();
         let p = format!("blk.{il}.");
         let qkvz_m = self.matrix(&format!("{p}attn_qkv_gate.weight"))?;
@@ -311,7 +311,7 @@ impl<'a> Reference<'a> {
         let a = self.vector(&format!("{p}ssm_a"))?;
         let conv_w = self.vector(&format!("{p}ssm_conv1d.weight"))?;
         let norm_w = self.vector(&format!("{p}ssm_norm.weight"))?;
-        let count = x.len() / self.config.embd;
+        let count = x.len() / self.config.embd();
         let LayerState::Gdn { conv, state } = &mut self.layers[il] else { bail!("layer {il} is not recurrent") };
 
         let scale = 1.0 / (hd as f32).sqrt();
@@ -366,10 +366,10 @@ impl<'a> Reference<'a> {
 
     /// QSA attention over every earlier token (dense while the context fits the indexer budget).
     fn attention(&mut self, il: usize, x: &[f32], start: usize) -> Result<Vec<f32>> {
-        let a = self.config.attn.clone();
-        let (nh, nkv, hd, eps) = (a.heads, a.kv_heads, a.head, self.config.eps);
-        let count = x.len() / self.config.embd;
-        ensure!(start + count <= a.indexer_top_k, "the reference attends densely, up to {} tokens", a.indexer_top_k);
+        let a = self.config.attn().clone();
+        let (nh, nkv, hd, eps) = (a.heads(), a.kv_heads(), a.head(), self.config.eps());
+        let count = x.len() / self.config.embd();
+        ensure!(start + count <= a.indexer_top_k(), "the reference attends densely, up to {} tokens", a.indexer_top_k());
         let p = format!("blk.{il}.");
         let qg = self.matrix(&format!("{p}attn_q.weight"))?.apply(x);
         let kx = self.matrix(&format!("{p}attn_k.weight"))?.apply(x);
@@ -388,13 +388,13 @@ impl<'a> Reference<'a> {
                 for d in 0..hd {
                     dst[d] = src[d] * inv * qn[d];
                 }
-                rope(dst, pos, a.rope_dims, a.rope_base);
+                rope(dst, pos, a.rope_dims(), a.rope_base());
             }
             for h in 0..nkv {
                 let src = &kx[(t * nkv + h) * hd..][..hd];
                 let inv = inv_rms(src, eps);
                 let mut k: Vec<f32> = (0..hd).map(|d| src[d] * inv * kn[d]).collect();
-                rope(&mut k, pos, a.rope_dims, a.rope_base);
+                rope(&mut k, pos, a.rope_dims(), a.rope_base());
                 keys.extend_from_slice(&k);
             }
             values.extend_from_slice(&vx[t * nkv * hd..(t + 1) * nkv * hd]);
@@ -430,18 +430,18 @@ impl<'a> Reference<'a> {
 
     /// The mixture of experts with its gated shared expert.
     fn ffn(&self, il: usize, x: &[f32]) -> Result<Vec<f32>> {
-        let (e, m) = (self.config.embd, self.config.moe.clone());
+        let (e, m) = (self.config.embd(), self.config.moe().clone());
         let count = x.len() / e;
         let p = format!("blk.{il}.");
         let logits = self.matrix(&format!("{p}ffn_gate_inp.weight"))?.apply(x);
-        let mut routes: Vec<Vec<(usize, f32)>> = vec![Vec::new(); m.experts];
+        let mut routes: Vec<Vec<(usize, f32)>> = vec![Vec::new(); m.experts()];
         for t in 0..count {
-            let l = &logits[t * m.experts..(t + 1) * m.experts];
+            let l = &logits[t * m.experts()..(t + 1) * m.experts()];
             let max = l.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             let probs: Vec<f32> = l.iter().map(|v| (v - max).exp()).collect();
-            let mut order: Vec<usize> = (0..m.experts).collect();
+            let mut order: Vec<usize> = (0..m.experts()).collect();
             order.sort_by(|&a, &b| probs[b].total_cmp(&probs[a]).then(a.cmp(&b)));
-            let chosen = &order[..m.used];
+            let chosen = &order[..m.used()];
             let total: f32 = chosen.iter().map(|&i| probs[i]).sum();
             for &i in chosen {
                 routes[i].push((t, probs[i] / total));
@@ -451,7 +451,7 @@ impl<'a> Reference<'a> {
         let gate_name = format!("{p}ffn_gate_exps.weight");
         let up_name = format!("{p}ffn_up_exps.weight");
         let down_name = format!("{p}ffn_down_exps.weight");
-        let busy: Vec<usize> = (0..m.experts).filter(|&i| !routes[i].is_empty()).collect();
+        let busy: Vec<usize> = (0..m.experts()).filter(|&i| !routes[i].is_empty()).collect();
         let next = AtomicUsize::new(0);
         let results: Vec<Vec<(usize, Vec<f32>)>> = thread::scope(|s| {
             let handles: Vec<_> = (0..workers().min(busy.len()).max(1))
@@ -498,15 +498,14 @@ impl<'a> Reference<'a> {
 
     /// The per-layer embedding of hashed n-grams, added to every stream of layer `ple.layer`.
     fn ple(&mut self, res: &mut [f32], start: usize, count: usize) -> Result<()> {
-        let (e, streams, eps) = (self.config.embd, self.config.streams, self.config.eps);
-        let p = self.config.ple.clone();
-        let l = format!("blk.{}.", p.layer);
-        let table = self.gguf.tensor("per_layer_token_embd.weight")?;
+        let (e, streams, eps) = (self.config.embd(), self.config.streams(), self.config.eps());
+        let p = self.config.ple().clone();
+        let l = format!("blk.{}.", p.layer());
         let mut emb = vec![0f32; count * e];
+        let mut rows = vec![0usize; p.heads()];
         for t in 0..count {
-            for (h, row) in ple_rows(&p, &self.tokens, start + t).into_iter().enumerate() {
-                dequantize(table.ty, self.gguf.row_bytes(table, row, 1), &mut emb[t * e + h * p.head..][..p.head]);
-            }
+            p.rows(&self.tokens, start + t, &mut rows);
+            self.gguf.target_file().ple_rows(&rows, &mut emb[t * e..][..rows.len() * p.head()]).legacy()?;
         }
         let key = self.matrix(&format!("{l}ple_key.weight"))?.apply(&emb);
         let value = self.matrix(&format!("{l}ple_value.weight"))?.apply(&emb);
@@ -515,7 +514,7 @@ impl<'a> Reference<'a> {
         let norm_conv = self.vector(&format!("{l}ple_norm_conv.weight"))?;
         let conv_w = self.vector(&format!("{l}ple_conv1d.weight"))?;
         let width = streams * e;
-        let (kernel, dilation) = (p.conv_kernel, p.ngram);
+        let (kernel, dilation) = (p.conv_kernel(), p.ngram());
         let hist = (kernel - 1) * dilation;
         ensure!(conv_w.len() == width * kernel, "ple_conv1d holds one kernel per channel");
 
@@ -556,31 +555,6 @@ impl<'a> Reference<'a> {
     }
 }
 
-/// The table rows of the PLE n-gram hash for the token at `pos` of `tokens`: the token and
-/// its predecessors, cut at the sequence start or at an end-of-sequence token.
-pub fn ple_rows(p: &Ple, tokens: &[u32], pos: usize) -> Vec<usize> {
-    let eos = u64::from(p.eos);
-    let mut ctx = vec![u64::from(tokens[pos]); p.ngram];
-    let mut cut = false;
-    for s in 1..p.ngram {
-        let prev = if cut || pos < s { None } else { Some(u64::from(tokens[pos - s])) };
-        cut = cut || prev.is_none() || prev == Some(eos);
-        ctx[s] = if cut { eos } else { prev.unwrap_or(eos) };
-    }
-    let mut rows = vec![0usize; p.heads()];
-    for n in 2..=p.ngram {
-        let mut mixed = ctx[0].wrapping_mul(p.multipliers[0]);
-        for j in 1..n {
-            mixed ^= ctx[j].wrapping_mul(p.multipliers[j]);
-        }
-        for g in 0..p.heads_per_ngram {
-            let h = (n - 2) * p.heads_per_ngram + g;
-            rows[h] = (mixed % p.vocab_sizes[h] + p.offsets[h]) as usize;
-        }
-    }
-    rows
-}
-
 /// Rotates the first `dims` values of a head as NeoX does (pairs `i`, `i + dims / 2`), the
 /// IMRoPE of a text token, whose position is the same in every section.
 pub fn rope(x: &mut [f32], pos: usize, dims: usize, base: f64) {
@@ -602,7 +576,7 @@ pub fn argmax(values: &[f32]) -> usize {
 /// The model's greedy continuation of `prompt`: at most `max` tokens, ending at `stop`.
 pub fn greedy(reference: &mut Reference<'_>, prompt: &[u32], max: usize, stop: &[u32], mut each: impl FnMut(u32, &[f32])) -> Result<Vec<u32>> {
     let hidden = reference.forward(prompt).context("prompt")?;
-    let e = reference.config.embd;
+    let e = reference.config.embd();
     let mut last = hidden[hidden.len() - e..].to_vec();
     let mut out = Vec::new();
     while out.len() < max {

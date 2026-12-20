@@ -2,7 +2,6 @@
 
 mod cli;
 mod engine;
-mod formats;
 mod gpu;
 mod lab;
 pub mod legacy_error_code;

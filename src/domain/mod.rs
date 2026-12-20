@@ -5,4 +5,5 @@ pub mod gpu;
 pub mod interface;
 pub mod kernel;
 pub mod model;
+pub mod quant;
 pub mod trace;

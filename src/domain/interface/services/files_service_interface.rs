@@ -3,6 +3,9 @@ use crate::domain::files::files_types::FilePath;
 
 /// Files for the rest of the program.
 pub trait FilesServiceInterface: Send + Sync {
+    /// The bytes of a small file, such as a config.json.
+    fn read(&self, path: &FilePath) -> Result<Vec<u8>, AppError>;
+
     /// Creates the file, or empties it, for buffered writes of lines.
     fn create_writer(&self, path: &FilePath) -> Result<Box<dyn FileWriterServiceInterface>, AppError>;
 

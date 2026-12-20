@@ -7,4 +7,7 @@
 # GpuService and its recorder, profile and skip services.
 # 3966 = 3972 - 6 (S7a): V1's GGUF and safetensors readers (src/legacy/formats/gguf.rs, safetensors.rs) left for the
 # gguf and tensor_file tools.
-legacy_diagnostics = 3966
+# 117 = 3966 - 3849 (S7b): V1's quant code (src/legacy/formats/quant.rs, quant_tables.rs, repack.rs) left for
+# src/domain/quant/ (the 3840 table literals now carry digit separators), and V1's model config, draft config and
+# file reads left for the model_config, target_file and draft_file services.
+legacy_diagnostics = 117

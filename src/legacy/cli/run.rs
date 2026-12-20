@@ -9,12 +9,12 @@ use anyhow::{Context, Result};
 
 use super::prompt::PromptArgs;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
+use crate::legacy::engine::draft::{Draft, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS};
 use crate::legacy::gpu::metal;
-use crate::legacy::legacy_shim::LegacyShim;
-use crate::legacy::model::config::Config;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{Reference, argmax};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -267,15 +267,13 @@ fn difference(cpu: &[f32], gpu: &[f32]) -> (f32, f32) {
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let recorder = shim.recorder(args.record.as_deref())?;
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let prompt = args.prompt.tokens(&tokenizer)?;
-    let config = Config::from_gguf(&gguf)?;
-    let taps: Vec<usize> = if args.check { (0..config.layers).collect() } else { Vec::new() };
+    let config = gguf.target_file().config();
+    let taps: Vec<usize> = if args.check { (0..config.layers()).collect() } else { Vec::new() };
     let started = Instant::now();
-    let captures = match &args.draft {
-        Some(dir) => DraftConfig::read(dir)?.targets,
-        None => Vec::new(),
-    };
+    let draft_file = args.draft.as_deref().map(|dir| shim.draft_file(dir, !args.draft_bf16)).transpose().legacy()?;
+    let captures = draft_file.as_ref().map(|file| file.config().targets().to_vec()).unwrap_or_default();
     let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, 1, args.context, taps.clone(), captures, |done, total| {
         eprint!("\rweights {done}/{total}")
     })?;
@@ -287,9 +285,9 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     engine.set_half_dense(!exact);
     eprintln!("\rweights: {:.2} GB on the GPU, loaded in {:.1} s", engine.weight_bytes() as f64 / 1e9, started.elapsed().as_secs_f64());
 
-    if let Some(dir) = &args.draft {
+    if let Some(file) = draft_file {
         let started = Instant::now();
-        let mut draft = Draft::open(dir, shim.tensor_files(), &engine, 1, args.context, args.draft_vocab, !args.draft_bf16)?;
+        let mut draft = Draft::open(Box::new(file), &engine, 1, args.context, args.draft_vocab)?;
         eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, started.elapsed().as_secs_f64());
         let threshold = args.threshold.unwrap_or_else(|| default_threshold(1));
         speculate(&mut engine, &mut draft, &tokenizer, &prompt, args.max_tokens, threshold, false)?;
@@ -321,7 +319,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         let rows: Vec<(usize, u32)> = chunk.iter().map(|&t| (0, t)).collect();
         let (time, tokens) = engine.cycle(&rows, false, Heads::Last)?;
         if args.routes {
-            record_routes(&engine, rows.len(), config.layers, &mut prompt_routes);
+            record_routes(&engine, rows.len(), config.layers(), &mut prompt_routes);
         }
         gpu += time.gpu;
         inputs += time.inputs;
@@ -342,7 +340,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         encode
     );
 
-    let e = config.embd;
+    let e = config.embd();
     let mut reference_hidden = Vec::new();
     let mut reference = None;
     if args.check {
@@ -369,7 +367,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     while out.len() < args.max_tokens && !stops.contains(&next) {
         let (time, tokens) = engine.cycle(&[(0, next)], false, Heads::Last)?;
         if args.routes {
-            record_routes(&engine, 1, config.layers, &mut generated_routes);
+            record_routes(&engine, 1, config.layers(), &mut generated_routes);
         }
         total.inputs += time.inputs;
         total.encode += time.encode;
@@ -395,7 +393,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     );
 
     if args.verify_test {
-        let (kept, mean) = verify_test(&mut engine, &prompt, &out, config.vocab as u32, &args.verify_lengths)?;
+        let (kept, mean) = verify_test(&mut engine, &prompt, &out, config.vocab() as u32, &args.verify_lengths)?;
         let same = kept.iter().zip(&out).take_while(|(a, b)| a == b).count();
         println!("verify test: {same} of {} tokens as generated, {mean:.2} draft tokens accepted per cycle", out.len());
         if same < out.len() {
@@ -404,8 +402,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     }
 
     if args.routes {
-        print_routes("prompt", &prompt_routes, config.moe.experts, config.moe.used);
-        print_routes("generated", &generated_routes, config.moe.experts, config.moe.used);
+        print_routes("prompt", &prompt_routes, config.moe().experts(), config.moe().used());
+        print_routes("generated", &generated_routes, config.moe().experts(), config.moe().used());
     }
 
     if args.profile > 0 {

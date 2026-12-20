@@ -18,6 +18,7 @@ mock! {
         fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError>;
         fn create_writer(&self, path: &FilePath) -> Result<Box<dyn FileWriterInfrastructureInterface>, AppError>;
         fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError>;
+        fn read(&self, path: &FilePath) -> Result<Vec<u8>, AppError>;
     }
 }
 
@@ -36,6 +37,7 @@ mock! {
     pub FilesService {}
 
     impl FilesServiceInterface for FilesService {
+        fn read(&self, path: &FilePath) -> Result<Vec<u8>, AppError>;
         fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError>;
         fn create_writer(&self, path: &FilePath) -> Result<Box<dyn FileWriterServiceInterface>, AppError>;
         fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError>;

@@ -6,7 +6,6 @@ use anyhow::Result;
 
 use crate::domain::files::files_types::FilePath;
 use crate::domain::model::model_gguf_types::GgufValue;
-use crate::legacy::formats::quant::dequantize;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
 
@@ -33,15 +32,15 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             println!("{key} = {}", preview(value));
         }
         let mut total = 0u64;
-        for info in gguf.tensors() {
-            total += info.nbytes();
-            println!("{:<44} {:<8} {:?} {} bytes", info.name, info.ty.name(), info.dims, info.nbytes());
+        for info in gguf.tensors().values() {
+            total += info.range().len() as u64;
+            println!("{:<44} {:<8} {:?} {} bytes", info.name(), info.format().name(), info.dims(), info.range().len());
         }
-        println!("{} tensors, {:.2} GiB", gguf.tensors().count(), total as f64 / (1u64 << 30) as f64);
+        println!("{} tensors, {:.2} GiB", gguf.tensors().len(), total as f64 / (1u64 << 30) as f64);
         if let Some(name) = &args.peek {
             let info = gguf.tensor(name)?;
             let mut row = vec![0.0f32; info.row_len()];
-            dequantize(info.ty, gguf.row_bytes(info, args.row, 1), &mut row);
+            info.format().dequantize(gguf.row_bytes(info, args.row, 1)?, &mut row);
             println!("{name} row {}: {:?}", args.row, &row[..row.len().min(16)]);
         }
     }

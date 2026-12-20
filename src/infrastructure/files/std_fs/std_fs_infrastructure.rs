@@ -45,6 +45,10 @@ impl FilesInfrastructureInterface for StdFsInfrastructure {
         paths.sort();
         Ok(paths.into_iter().map(FilePath::new).collect())
     }
+
+    fn read(&self, path: &FilePath) -> Result<Vec<u8>, AppError> {
+        fs::read(path.as_path()).or_fail(FILES_READ_FAILED, || format!("cannot read {path}"))
+    }
 }
 
 impl FileWriterInfrastructureInterface for StdFsWriter {

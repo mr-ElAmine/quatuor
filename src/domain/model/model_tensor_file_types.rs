@@ -24,6 +24,11 @@ impl TensorFileTensor {
     pub fn shape(&self) -> &[usize] {
         &self.shape
     }
+
+    /// The bytes of the tensor in its file.
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
 }
 
 /// The header of a safetensors file: its tensors in name order.
@@ -57,8 +62,8 @@ impl TensorFile {
         self.layout.tensors()
     }
 
-    /// The stored bytes of a tensor of this file.
-    pub fn bytes(&self, tensor: &TensorFileTensor) -> &[u8] {
-        &self.region.bytes()[tensor.range.clone()]
+    /// The stored bytes of `range` of this file, the range of one of its tensors; nothing for a range past its end.
+    pub fn bytes(&self, range: Range<usize>) -> &[u8] {
+        self.region.bytes().get(range).unwrap_or_default()
     }
 }

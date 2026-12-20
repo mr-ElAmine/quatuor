@@ -25,7 +25,7 @@ pub struct Args {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let tokens = if args.chat {
         chat::prompt(&tokenizer, &[Message::new(Role::User, args.text.clone())], Effort::default())?
     } else {

@@ -15,6 +15,11 @@ impl FilePath {
         &self.0
     }
 
+    /// The path of the entry `name` of this folder.
+    pub fn join(&self, name: &str) -> Self {
+        Self(self.0.join(name))
+    }
+
     /// Whether the file name ends with `.` and this extension.
     pub fn has_extension(&self, extension: &str) -> bool {
         self.0.extension().is_some_and(|found| found == extension)

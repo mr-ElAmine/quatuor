@@ -1,6 +1,6 @@
 //! Cost of the column kernels on re-laid weights, for dense rows and for expert pairs.
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -13,12 +13,12 @@ use crate::domain::kernel::kernel_abi_types::ColumnParams;
 use crate::domain::kernel::kernel_types::Kernel;
 use crate::domain::kernel::lab_kernel_types::LabKernel;
 use crate::domain::kernel::label_types::Label;
+use crate::domain::model::model_types::{RowSelection, TensorRef};
+use crate::domain::quant::quant_column_types::ColumnMatrix;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
-use crate::legacy::formats::quant::dequantize;
-use crate::legacy::formats::repack;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::LegacyResult;
-use crate::legacy::model::target_file::{Gguf, TensorInfo};
+use crate::legacy::model::target_file::Gguf;
 
 #[derive(Debug, Serialize)]
 pub struct ColumnPoint {
@@ -46,26 +46,23 @@ struct Prepared<A: GpuInfrastructureInterface> {
 
 /// Re-lays `info` (each expert on its own for an expert tensor) and copies it to the GPU
 /// enough times that the copies do not fit the system cache.
-fn prepare<A: GpuInfrastructureInterface>(gpu: &RefCell<GpuService<A>>, gguf: &Gguf, info: &TensorInfo) -> Result<Prepared<A>> {
+fn prepare<A: GpuInfrastructureInterface>(gpu: &RefCell<GpuService<A>>, gguf: &Gguf, info: &TensorRef) -> Result<Prepared<A>> {
     let in_dim = info.row_len();
-    let (rows, experts) = if info.dims.len() == 3 { (info.dims[1] as usize, info.dims[2] as usize) } else { (info.rows(), 1) };
-    let bytes = gguf.bytes(info);
-    let per = bytes.len() / experts;
-    let (mut codes, mut meta, mut out_dim, mut words) = (Vec::new(), Vec::new(), 0, 0);
+    let (rows, experts) = if info.dims().len() == 3 { (info.dims()[1], info.dims()[2]) } else { (info.rows(), 1) };
+    let layout = ColumnMatrix::of(info.format()).with_context(|| format!("no column layout for {}", info.format().name()))?;
+    let (words, scales) = layout.planes(rows, in_dim);
+    let (mut codes, mut meta) = (vec![0u32; words * experts], vec![0u16; scales * experts]);
     for e in 0..experts {
-        let m = repack::column(info.ty, &bytes[e * per..(e + 1) * per], rows, in_dim)?;
-        out_dim = m.out_dim;
-        words = m.codes.len();
-        codes.extend_from_slice(&m.codes);
-        meta.extend_from_slice(&m.meta);
+        let selection = if info.dims().len() == 3 { RowSelection::Expert(e) } else { RowSelection::All };
+        gguf.target_file().repack(info, selection, &mut codes[e * words..][..words], &mut meta[e * scales..][..scales]).legacy()?;
     }
-    let copies = (96usize << 20).div_ceil(bytes.len()).clamp(1, 16);
+    let copies = (96usize << 20).div_ceil(info.range().len()).clamp(1, 16);
     Ok(Prepared {
         codes: (0..copies).map(|_| gpu.borrow().buffer_from(&codes).legacy()).collect::<Result<_>>()?,
         meta: if meta.is_empty() { gpu.borrow().buffer(16).legacy()? } else { gpu.borrow().buffer_from(&meta).legacy()? },
-        out_dim,
+        out_dim: rows.next_multiple_of(32),
         words_per_matrix: words,
-        meta_per_matrix: meta.len() / experts,
+        meta_per_matrix: scales,
     })
 }
 
@@ -185,9 +182,9 @@ pub fn dense<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: &[usize]
     let &Bench { gpu, gguf, tensor, simd_groups, variants, repeats } = bench;
     ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
     let info = gguf.tensor(tensor)?;
-    let Some(name) = info.ty.kernel_name() else { bail!("no kernel for {}", info.ty.name()) };
+    let Some(name) = info.format().kernel_name() else { bail!("no kernel for {}", info.format().name()) };
     let (in_dim, out_rows) = (info.row_len(), info.rows());
-    let experts = if info.dims.len() == 3 { info.dims[2] as usize } else { 1 };
+    let experts = if info.dims().len() == 3 { info.dims()[2] } else { 1 };
     let prepared = prepare(gpu, gguf, info)?;
     let total_out = prepared.out_dim * experts;
     let max_rows = rows.iter().copied().max().unwrap_or(1);
@@ -245,7 +242,7 @@ pub fn dense<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: &[usize]
             let settled = gpu.borrow_mut().settle(None).legacy()?;
             let out = gpu.borrow().read::<f32>(&y, &settled);
             let expected_row = |n: usize| if experts == 1 { n } else { (n / prepared.out_dim) * (out_rows / experts) + n % prepared.out_dim };
-            let relative_error = check(gguf, info, &input, count, |r, n| out[r * total_out + n], total_out, expected_row);
+            let relative_error = check(gguf, info, &input, count, |r, n| out[r * total_out + n], total_out, expected_row)?;
             points.push(point(bench, info, kernel, count, timing, (count * in_dim * out_rows) as f64, relative_error));
         }
     }
@@ -259,9 +256,9 @@ pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize,
     ensure!((1..=32).contains(&simd_groups), "1 to 32 SIMD groups per threadgroup");
     const LISTS: usize = 64;
     let info = gguf.tensor(tensor)?;
-    ensure!(info.dims.len() == 3, "{tensor} is not an expert tensor");
-    let Some(name) = info.ty.kernel_name() else { bail!("no kernel for {}", info.ty.name()) };
-    let (in_dim, per_expert, experts) = (info.row_len(), info.dims[1] as usize, info.dims[2] as usize);
+    ensure!(info.dims().len() == 3, "{tensor} is not an expert tensor");
+    let Some(name) = info.format().kernel_name() else { bail!("no kernel for {}", info.format().name()) };
+    let (in_dim, per_expert, experts) = (info.row_len(), info.dims()[1], info.dims()[2]);
     let prepared = prepare(gpu, gguf, info)?;
     let input = noise(0xBEEF, rows * in_dim);
     let mut list = Vec::new();
@@ -297,7 +294,7 @@ pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize,
     let launch = Launch::new([prepared.out_dim / 32, count, 1], [32 * simd_groups, 1, 1], simd_groups * 32 * 4);
     let setup = Setup { prepared: &prepared, binds: [&x, &y, &pairs], lists: (LISTS, count * 8), params: &params, launch, lab: false };
     let timings = setup.time(gpu, &kernels, repeats)?;
-    let bytes_per_expert = gguf.bytes(info).len() / experts;
+    let bytes_per_expert = info.range().len() / experts;
     let mut points = Vec::new();
     for (kernel, (timing, dispatches)) in kernels.into_iter().zip(timings) {
         // One more buffer of this kernel: the outputs of its last dispatch, whose pair list
@@ -313,7 +310,7 @@ pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize,
         for p in (0..count).step_by(7) {
             let (r, e) = (p / per_row, list[2 * p] as usize);
             for n in (0..per_expert).step_by(61) {
-                dequantize(info.ty, gguf.row_bytes(info, e * per_expert + n, 1), &mut weights);
+                info.format().dequantize(gguf.row_bytes(info, e * per_expert + n, 1)?, &mut weights);
                 let exact: f64 = weights.iter().zip(&input[r * in_dim..(r + 1) * in_dim]).map(|(&w, &v)| f64::from(w) * f64::from(v)).sum();
                 largest = largest.max(exact.abs());
                 worst = worst.max((exact - f64::from(out[p * prepared.out_dim + n])).abs());
@@ -331,7 +328,7 @@ pub fn experts<A: GpuInfrastructureInterface>(bench: &Bench<'_, A>, rows: usize,
 
 fn point<A: GpuInfrastructureInterface>(
     bench: &Bench<'_, A>,
-    info: &TensorInfo,
+    info: &TensorRef,
     kernel: String,
     rows: usize,
     timing: Timing,
@@ -340,13 +337,13 @@ fn point<A: GpuInfrastructureInterface>(
 ) -> ColumnPoint {
     ColumnPoint {
         tensor: bench.tensor.to_owned(),
-        format: info.ty.name(),
+        format: info.format().name(),
         kernel,
         rows,
         simd_groups: bench.simd_groups,
-        weight_megabytes: info.nbytes() as f64 / 1e6,
+        weight_megabytes: info.range().len() as f64 / 1e6,
         microseconds: timing.best * 1e6,
-        weight_gigabytes_per_second: info.nbytes() as f64 / timing.best / 1e9,
+        weight_gigabytes_per_second: info.range().len() as f64 / timing.best / 1e9,
         giga_multiply_adds_per_second: macs / timing.best / 1e9,
         relative_error,
         timing,
@@ -356,27 +353,27 @@ fn point<A: GpuInfrastructureInterface>(
 /// Largest error of the GPU outputs against the CPU product, on a sample of output rows.
 fn check(
     gguf: &Gguf,
-    info: &TensorInfo,
+    info: &TensorRef,
     x: &[f32],
     rows: usize,
     gpu: impl Fn(usize, usize) -> f32,
     total_out: usize,
     source_row: impl Fn(usize) -> usize,
-) -> f64 {
+) -> Result<f64> {
     let in_dim = info.row_len();
     let mut weights = vec![0f32; in_dim];
     let (mut largest, mut worst) = (0.0f64, 0.0f64);
     for n in (0..total_out).step_by(97) {
         let src = source_row(n);
-        if src >= info.rows() || (info.dims.len() == 3 && n % (total_out / info.dims[2] as usize) >= info.dims[1] as usize) {
+        if src >= info.rows() || (info.dims().len() == 3 && n % (total_out / info.dims()[2]) >= info.dims()[1]) {
             continue;
         }
-        dequantize(info.ty, gguf.row_bytes(info, src, 1), &mut weights);
+        info.format().dequantize(gguf.row_bytes(info, src, 1)?, &mut weights);
         for r in 0..rows {
             let exact: f64 = weights.iter().zip(&x[r * in_dim..(r + 1) * in_dim]).map(|(&w, &v)| f64::from(w) * f64::from(v)).sum();
             largest = largest.max(exact.abs());
             worst = worst.max((exact - f64::from(gpu(r, n))).abs());
         }
     }
-    worst / largest.max(f64::MIN_POSITIVE)
+    Ok(worst / largest.max(f64::MIN_POSITIVE))
 }

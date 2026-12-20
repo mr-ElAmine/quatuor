@@ -11,6 +11,9 @@ pub trait FilesInfrastructureInterface: Send + Sync {
 
     /// The paths of the entries of the folder, sorted.
     fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError>;
+
+    /// The bytes of a small file, such as a config.json.
+    fn read(&self, path: &FilePath) -> Result<Vec<u8>, AppError>;
 }
 
 /// Lines into one file, kept in a buffer until it fills or `flush` sends them.

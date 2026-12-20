@@ -5,6 +5,7 @@ use tempfile::TempDir;
 
 use crate::domain::files::files_types::FilePath;
 use crate::domain::interface::infrastructure::files_infrastructure_interface::FilesInfrastructureInterface;
+use crate::infrastructure::files::files_error_code::FILES_READ_FAILED;
 use crate::infrastructure::files::files_error_code::FILES_WRITE_FAILED;
 use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
 
@@ -49,4 +50,16 @@ fn a_writer_in_a_missing_folder_fails_with_its_code() {
     let error = StdFsInfrastructure.create_writer(&FilePath::new(folder.path().join("missing").join("record.jsonl"))).err().unwrap();
     assert_eq!(error.code(), FILES_WRITE_FAILED);
     assert!(error.report_inline().starts_with("cannot create "));
+}
+
+#[test]
+fn read_gives_the_bytes_of_a_file_and_names_a_missing_one() {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("config.json");
+    fs::write(&path, "{}").unwrap();
+    assert_eq!(StdFsInfrastructure.read(&FilePath::new(path)).unwrap(), b"{}");
+    let missing = FilePath::new(folder.path().join("missing.json"));
+    let error = StdFsInfrastructure.read(&missing).unwrap_err();
+    assert_eq!(error.code(), FILES_READ_FAILED);
+    assert_eq!(error.report_inline(), format!("cannot read {missing}: No such file or directory (os error 2)"));
 }

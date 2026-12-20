@@ -8,11 +8,12 @@ use anyhow::{Result, anyhow, ensure};
 
 use super::prompt::EffortArg;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::draft::{Draft, DraftConfig};
+use crate::legacy::engine::draft::Draft;
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
 use crate::legacy::gpu::metal;
-use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::serve::{Api, Scheduler};
 use crate::legacy::text::chat::{self, Message, Role};
@@ -66,14 +67,15 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let recorder = shim.recorder(args.record.as_deref())?;
     let started = Instant::now();
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
-    let captures = DraftConfig::read(&args.draft)?.targets;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
+    let draft_file = shim.draft_file(&args.draft, !args.draft_bf16).legacy()?;
+    let captures = draft_file.config().targets().to_vec();
     let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, args.slots, args.context, Vec::new(), captures, |done, total| {
         eprint!("\rweights {done}/{total}")
     })?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
-    let mut draft = Draft::open(&args.draft, shim.tensor_files(), &engine, args.slots, args.context, args.draft_vocab, !args.draft_bf16)?;
+    let mut draft = Draft::open(Box::new(draft_file), &engine, args.slots, args.context, args.draft_vocab)?;
     let mut scheduler = Scheduler::new(&mut engine, &mut draft, &tokenizer, args.slots, args.context, args.threshold)?;
     scheduler.warm(chat::prompt(&tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort())?)?;
     let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|e| anyhow!("cannot listen on 127.0.0.1:{}: {e}", args.port))?;

@@ -130,7 +130,7 @@ Les chemins partent de `src/`. `services/` et `usecases/` sont dans `application
 | `infrastructure/gguf/gguf_error_code.rs` | `GGUF_MAGIC_INVALID`, `GGUF_FORMAT_INVALID` |
 | `services/infrastructure/gguf/gguf_error_code.rs` | `GGUF_KEY_MISSING`, `GGUF_TENSOR_MISSING`, `GGUF_SHARD_INVALID` |
 | `infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_INVALID` |
-| `services/infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_TENSOR_MISSING` |
+| `services/infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_TYPE_INVALID` |
 | `infrastructure/tokenizer/tokenizer_error_code.rs` | `TOKENIZER_VOCABULARY_INVALID`, `TOKENIZER_ENCODE_FAILED` |
 | `services/infrastructure/tokenizer/tokenizer_error_code.rs` | `TOKENIZER_MODEL_UNSUPPORTED` |
 | `infrastructure/server/server_error_code.rs` | `SERVER_LISTEN_FAILED`, `SERVER_IO_FAILED` |
@@ -138,7 +138,7 @@ Les chemins partent de `src/`. `services/` et `usecases/` sont dans `application
 | `infrastructure/console/console_error_code.rs` | `CONSOLE_WRITE_FAILED` |
 | `services/journal/journal_error_code.rs` | `JOURNAL_ENCODE_FAILED` |
 | `services/model/model_config/model_config_error_code.rs` | `MODEL_CONFIG_INVALID` |
-| `services/model/target_file/target_file_error_code.rs` | `TARGET_FILE_TENSOR_INVALID` |
+| `services/model/target_file/target_file_error_code.rs` | `TARGET_FILE_TENSOR_INVALID`, `TARGET_FILE_TENSOR_MISSING`, `TARGET_FILE_VOCABULARY_INVALID` |
 | `services/model/draft_file/draft_file_error_code.rs` | `DRAFT_FILE_CONFIG_INVALID`, `DRAFT_FILE_TENSOR_INVALID` |
 | `services/model/weights/weights_error_code.rs` | `WEIGHTS_TENSOR_MISSING`, `WEIGHTS_TYPE_UNSUPPORTED`, `WEIGHTS_SHAPE_INVALID` |
 | `services/model/linear/linear_error_code.rs` | `LINEAR_FORMAT_UNSUPPORTED` |

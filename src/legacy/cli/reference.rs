@@ -28,7 +28,7 @@ pub struct Args {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let prompt = args.prompt.tokens(&tokenizer)?;
     eprintln!("prompt: {} tokens", prompt.len());
     let mut model = Reference::new(&gguf, Vec::new())?;

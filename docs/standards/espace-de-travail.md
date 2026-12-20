@@ -94,7 +94,8 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make check` | `cargo xtask check` : toutes les étapes ci-dessous |
 | `make test` | `cargo test --workspace --release` |
 | `make fmt` | Formate le Rust (`cargo fmt`), puis les sources Metal (`xcrun clang-format -i`) |
-| `make live` | `cargo xtask live` : les tests `#[ignore]` (GPU réel, modèles réels) sur un seul fil de test |
+| `make live` | `cargo xtask live` : les tests `#[ignore]` (GPU réel, modèles réels) sur un seul fil de test, sauf les générateurs de manifestes |
+| `make manifests` | `cargo xtask manifests` : réécrit `tests/model/*.manifest.json` depuis les modèles de `local.toml` |
 | `make parity-live` | G2 et G4 : les 7 scénarios avec `--record`, comparés à V1 |
 | `make logits` | G3 : les logits comparés bit à bit à V1 |
 | `make http-parity` | G5 : les transcriptions HTTP comparées à V1 |
@@ -105,9 +106,9 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
-**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `live`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
+**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `live`, `manifests`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
 
-`make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus `quatuor` tourne. Elle lance ensuite `cargo test --workspace --release -- --ignored --test-threads=1`, car les tests live partagent le GPU ([tests.md](tests.md)). Elle ne compile pas le binaire release : `cargo test` compile son propre binaire de test.
+`make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus `quatuor` tourne. Elle lance ensuite `cargo test --workspace --release -- --ignored --test-threads=1 --skip generate_`, car les tests live partagent le GPU ([tests.md](tests.md)). `--skip generate_` laisse les générateurs de manifestes à `make manifests`. Elle ne compile pas le binaire release : `cargo test` compile son propre binaire de test.
 
 `make parity-live` compile le binaire release, puis lance `cargo xtask parity-live`. Elle lit les chemins des modèles dans `local.toml`. `make parity-live SCENARIOS="a-run-draft c-run-nodraft"` ne lance que les scénarios nommés. Les enregistrements et les journaux restent dans `build/parity-live/`. Aujourd'hui, elle compare les fichiers `.jsonl` et les réponses du scénario g. Elle ne compare pas encore stdout (G4).
 

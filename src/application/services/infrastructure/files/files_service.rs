@@ -30,4 +30,8 @@ impl FilesServiceInterface for FilesService {
     fn list_sorted(&self, folder: &FilePath) -> Result<Vec<FilePath>, AppError> {
         self.adapter.list_sorted(folder)
     }
+
+    fn read(&self, path: &FilePath) -> Result<Vec<u8>, AppError> {
+        self.adapter.read(path)
+    }
 }

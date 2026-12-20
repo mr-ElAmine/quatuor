@@ -55,7 +55,7 @@ struct Tally {
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     ensure!((1..=VERIFY_ROWS).contains(&args.rows), "--rows runs from 1 to {VERIFY_ROWS}");
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let context = (args.tokens + args.rows).next_multiple_of(256);
     let mut engine = Engine::new(GpuService::new(metal()?, None), shim.clock(), &gguf, 2, context, Vec::new(), Vec::new(), |_, _| ())?;
     if let Some(rows) = args.tile_rows {

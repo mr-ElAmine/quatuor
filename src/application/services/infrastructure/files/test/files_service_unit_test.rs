@@ -52,3 +52,10 @@ fn create_writer_returns_the_adapter_failure() {
     let failure = FilesService::new(Arc::new(adapter)).create_writer(&journal()).err();
     assert_eq!(failure, Some(AppError::new(TEST_FAILED, "cannot create mesures/journal.jsonl")));
 }
+
+#[test]
+fn read_gives_the_adapter_s_bytes_of_the_path() {
+    let mut adapter = MockFilesInfrastructure::new();
+    adapter.expect_read().with(eq(journal())).times(1).returning(|_| Ok(b"{}".to_vec()));
+    assert_eq!(FilesService::new(Arc::new(adapter)).read(&journal()), Ok(b"{}".to_vec()));
+}

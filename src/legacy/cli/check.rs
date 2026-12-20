@@ -26,7 +26,7 @@ pub struct Args {
 
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let fixtures: Value = serde_json::from_slice(&std::fs::read(&args.fixtures)?)?;
 
     let mut failures = 0;

@@ -6,6 +6,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::application::services::infrastructure::gpu::gpu_recorder_service::GpuRecorderService;
+use crate::application::services::model::draft_file::draft_file_service::DraftFileService;
+use crate::application::services::model::model_config::model_config_service::ModelConfigService;
+use crate::application::services::model::target_file::target_file_service::TargetFileService;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
@@ -22,6 +25,7 @@ pub struct LegacyShim {
     files: Arc<dyn FilesServiceInterface>,
     gguf: Arc<dyn GgufServiceInterface>,
     tensor_files: Arc<dyn TensorFileServiceInterface>,
+    model_config: ModelConfigService,
 }
 
 /// An `AppError` carried through V1 code inside an `anyhow::Error`; it reads as `report_inline`.
@@ -42,8 +46,9 @@ impl LegacyShim {
         files: Arc<dyn FilesServiceInterface>,
         gguf: Arc<dyn GgufServiceInterface>,
         tensor_files: Arc<dyn TensorFileServiceInterface>,
+        model_config: ModelConfigService,
     ) -> Self {
-        Self { clock, files, gguf, tensor_files }
+        Self { clock, files, gguf, tensor_files, model_config }
     }
 
     /// Runs the V1 command line.
@@ -81,14 +86,19 @@ impl LegacyShim {
         Arc::clone(&self.clock)
     }
 
-    /// The GGUF models, for the view of the target's shards.
-    pub fn gguf(&self) -> Arc<dyn GgufServiceInterface> {
-        Arc::clone(&self.gguf)
-    }
-
-    /// The safetensors files, for the draft.
+    /// The safetensors files, for `inspect --draft`.
     pub fn tensor_files(&self) -> &dyn TensorFileServiceInterface {
         self.tensor_files.as_ref()
+    }
+
+    /// The target's GGUF shards in `dir`, mapped and read.
+    pub fn target_file(&self, dir: &Path) -> Result<TargetFileService, AppError> {
+        TargetFileService::open(self.gguf.as_ref(), &self.model_config, &FilePath::new(dir.to_path_buf()))
+    }
+
+    /// The draft's folder `dir`: its config.json and its safetensors file, Q8_0 where V1 quantizes with `quantize`.
+    pub fn draft_file(&self, dir: &Path, quantize: bool) -> Result<DraftFileService, AppError> {
+        DraftFileService::open(self.files.as_ref(), self.tensor_files.as_ref(), &FilePath::new(dir.to_path_buf()), quantize)
     }
 
     /// The recorder of `--record`, writing to `path`, when the option is given.

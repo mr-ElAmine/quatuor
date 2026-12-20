@@ -7,12 +7,13 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
+use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
-use crate::legacy::engine::draft::{Draft, DraftConfig, default_threshold};
+use crate::legacy::engine::draft::{Draft, default_threshold};
 use crate::legacy::engine::{CycleTime, Engine, Heads, MAX_ROWS, VERIFY_ROWS};
 use crate::legacy::gpu::metal;
 use crate::legacy::lab::journal;
-use crate::legacy::legacy_shim::LegacyShim;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
@@ -237,13 +238,14 @@ struct Point {
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let mut recorder = shim.recorder(args.record.as_deref())?;
     let gguf = Gguf::open_dir(shim, &args.target)?;
-    let tokenizer = Tokenizer::from_gguf(&gguf)?;
+    let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let prompts: Vec<Vec<u32>> =
         TASKS.iter().map(|t| chat::prompt(&tokenizer, &[Message::new(Role::User, (*t).to_owned())], Effort::Off)).collect::<Result<_>>()?;
     let slots = args.streams.iter().copied().max().unwrap_or(1).min(VERIFY_ROWS);
     let context = (prompts.iter().map(Vec::len).max().unwrap_or(0) + args.tokens + 2 * D_BLOCK).next_multiple_of(256);
     if let Some(dir) = &args.draft {
         let slots = slots.min(VERIFY_ROWS / D_BLOCK);
+        let file = shim.draft_file(dir, !args.draft_bf16).legacy()?;
         let mut engine = Engine::new(
             GpuService::new(metal()?, recorder.take()),
             shim.clock(),
@@ -251,7 +253,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             slots,
             context,
             Vec::new(),
-            DraftConfig::read(dir)?.targets,
+            file.config().targets().to_vec(),
             |_, _| (),
         )?;
         engine.set_half_experts(!args.exact);
@@ -259,7 +261,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         if let Some(rows) = args.tile_rows {
             engine.set_tile_rows(rows);
         }
-        let mut draft = Draft::open(dir, shim.tensor_files(), &engine, slots, context, args.draft_vocab, !args.draft_bf16)?;
+        let mut draft = Draft::open(Box::new(file), &engine, slots, context, args.draft_vocab)?;
         for &streams in &args.streams {
             let thresholds = if args.threshold.is_empty() { vec![default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
             for &threshold in &thresholds {

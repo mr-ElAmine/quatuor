@@ -198,7 +198,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         Experiment::Snapshot { target, text, head, tail } => {
             let gguf = Gguf::open_dir(shim, target)?;
-            let tokenizer = Tokenizer::from_gguf(&gguf)?;
+            let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
             let tokens = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(tokens.len() >= head + tail, "{} has {} tokens, fewer than --head plus --tail", text.display(), tokens.len());
             let mut engine =
@@ -211,7 +211,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         Experiment::Indexer { target, text, tokens, rows } => {
             let gguf = Gguf::open_dir(shim, target)?;
-            let tokenizer = Tokenizer::from_gguf(&gguf)?;
+            let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
             let mut ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             anyhow::ensure!(ids.len() >= *tokens, "{} has {} tokens, fewer than --tokens", text.display(), ids.len());
             ids.truncate(*tokens);
@@ -230,7 +230,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         Experiment::Top { target, text, rows, count, dump, float_dense } => {
             let gguf = Gguf::open_dir(shim, target)?;
-            let tokenizer = Tokenizer::from_gguf(&gguf)?;
+            let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
             let ids = tokenizer.encode(&std::fs::read_to_string(text)?, false)?;
             let mut engine =
                 Engine::new(GpuService::new(metal()?, None), shim.clock(), &gguf, 1, (ids.len() + 1).next_multiple_of(256), Vec::new(), Vec::new(), |_, _| ())?;

@@ -10,8 +10,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, ensure};
 use fancy_regex::Regex;
 
-use crate::domain::model::model_gguf_types::GgufValue;
-use crate::legacy::model::target_file::Gguf;
+use crate::domain::model::model_vocabulary_types::TokenizerVocabulary;
 
 /// The pre-tokenizer pattern of Qwen 3.5 and Qwen4 (`qwen35` and `qwen4` in llama.cpp).
 const QWEN_SPLIT: &str =
@@ -57,17 +56,13 @@ fn byte_chars() -> [char; 256] {
 }
 
 impl Tokenizer {
-    pub fn from_gguf(gguf: &Gguf) -> Result<Self> {
-        let model = gguf.meta_str("tokenizer.ggml.model")?;
+    pub fn from_vocabulary(vocabulary: &TokenizerVocabulary) -> Result<Self> {
+        let model = vocabulary.model();
         ensure!(model == "gpt2", "unsupported tokenizer model {model}");
-        let pre = gguf.meta_str("tokenizer.ggml.pre")?;
+        let pre = vocabulary.pre();
         ensure!(pre == "qwen4", "unsupported pre-tokenizer {pre}");
-        let strings = |key: &str| -> Result<Vec<&str>> {
-            let values = gguf.meta(key).and_then(GgufValue::as_array).with_context(|| format!("missing {key}"))?;
-            values.iter().map(|v| v.as_str().with_context(|| format!("{key} holds a non-string"))).collect()
-        };
-        let tokens = strings("tokenizer.ggml.tokens")?;
-        let types = gguf.meta_u64_array("tokenizer.ggml.token_type")?;
+        let tokens = vocabulary.tokens();
+        let types = vocabulary.types();
         ensure!(types.len() == tokens.len(), "one type per token");
 
         let byte_char = byte_chars();
@@ -80,7 +75,7 @@ impl Tokenizer {
         let mut bytes = Vec::with_capacity(tokens.len());
         let mut control = Vec::with_capacity(tokens.len());
         let mut specials = Vec::new();
-        for (id, (&text, &ty)) in tokens.iter().zip(&types).enumerate() {
+        for (id, (text, &ty)) in tokens.iter().zip(types).enumerate() {
             let id = id as u32;
             ids.insert(text.to_owned(), id);
             let special = ty == TYPE_CONTROL || ty == TYPE_USER_DEFINED;
@@ -102,7 +97,7 @@ impl Tokenizer {
         }
 
         let mut merges = HashMap::new();
-        for (rank, merge) in strings("tokenizer.ggml.merges")?.into_iter().enumerate() {
+        for (rank, merge) in vocabulary.merges().iter().enumerate() {
             let (left, right) = merge.split_once(' ').with_context(|| format!("merge {merge:?}"))?;
             let joined = format!("{left}{right}");
             if let (Some(&l), Some(&r), Some(&m)) = (ids.get(left), ids.get(right), ids.get(&joined)) {
@@ -110,7 +105,7 @@ impl Tokenizer {
             }
         }
 
-        let eos = gguf.meta_u64("tokenizer.ggml.eos_token_id")? as u32;
+        let eos = vocabulary.eos();
         Ok(Self { ids, bytes, control, byte_token, merges, specials, split: Regex::new(QWEN_SPLIT)?, byte_char, eos })
     }
 

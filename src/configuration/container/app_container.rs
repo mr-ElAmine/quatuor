@@ -7,9 +7,11 @@ use crate::application::services::infrastructure::files::files_service::FilesSer
 use crate::application::services::infrastructure::gguf::gguf_service::GgufService;
 use crate::application::services::infrastructure::mmap::mmap_service::MmapService;
 use crate::application::services::infrastructure::tensor_file::tensor_file_service::TensorFileService;
+use crate::application::services::model::model_config::model_config_service::ModelConfigService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::files_service_interface::FilesServiceInterface;
+use crate::domain::interface::services::gguf_service_interface::GgufServiceInterface;
 use crate::domain::interface::services::mmap_service_interface::MmapServiceInterface;
 use crate::infrastructure::clock::std_time::std_time_infrastructure::StdTimeInfrastructure;
 use crate::infrastructure::console::std_io::std_io_infrastructure::StdIoInfrastructure;
@@ -31,9 +33,10 @@ impl AppContainer {
         let clock = Arc::new(ClockService::new(Arc::new(StdTimeInfrastructure::default())));
         let files: Arc<dyn FilesServiceInterface> = Arc::new(FilesService::new(Arc::new(StdFsInfrastructure)));
         let mmap: Arc<dyn MmapServiceInterface> = Arc::new(MmapService::new(Arc::new(Memmap2Infrastructure)));
-        let gguf = Arc::new(GgufService::new(Arc::new(V1ReaderInfrastructure), Arc::clone(&files), Arc::clone(&mmap)));
+        let gguf: Arc<dyn GgufServiceInterface> = Arc::new(GgufService::new(Arc::new(V1ReaderInfrastructure), Arc::clone(&files), Arc::clone(&mmap)));
         let tensor_files = Arc::new(TensorFileService::new(Arc::new(SafetensorsInfrastructure), mmap));
-        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files) }
+        let model_config = ModelConfigService::new(Arc::clone(&gguf));
+        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config) }
     }
 
     pub fn console(&self) -> &dyn ConsoleServiceInterface {

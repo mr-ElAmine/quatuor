@@ -1,5 +1,5 @@
 //! The model's weights on the GPU. Every matrix of the trunk and of the head is re-laid in
-//! the column layout (src/formats/repack.rs) inside one arena; every vector is converted to
+//! the column layout (`src/domain/quant/quant_column_types.rs`) inside one arena; every vector is converted to
 //! f32 inside another. The token embeddings and the PLE table stay in the GGUF mapping,
 //! where the CPU reads the few rows a cycle needs. The QSA indexer and the MTP block are
 //! not loaded: dense attention needs no indexer up to its token budget, and DFlash2 drafts.
@@ -14,11 +14,13 @@ use anyhow::{Context, Result};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
+use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
+use crate::domain::model::model_types::{RowSelection, TensorRef};
+use crate::domain::quant::quant_column_types::ColumnMatrix;
+use crate::domain::quant::quant_types::GgmlType;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
-use crate::legacy::formats::quant::{GgmlType, dequantize};
-use crate::legacy::formats::repack;
 use crate::legacy::legacy_shim::LegacyResult;
-use crate::legacy::model::target_file::{Gguf, TensorInfo};
 
 /// Byte alignment of every matrix and vector inside its arena.
 const ALIGN: usize = 256;
@@ -58,38 +60,56 @@ pub struct Source<'a> {
     pub ty: GgmlType,
     /// GGUF order: the row length first.
     pub dims: Vec<usize>,
-    pub bytes: &'a [u8],
     /// Re-laid as a matrix (or a stack of expert matrices); else converted to f32.
     pub matrix: bool,
+    pub origin: Origin<'a>,
 }
 
-fn wanted(name: &str, layers: usize) -> bool {
-    if name == "token_embd.weight" || name == "per_layer_token_embd.weight" {
-        return false;
-    }
-    match name.strip_prefix("blk.") {
-        Some(rest) => rest.split('.').next().and_then(|l| l.parse::<usize>().ok()).is_some_and(|l| l < layers),
-        None => name.starts_with("output"),
-    }
+/// Where the bytes of a source come from: a tensor of the target, the listed rows of one (the draft's head), or a
+/// tensor of the draft.
+#[derive(Clone, Copy)]
+pub enum Origin<'a> {
+    Target(&'a dyn TargetFileServiceInterface, &'a TensorRef, Option<&'a [u32]>),
+    Draft(&'a dyn DraftFileServiceInterface, &'a TensorRef),
 }
 
-fn is_matrix(info: &TensorInfo) -> bool {
-    info.dims.len() >= 2 && info.row_len().is_multiple_of(256) && repack::shape(info.ty).is_ok()
+impl Origin<'_> {
+    /// Re-lays expert `expert` of the source (its only matrix when it has no experts) into `codes` and `scales`.
+    fn repack(self, expert: usize, codes: &mut [u32], scales: &mut [u16]) -> Result<()> {
+        match self {
+            Self::Target(file, tensor, Some(rows)) => file.repack(tensor, RowSelection::Rows(rows), codes, scales),
+            Self::Target(file, tensor, None) if tensor.dims().len() == 3 => file.repack(tensor, RowSelection::Expert(expert), codes, scales),
+            Self::Target(file, tensor, None) => file.repack(tensor, RowSelection::All, codes, scales),
+            Self::Draft(file, tensor) => file.repack(tensor, codes, scales),
+        }
+        .legacy()
+    }
+
+    /// Converts the source, a vector, to f32 into `out`.
+    fn dequantize(self, out: &mut [f32]) -> Result<()> {
+        match self {
+            Self::Target(file, tensor, _) => file.dequantize(tensor, out).legacy(),
+            Self::Draft(file, tensor) => {
+                tensor.format().dequantize(file.bytes(tensor), out);
+                Ok(())
+            }
+        }
+    }
 }
 
 impl<A: GpuInfrastructureInterface> Weights<A> {
-    /// Loads the weights of the `layers` trunk layers and of the head, re-laying the
+    /// Loads the weights of the trunk layers and of the head, re-laying the
     /// matrices on all cores. `progress` gets the matrices done and their total.
-    pub fn load(gpu: &GpuService<A>, settled: &GpuSettled, gguf: &Gguf, layers: usize, progress: impl FnMut(usize, usize)) -> Result<Self> {
-        let sources: Vec<Source<'_>> = gguf
+    pub fn load(gpu: &GpuService<A>, settled: &GpuSettled, target_file: &dyn TargetFileServiceInterface, progress: impl FnMut(usize, usize)) -> Result<Self> {
+        let sources: Vec<Source<'_>> = target_file
             .tensors()
-            .filter(|info| wanted(&info.name, layers))
-            .map(|info| Source {
-                name: info.name.clone(),
-                ty: info.ty,
-                dims: info.dims.iter().map(|&d| d as usize).collect(),
-                bytes: gguf.bytes(info),
-                matrix: is_matrix(info),
+            .iter()
+            .map(|tensor| Source {
+                name: tensor.name().to_owned(),
+                ty: tensor.format(),
+                dims: tensor.dims().to_vec(),
+                matrix: tensor.is_matrix(),
+                origin: Origin::Target(target_file, tensor, None),
             })
             .collect();
         Self::from_sources(gpu, settled, &sources, progress)
@@ -104,7 +124,8 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
         let (mut codes_end, mut meta_end, mut vectors_end) = (0usize, 0usize, 0usize);
         for info in sources {
             if info.matrix {
-                let (block_words, scaled) = repack::shape(info.ty)?;
+                let layout = ColumnMatrix::of(info.ty).with_context(|| format!("no column layout for {}", info.ty.name()))?;
+                let (block_words, scaled) = (layout.words(), layout.scaled());
                 let experts = if info.dims.len() == 3 { info.dims[2] } else { 1 };
                 let in_dim = info.dims[0];
                 let out_dim = info.dims[1..].iter().product::<usize>() / experts;
@@ -131,7 +152,7 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
         {
             let out = gpu.write::<f32>(&mut vectors, settled);
             for &(info, at, count) in &vector_jobs {
-                dequantize(info.ty, info.bytes, &mut out[at / 4..at / 4 + count]);
+                info.origin.dequantize(&mut out[at / 4..at / 4 + count])?;
             }
         }
 
@@ -139,18 +160,17 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
         let next = AtomicUsize::new(0);
         let workers = thread::available_parallelism().map(usize::from).unwrap_or(4);
         thread::scope(|s| -> Result<()> {
-            let (tx, rx) = mpsc::sync_channel::<Result<(usize, usize, repack::ColumnMatrix)>>(2 * workers);
+            let (tx, rx) = mpsc::sync_channel::<Result<(usize, usize, Vec<u32>, Vec<u16>)>>(2 * workers);
             for _ in 0..workers {
                 let (tx, jobs, next) = (tx.clone(), &jobs, &next);
                 s.spawn(move || {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(&(info, m)) = jobs.get(i) else { return };
-                        let bytes = info.bytes;
-                        let per = bytes.len() / m.experts;
                         for e in 0..m.experts {
-                            let laid = repack::column(info.ty, &bytes[e * per..(e + 1) * per], m.out_dim, m.in_dim);
-                            if tx.send(laid.map(|c| (i, e, c))).is_err() {
+                            let (mut codes, mut scales) = (vec![0u32; m.words], vec![0u16; m.scales]);
+                            let laid = info.origin.repack(e, &mut codes, &mut scales);
+                            if tx.send(laid.map(|()| (i, e, codes, scales))).is_err() {
                                 return;
                             }
                         }
@@ -162,13 +182,13 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
             let meta_out = gpu.write::<u16>(&mut meta, settled);
             let mut done = 0;
             for message in rx {
-                let (i, e, laid) = message?;
+                let (i, e, laid_codes, laid_scales) = message?;
                 let m = jobs[i].1;
                 let at = m.codes / 4 + e * m.words;
-                codes_out[at..at + m.words].copy_from_slice(&laid.codes);
+                codes_out[at..at + m.words].copy_from_slice(&laid_codes);
                 if m.scales > 0 {
                     let at = m.meta / 2 + e * m.scales;
-                    meta_out[at..at + m.scales].copy_from_slice(&laid.meta);
+                    meta_out[at..at + m.scales].copy_from_slice(&laid_scales);
                 }
                 done += 1;
                 if done % 512 == 0 || done == total {

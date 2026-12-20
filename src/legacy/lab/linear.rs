@@ -11,7 +11,7 @@ use super::{Timing, noise};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
-use crate::legacy::formats::quant::{GgmlType, dequantize};
+use crate::domain::quant::quant_types::GgmlType;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::model::target_file::Gguf;
@@ -75,16 +75,16 @@ pub fn measure<A: GpuInfrastructureInterface>(
     repeats: usize,
 ) -> Result<Vec<LinearPoint>> {
     let info = gguf.tensor(tensor)?;
-    ensure!(info.dims.len() == 2, "{tensor} is not a matrix");
+    ensure!(info.dims().len() == 2, "{tensor} is not a matrix");
     let (in_dim, out_dim) = (info.row_len(), info.rows());
-    let weight_bytes = gguf.bytes(info);
+    let weight_bytes = gguf.bytes(info)?;
 
     // Several copies of the weights, more than the 24 MB system cache holds, so every
     // dispatch reads its weights from memory as a real layer does.
     let copies = (96usize << 20).div_ceil(weight_bytes.len()).clamp(1, 16);
     let weights: Vec<A::Buffer> = (0..copies).map(|_| gpu.borrow().buffer_from(weight_bytes).legacy()).collect::<Result<_>>()?;
     let mut reference_weights = vec![0.0f32; in_dim * out_dim];
-    dequantize(info.ty, weight_bytes, &mut reference_weights);
+    info.format().dequantize(weight_bytes, &mut reference_weights);
 
     let max_rows = rows.iter().copied().max().unwrap_or(1);
     let input = noise(0x5EED, max_rows * in_dim);
@@ -94,7 +94,7 @@ pub fn measure<A: GpuInfrastructureInterface>(
     let mut points = Vec::new();
     for &count in rows {
         for (nt, rt) in shapes(count) {
-            let (kernel, launch) = plan(info.ty, count, out_dim, nt, rt)?;
+            let (kernel, launch) = plan(info.format(), count, out_dim, nt, rt)?;
             let pipeline = KernelNames::default().lab_kernel(&kernel)?;
             let params =
                 LinearParams { in_dim: in_dim as u32, out_dim: out_dim as u32, rows: count as u32, in_stride: in_dim as u32, out_stride: out_dim as u32 };
@@ -113,7 +113,7 @@ pub fn measure<A: GpuInfrastructureInterface>(
             let relative_error = check(&reference_weights, &input, gpu.borrow().read::<f32>(&y, &settled), in_dim, out_dim, count);
             points.push(LinearPoint {
                 tensor: tensor.to_owned(),
-                format: info.ty.name(),
+                format: info.format().name(),
                 kernel,
                 rows: count,
                 microseconds: timing.best * 1e6,

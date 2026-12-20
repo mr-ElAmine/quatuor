@@ -2,7 +2,7 @@
 
 The tables come from ggml (MIT licence, see THIRD_PARTY_NOTICES.md).
 Usage: python3 tools/gen_quant_tables.py <path to ggml-common.h>
-Writes src/legacy/formats/quant_tables.rs (CPU) and kernels/include/quant_tables.h (Metal).
+Writes src/domain/quant/quant_tables_constants.rs (CPU; run `cargo fmt` after it) and kernels/include/quant_tables.h (Metal).
 """
 import re
 import struct
@@ -129,7 +129,8 @@ def main() -> None:
         for start in range(0, len(numbers), width):
             chunk = numbers[start : start + width]
             if rust_type == "u64":
-                text = ", ".join(f"0x{n:016x}" for n in chunk)
+                # Digit separators every 4 hex digits: clippy's unreadable_literal refuses 16 digits in a row.
+                text = ", ".join("0x" + "_".join(f"{n:016x}"[i : i + 4] for i in range(0, 16, 4)) for n in chunk)
             else:
                 text = ", ".join(str(n) for n in chunk)
             out.append(f"    {text},")
@@ -138,7 +139,7 @@ def main() -> None:
     missing = set(WANTED) - done
     if missing:
         raise SystemExit(f"tables not found: {sorted(missing)}")
-    open("src/legacy/formats/quant_tables.rs", "w", encoding="utf-8").write("\n".join(out))
+    open("src/domain/quant/quant_tables_constants.rs", "w", encoding="utf-8").write("\n".join(out))
 
 
 if __name__ == "__main__":
