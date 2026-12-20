@@ -134,9 +134,11 @@ pub fn write<'b, T: Pod>(&self, buffer: &'b mut A::Buffer, proof: &GpuSettled) -
 ### La cible
 
 - `TargetModelService` garde `committing: Option<GpuPending<A>>`.
-- Sa seule entrée hôte est `settled(&mut self, gpu) -> Result<TargetViews<'_, A>, AppError>`. Elle attend d'abord, puis rend des vues qui empruntent les buffers de la cible.
+- Sa seule entrée hôte est `settled(&self, gpu) -> TargetViews<'_, '_, A>` (`target_head_block.rs`). Elle rend les vues `hidden`, `logits`, `captures`, `routes`, `taps` et `history`, sous la preuve de la dernière attente de la cible.
 - Tant que des vues vivent, le vérificateur d'emprunts interdit d'encoder du travail de cible.
-- `cycle` écrit l'événement `cycle`, puis appelle `settled()`. `reset`, `snapshot`, `restore`, `logits`, `taps`, `hidden`, `routes` et `captures` passent tous par `settled()`.
+- Les opérations qui touchent l'état attendent d'abord, par `settle` : `cycle` (après l'événement `cycle`), `commit`, `reset`, `snapshot` et `restore`.
+- Les vues n'ajoutent aucune attente. Raison : un commit que le GPU peut encore exécuter écrit seulement l'état récurrent et l'état PLE, qu'aucune vue ne lit. V1 lit ses vues sans attendre : le brouillon lie `captures`, et le scheduler lit les historiques, pendant ce commit. Une attente dans une vue déplacerait l'événement `wait` des enregistrements (G1, G2) et perdrait ce recouvrement.
+- `routes` rend les paires (expert, bits du poids) de la ligne. La façade de `src/legacy/` en garde un sur deux dans le `Vec` de V1.
 
 ### Le brouillon
 
@@ -165,7 +167,7 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 
 - `TargetLoaderService` (`target_loader_service.rs`) construit les tables de la cible : il rend chaque nom attendu par `TensorName` et prend son handle. Chaque matrice garde sa part d'étiquette, une constante de `target_weights_constants.rs`, égale au `kind(name)` de V1. Les tenseurs de l'indexeur QSA restent des `Option` : V1 les cherche seulement quand l'indexeur tourne.
 
-**Temporaire (migration).** Le brouillon de `src/legacy/` garde sa table par nom jusqu'à S11. Le `linear_with` de la façade cherche la matrice par son nom, puis appelle le même `LinearService`.
+**Temporaire (migration).** Le brouillon de `src/legacy/` garde sa table par nom jusqu'à S11. Le `linear_with` de la façade cherche la matrice par son nom, puis appelle le même `LinearService` par `TargetModelService::linear_draft`.
 
 ## Le cycle et le commit
 
@@ -195,6 +197,10 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 - **Règle statique.** `No.Hot.Allocation` couvre toute la zone B. Elle refuse `Vec::new`, `Vec::with_capacity`, `vec!`, `String::new`, `format!`, `.to_string()`, `.to_owned()`, `.to_vec()`, `.collect()`, `Box::new` et `.clone()` sur un type qui n'est pas `Copy`. `No.Hot.Collection` refuse `HashMap`, `HashSet`, `BTreeMap` et `BTreeSet`.
 - **Test dynamique (G9).** `decoder_allocation_unit_test.rs` utilise `allocation_counter::measure`. Après 3 étapes de chauffe, il exige zéro allocation sur 10 étapes de `SpeculationService::step`, sur `GpuReplayMock`, avec 4 slots, le brouillon actif et l'enregistreur éteint.
 - Les chargeurs (`*_loader_service.rs`) sont hors de la zone B. Ils réservent ce que le chemin chaud réutilise.
+- Deux blocs de la cible sont exemptés de `No.Hot.Allocation`, par fichier, chacun avec sa raison dans les `ignores` de la règle :
+  - `target/blocks/target_snapshot_block.rs` : `snapshot` et `restore` copient l'état d'un slot entre le GPU et la mémoire hôte une fois par requête, pour le cache de préfixes de `serve` et le lab, jamais dans un cycle ;
+  - `target/blocks/target_indexer_check_block.rs` : un diagnostic du lab (`lab indexer`), qui recalcule une fois l'indexeur du dernier cycle sur le CPU, après les cycles. Il n'utilise aucune table : `No.Hot.Collection` s'y applique.
+- `reset` vide l'historique d'un slot sans libérer sa place, et `restore` le remplit dans sa place réservée au chargement.
 
 ```rust
 // Rejected in zone B: one allocation per cycle.

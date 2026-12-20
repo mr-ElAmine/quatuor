@@ -20,12 +20,12 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
-use crate::domain::decoding::decoding_types::Heads;
+use crate::domain::decoding::decoding_types::{Heads, SlotSnapshot};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::legacy::engine::Engine;
 use crate::legacy::engine::draft::{Draft, DraftSnapshot, default_threshold};
-use crate::legacy::engine::{Engine, Snapshot};
 use crate::legacy::text::tokenizer::token;
 
 /// Head snapshots kept, the least recently used dropped first.
@@ -88,7 +88,7 @@ struct Stream {
 
 /// The state of a stream at the end of a history, target and draft.
 struct Saved {
-    engine: Snapshot,
+    engine: SlotSnapshot,
     draft: DraftSnapshot,
     /// The loop turn of its last use.
     used: u64,
@@ -213,15 +213,15 @@ impl<'s, 'g, A: GpuInfrastructureInterface> Scheduler<'s, 'g, A> {
                 best = (live, s, Start::Live);
             }
             if let Some(mark) = &self.marks[s]
-                && mark.engine.tokens.len() > best.0
-                && serves(&mark.engine.tokens)
+                && mark.engine.tokens().len() > best.0
+                && serves(mark.engine.tokens())
             {
-                best = (mark.engine.tokens.len(), s, Start::Mark);
+                best = (mark.engine.tokens().len(), s, Start::Mark);
             }
         }
         for (i, head) in self.heads.iter().enumerate() {
-            if head.engine.tokens.len() > best.0 && serves(&head.engine.tokens) {
-                best = (head.engine.tokens.len(), oldest, Start::Head(i));
+            if head.engine.tokens().len() > best.0 && serves(head.engine.tokens()) {
+                best = (head.engine.tokens().len(), oldest, Start::Head(i));
             }
         }
         let (reused, slot, start) = best;
@@ -266,7 +266,7 @@ impl<'s, 'g, A: GpuInfrastructureInterface> Scheduler<'s, 'g, A> {
                 continue;
             }
             let head = &job.prompt[..job.head];
-            if let Some(i) = self.heads.iter().position(|h| h.engine.tokens == head) {
+            if let Some(i) = self.heads.iter().position(|h| h.engine.tokens() == head) {
                 self.start_from_head(slot, i)?;
                 let stream = self.slots[slot].as_mut().expect("a reading stream");
                 stream.phase = Phase::Reading { read: stream.job.head };
@@ -339,7 +339,7 @@ impl<'s, 'g, A: GpuInfrastructureInterface> Scheduler<'s, 'g, A> {
             *read += count;
             if *read == stream.job.head
                 && *read < stream.job.prompt.len()
-                && !self.heads.iter().any(|h| h.engine.tokens.len() == *read && stream.job.prompt.starts_with(&h.engine.tokens))
+                && !self.heads.iter().any(|h| h.engine.tokens().len() == *read && stream.job.prompt.starts_with(h.engine.tokens()))
             {
                 let saved = Saved { engine: self.engine.snapshot(slot, true)?, draft: self.draft.snapshot(self.engine, slot, true), used: self.turn };
                 if self.heads.len() == HEADS {

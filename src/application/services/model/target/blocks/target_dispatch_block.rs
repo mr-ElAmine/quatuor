@@ -2,6 +2,7 @@ use std::fmt::Arguments;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
+use crate::application::services::model::linear::linear_types::LinearMatrix;
 use crate::application::services::model::target::target_error_code::TARGET_KERNEL_MISSING;
 use crate::application::services::model::target::target_model_service::TargetModelService;
 use crate::application::services::model::target::target_weights_types::TargetMatrix;
@@ -51,5 +52,19 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
         A::Buffer: 'b,
     {
         self.linear.encode(gpu, cmd, self.weights.linear(matrix), x.into(), y.into(), n, &self.a.none)
+    }
+
+    /// `y = x W^T` for the `n` rows of `x`, `W` a matrix of the draft, in the target's linear mode (`half_dense`): the
+    /// draft of `src/legacy/` shares it until S11.
+    pub(crate) fn linear_draft(
+        &self,
+        gpu: &mut GpuService<A>,
+        cmd: &mut GpuCommands<A>,
+        matrix: LinearMatrix<'_, A::Buffer>,
+        x: Bind<'_, A::Buffer>,
+        y: Bind<'_, A::Buffer>,
+        n: usize,
+    ) -> Result<(), AppError> {
+        self.linear.encode(gpu, cmd, matrix, x, y, n, &self.a.none)
     }
 }

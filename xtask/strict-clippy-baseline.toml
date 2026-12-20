@@ -16,4 +16,6 @@
 # src/legacy/engine/mod.rs for the target's types, where they carry backticks.
 # 109 = 110 - 1 (S10b3): `generate` of src/legacy/cli/run.rs falls under clippy's 150 lines (`too_many_lines`): its four
 # sums of the cycle times became one `+=` of the domain's `CycleTime`, whose fields are private.
-legacy_diagnostics = 109
+# 108 = 109 - 1 (S10b4): the `needless_borrow` of `snapshot`'s `part` closure (`&buffer`) left src/legacy/engine/mod.rs
+# with the snapshot; the target's snapshot block passes the buffer itself.
+legacy_diagnostics = 108

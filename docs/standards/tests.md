@@ -90,7 +90,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | `GpuService` | La table de vérité de la barrière (`dispatched`, `wait`, `overlap`) ; le filtre puis le dispatch ; la remise à zéro de `send` ; les lignes de liaison de l'enregistreur ; le texte de la limite de threads ; une seule construction paresseuse par noyau |
 | Les limites de threads | La propriété sur `n` dans `1..=1024` et tous les modes, contre `tests/metal/kernel-limits.m2-pro.json` (à partir de S10) |
 | `LinearService::encode` | Chaque branche du `linear_with` de V1 : groupes de colonnes jusqu'à 8 lignes, tuiles de 1 ou 2 et la règle du reste de 16 lignes, noyaux demi, `column_stage`, limites de threads et de blocs, labels |
-| `TargetModelService` | Les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot`, `restore` et chaque vue |
+| `TargetModelService` | Les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot` et `restore` ; les vues n'attendent pas |
 | `Threshold`, `Proposal::budget` | Les valeurs de V1 |
 | `PendingText` | Les deux tests de V1, plus une propriété : la concaténation des morceaux émis égale le décodage avec pertes de tous les octets |
 | L'admission du scheduler | La règle d'entrée, la réutilisation d'un préfixe strict, le plus ancien slot libre, le meilleur entre Live, Mark, Head et Fresh |

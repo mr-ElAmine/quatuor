@@ -5,6 +5,7 @@ pub mod files;
 pub mod gpu;
 pub mod interface;
 pub mod kernel;
+pub mod lab;
 pub mod model;
 pub mod quant;
 pub mod trace;

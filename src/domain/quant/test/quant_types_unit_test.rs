@@ -79,3 +79,14 @@ fn every_type_number_reads_back_as_its_type() {
     let names = ["F32", "F16", "Q8_0", "Q4_K", "Q5_K", "IQ2_XXS", "IQ2_XS", "IQ4_NL", "IQ2_S", "IQ1_M", "BF16"];
     assert_eq!(ids, names.into_iter().map(Some).chain([None]).collect::<Vec<_>>());
 }
+
+#[test]
+fn half_floats_round_and_widen_by_their_bits() {
+    assert_eq!(GgmlType::quantize_bf16(1.0), 0x3F80);
+    // 1 + 2^-8 lies halfway between two bf16 values: it rounds to the even one, 1.
+    assert_eq!(GgmlType::quantize_bf16(f32::from_bits(0x3F80_8000)), 0x3F80);
+    assert_eq!(GgmlType::quantize_bf16(f32::from_bits(0x3F81_8000)), 0x3F82);
+    assert_eq!(GgmlType::dequantize_bf16(0x3F81), 1.007_812_5);
+    assert_eq!(GgmlType::dequantize_f16(0x3C00), 1.0);
+    assert_eq!(GgmlType::dequantize_f16(0xC000), -2.0);
+}

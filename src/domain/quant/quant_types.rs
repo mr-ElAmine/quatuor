@@ -154,6 +154,21 @@ impl GgmlType {
         out
     }
 
+    /// `value` rounded to the nearest bf16, by its bits: the form of the indexer kernels' keys and queries.
+    pub fn quantize_bf16(value: f32) -> u16 {
+        bf16::from_f32(value).to_bits()
+    }
+
+    /// The bf16 of bits `bits`, widened.
+    pub fn dequantize_bf16(bits: u16) -> f32 {
+        bf16::from_bits(bits).to_f32()
+    }
+
+    /// The half of bits `bits`, widened.
+    pub fn dequantize_f16(bits: u16) -> f32 {
+        f16::from_bits(bits).to_f32()
+    }
+
     fn half_at(bytes: &[u8], at: usize) -> f32 {
         f16::from_le_bytes([bytes[at], bytes[at + 1]]).to_f32()
     }
