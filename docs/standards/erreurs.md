@@ -212,12 +212,6 @@ Ces écarts avec V1 viennent de S7 (les outils de fichiers et les services de mo
 - Avec `--skip`, un noyau que la bibliothèque n'a pas échoue même quand le filtre écarte son label : un noyau d'expert en demi-précision d'un format qui n'est pas iq, ou le noyau glu de l'expert partagé au-delà de 8 lignes. Le texte reste celui de V1, `no kernel named {name}` (`TARGET_KERNEL_MISSING`). V1 testait le filtre avant de chercher le noyau, et sautait ce dispatch. Raison : la cible construit la valeur `Kernel` avant le dispatch, et un noyau absent n'a pas de valeur ([noyaux.md](noyaux.md)). La façade de V1 cherchait déjà le nom avant le filtre depuis S5.
 - Un nouveau texte remplace une panique ou une division par zéro de V1 : `more MTP layers than blocks`, `one PLE table size per head, none empty`, `no data section starts at a multiple of 0`, `tensor {name} lies in no shard`, et les contrôles de taille de `repack`, de `dequantize` et des lignes.
 
-## La frontière avec `src/legacy/`
+## Vérifier les messages
 
-**Temporaire (migration).** `src/legacy/legacy_shim.rs` convertit les erreurs entre le code de V1 et le nouveau code :
-
-- `anyhow::Error` devient une `AppError` de code `LEGACY_FAILED`. Son message est le texte le plus externe, et le reste de la chaîne d'anyhow devient ses causes. `report_block()` écrit donc le bloc « Caused by: » de V1. La chaîne n'est jamais aplatie en une ligne.
-- `AppError` traverse le code de V1 dans un `anyhow::Error`, qui s'affiche comme `report_inline()`. Au retour, la frontière rend l'`AppError` d'origine, intacte.
-- Le code de V1 atteint les outils par la frontière : le journal de mesure lit l'heure par l'outil `clock` et ajoute sa ligne par l'outil `files`.
-
-Les textes restent ceux de V1. Un test compare `report_block()` et `report_inline()` aux formes `Debug` et `{:#}` d'anyhow 1.0.105, pour plusieurs chaînes. Ce fichier, le code `LEGACY_FAILED` et `anyhow` disparaissent avec `src/legacy/`.
+Les tests de `AppError` fixent les chaînes de causes et les retraits de V1. `make cli-parity` vérifie aussi le rapport réel de huit commandes en erreur. Il compare le code de sortie et chaque octet de stdout et de stderr aux fichiers de `tests/cli/v1/errors/`.

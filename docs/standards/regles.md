@@ -146,8 +146,6 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 - Les règles analysent `src/**`. `builder/` et `xtask/` sont de l'outillage : les règles de propriétaire ne s'y appliquent pas.
 - Une règle de propriétaire refuse sa facilité hors des chemins autorisés ([outils.md](outils.md)). Quand la facilité sert seulement aux tests, la règle la refuse hors de `**/test/**`.
 
-**Temporaire (migration).** Les règles ignorent `src/legacy/**` jusqu'à la fin de la migration.
-
 ### Les propriétaires (28 règles)
 
 | Règle | Refuse | Correction |
@@ -155,7 +153,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 | `No.Gpu.Library` | Les chemins `objc2`, `objc2_foundation`, `objc2_metal`, `dispatch2` hors de l'adaptateur `objc2_metal` | Passez par `GpuService<A>`. |
 | `No.Mmap.Library` | `memmap2` hors de l'adaptateur `memmap2` | Utilisez `MmapServiceInterface`. |
 | `No.Tensor.File.Library` | `safetensors` hors de l'adaptateur `safetensors` | Utilisez `TensorFileServiceInterface`. |
-| `No.Tokenizer.Library` | `tokenizers` hors de l'adaptateur `tokenizers` | Utilisez `TokenizerServiceInterface`. |
+| `No.Tokenizer.Library` | L’import de `tokenizers` après l’échec du test de décodage | Utilisez `TokenizerServiceInterface`. |
 | `No.Regex.Library` | `fancy_regex` hors de l'adaptateur `byte_bpe` | Utilisez `TokenizerServiceInterface`. Aucun autre code n'a besoin de regex. |
 | `No.Server.Library` | `tiny_http` hors de l'adaptateur `tiny_http` | Utilisez `ServerServiceInterface` et `HttpExchangeInterface`. |
 | `No.Parallel.Library` | `rayon` et `std::sync::atomic` hors de l'adaptateur `rayon` | Utilisez `ParallelServiceInterface`. |
@@ -238,13 +236,7 @@ Les contrôles xtask lisent le code avec `syn`.
 | `rule-scopes` | Un glob `files` de règle ast-grep qui ne trouve aucun fichier ; un chemin propriétaire qui n'existe pas ; un glob de zone B qui ne trouve rien | Une règle qui ne vise rien ne protège rien. |
 | `links` | Un lien relatif de `docs/**`, de `AGENTS.md` ou de `README.md` qui ne se résout pas (lu par `pulldown-cmark`) | La documentation reste navigable. |
 
-Le contrôle `structure` ignore `builder/` et `xtask/`.
-
-**Temporaire (migration).**
-
-- `structure` ignore `src/legacy/**`.
-- `rule-scopes` liste un glob qui ne trouve aucun fichier, mais n'échoue pas, car son dossier n'existe pas encore. Un glob hors de `src/` ou mal formé échoue toujours. À la fin de la migration, chaque glob doit trouver un fichier.
-- `strict_clippy` (`xtask/src/check/strict_clippy_check.rs`) remplace l'étape clippy. Il échoue sur tout diagnostic hors de `src/legacy/**`, et sur toute hausse du nombre de diagnostics de `src/legacy/`. À la fin de la migration, l'étape devient `cargo clippy --workspace --all-targets --release -- -D warnings`, et ce fichier disparaît.
+Le contrôle `structure` couvre tout `src/`. Clippy traite les avertissements en erreurs dans les deux crates et jscpd refuse chaque copie de son rapport.
 
 ## cargo-deny
 
@@ -275,5 +267,3 @@ Le contrôle `structure` ignore `builder/` et `xtask/`.
 - Il ignore les déclarations `use` (`ignorePattern` de `.jscpd.json`). Raison : la forme d'import, un `use` par chemin, répète les mêmes lignes dans les fichiers qui importent les mêmes propriétaires.
 - Toute copie échoue. Extrayez le code commun chez son propriétaire, et importez-le.
 - jscpd n'analyse pas Metal. Raison : `abi!` supprime les copies entre Rust et Metal, et dédupliquer les templates Metal changerait la source des noyaux.
-
-**Temporaire (migration).** xtask lit le rapport JSON de jscpd. Il échoue sur chaque copie dont au moins un côté est hors de `src/legacy/`. Une copie entre `src/legacy/` et le nouveau code échoue ; une copie interne à V1 passe. À la fin de la migration, toute copie échoue.

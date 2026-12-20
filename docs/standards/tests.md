@@ -138,16 +138,13 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 ### Le mécanisme
 
 - Chaque test de rejeu construit le vrai use case, avec ces doubles : `GpuReplayMock`, les deux mocks de manifeste, un tokenizer qui rend les ids de `prompts.json`, une horloge fixe, et une écriture d'enregistrement en mémoire.
-- **Temporaire (migration).** Avant les use cases, le test construit le corps d'une commande de `src/legacy/cli/`. `run`, `bench` et `serve` se coupent chacun en deux :
-  - le constructeur (`run::run`, `bench::run`, `serve::run`) ouvre les vrais outils dans l'ordre de V1 : l'enregistreur, le GGUF, le tokenizer ;
-  - le corps (`run::generate`, `bench::measure`, `serve::serve`) est générique sur `O: LegacyOpener` et reçoit ses outils par `LegacyTools`. Il prend l'horloge et le service de poids du `LegacyShim`, le dossier du brouillon et l'adaptateur GPU de `LegacyOpener`, chacun à la place où V1 les ouvre.
-  - Le corps de `serve` construit le moteur, le brouillon et le scheduler, fait le tour de chauffe, puis appelle `listen` avec le scheduler. Sur la ligne de commande, `listen` ouvre le serveur HTTP et sert ses requêtes, comme V1. Le scheduler est générique sur l'adaptateur et lit le tokenizer par `TokenizerServiceInterface`.
-- Les tests vivent dans `src/legacy/cli/test/` : `run_replay_integration_test.rs` (a, b, c, f), `bench_replay_integration_test.rs` (d, e), `serve_replay_integration_test.rs` (g). La fixture `legacy_replay_fixture.rs` (`LegacyReplay`) leur donne :
+- `CliRootEntrypoint` analyse la vraie commande. Le test donne au cas d’utilisation les outils de `EngineTools`. Le chargement du brouillon et du GPU passe par `ReplayOpener`.
+- Les tests vivent dans `src/configuration/container/test/` : `run_replay_integration_test.rs` (a, b, c, f), `bench_replay_integration_test.rs` (d, e), `serve_replay_integration_test.rs` (g). La fixture `command_replay_fixture.rs` (`CommandReplay`) leur donne :
   - `ReplayOpener` : `DraftFileManifestMock` pour tout dossier de brouillon, et `GpuReplayMock` avec les relectures du scénario ;
   - `TargetFileManifestMock` ;
   - `TokenizerPromptsMock` : chaque texte enregistré donne ses ids de `prompts.json` ;
   - un enregistreur sur `FileWriterMock` ;
-  - un `LegacyShim` (`src/legacy/test/legacy_shim_fixture.rs`) sur le vrai `ParallelService` et un `MockClockService` aux attentes exactes, toujours à 0. stderr affiche donc des durées nulles. Le rejeu ne le compare pas.
+  - un `AppContainer` (`src/configuration/container/test/app_container_fixture.rs`) sur le vrai `ParallelService` et un `MockClockService` aux attentes exactes, toujours à 0. stderr affiche donc des durées nulles. Le rejeu ne le compare pas.
 - Les lectures de l'horloge, par commande (v : le nombre de cycles de vérification ; n : le nombre de cycles de la cible, les événements `cycle_end` du scénario). Chaque cycle de la cible lit l'horloge une fois, puis mesure trois durées : ses entrées, son encodage et son attente.
 
 | Commande | `now` | `seconds_since` | Autre |
@@ -161,7 +158,7 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 - `bench` rend ses 16 tâches quel que soit le nombre de flux, et le contexte dépend de la plus longue. Le tokenizer reçoit donc les 16 prompts de e. Le test de d vérifie que ses 8 prompts sont les 8 premiers de e.
 - `src/test/replay_fixture.rs` (`ReplayScenario`) lit les données suivies d'un scénario et fait la comparaison.
 - Pour g, les jobs entrent dans la file un par un, chacun après le `End` du précédent, dans l'ordre de V1 : A, B, A encore, C, avec les ids de prompt, la longueur de la tête et le `max_tokens` du corps de `prompts.json`. Le scheduler tourne sur le fil du test, un fil de portée envoie les jobs. Une file fermée arrête l'envoi : l'erreur du scheduler termine alors le test.
-  - **Temporaire (migration).** La file est le canal `mpsc` du scheduler de V1. `JobQueue` le remplace à S13.
+  - `QueueService` transmet les demandes au `JobInbox` du scheduler. Le client de test attend la fin de chaque réponse.
 - La comparaison découpe les lignes produites en segments de cycle. Elle compare le SHA-256 des lignes GPU de chaque segment à `sha256_gpu`. Elle exige que les lignes de jetons égalent `.tokens.jsonl`, ligne pour ligne. Enfin, elle compare le SHA-256 de toutes les lignes du segment, dans l'ordre, à `sha256` : ce hachage fixe la place de chaque ligne de jetons parmi les lignes GPU de son cycle.
 - `GpuReplayMock` injecte les valeurs que l'hôte relit. Ce sont les deux seules relectures dont dépend le travail GPU des 7 scénarios :
   - après l'attente de chaque cycle de cible, les jetons du `cycle_end` suivant vont dans la sortie du dernier `argmax` du cycle (V1 `src/engine/mod.rs:876` et `:881`) ;
@@ -210,7 +207,6 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 - Raison : un test du domaine importe seulement `crate::domain` et `crate::test` (`No.Layer.Import.Domain`). Il ne peut pas lancer les commandes.
 - Un noyau qui gagne ou perd sa couverture change la liste. Écrivez la nouvelle liste dans `coverage.txt` : le changement se voit à la relecture.
 
-
 Le test du brouillon vérifie une ou deux tranches par ingestion, de 1 à 1 024 lignes, et les 16 tailles de lot de propositions, pour les deux précisions denses.
 
 ## Les tests live et les commandes de parité
@@ -226,12 +222,13 @@ Le test du brouillon vérifie une ou deux tranches par ingestion, de 1 à 1 024 
 
 | Commande | Fait |
 | --- | --- |
-| `make live` | Chaque test `#[ignore]` sauf les générateurs : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, oracle de référence (l'oracle arrive à S16) |
+| `make live` | Chaque test `#[ignore]` sauf les générateurs : catalogue des noyaux, adaptateur Metal, services de fichiers sur les vrais modèles, vocabulaire GGUF complet et encodage des prompts |
 | `make manifests` | Les générateurs de `tests/model/*.manifest.json`, sur les modèles de `local.toml` |
 | `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4). Seules les mesures de temps et de débit des scénarios de `bench` sont masquées |
 | `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
+| `make cli-parity` | Les aides, la version, les erreurs, les deux sorties de `inspect` et les diagnostics `tokenize`, `check`, `reference` et `agree` (G4) |
 | `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |
-| `make bench-ab` | Le protocole A/B de G6 ; le test de charge de G8 pas encore, voir [espace-de-travail.md](espace-de-travail.md) |
+| `make bench-ab` | Le protocole A/B de G6 et, avec `ARGS=--load`, la charge de 16 clients sur un corpus figé, voir [espace-de-travail.md](espace-de-travail.md) |
 | `make kernels-ir` | G7 ([noyaux.md](noyaux.md)) |
 
 ## Les gates

@@ -65,7 +65,6 @@ DecoderService<A>                                  application/services/decoding
 - Les emprunts séparés des champs permettent `self.target.cycle(&mut self.gpu, &*self.clock, …)`.
 - La cible tient son `LinearService` et le port de son fichier. Le brouillon passe par le même `LinearService`, au mode de la cible.
 - Les consommateurs du décodeur sont génériques sur `D: DecoderServiceInterface`. Le chemin chaud ne paie aucune vtable.
-- **Temporaire (migration).** Jusqu'à S12, la façade `Engine` de `src/legacy/engine/mod.rs` tient le service GPU, dans un `RefCell` pour le brouillon de `src/legacy/`, et la cible. Chaque méthode de la façade transmet l'appel.
 
 ### Où vit la cible
 
@@ -180,9 +179,12 @@ pub fn write<'b, T: Pod>(&self, buffer: &'b mut A::Buffer, proof: &GpuSettled) -
 - Tant que des vues vivent, le vérificateur d'emprunts interdit d'encoder du travail de cible.
 - Les opérations qui touchent l'état attendent d'abord, par `settle` : `cycle` (après l'événement `cycle`), `commit`, `reset`, `snapshot` et `restore`.
 - Les vues n'ajoutent aucune attente. Raison : un commit que le GPU peut encore exécuter écrit seulement l'état récurrent et l'état PLE, qu'aucune vue ne lit. V1 lit ses vues sans attendre : le brouillon lie `captures`, et le scheduler lit les historiques, pendant ce commit. Une attente dans une vue déplacerait l'événement `wait` des enregistrements (G1, G2) et perdrait ce recouvrement.
-- `routes` rend les paires (expert, bits du poids) de la ligne. La façade de `src/legacy/` en garde un sur deux dans le `Vec` de V1.
+- `routes` rend les paires (expert, bits du poids) de la ligne. La commande `run` extrait les numéros des experts pour le rapport de routage.
 
 ### Le brouillon
+
+- `DraftLoaderService` charge les poids DFlash2. `DraftModelService` regroupe les buffers et son état dans `model/draft/`. Ses blocs couvrent les entrées, les couches, les propositions, les copies d’état et le lancement des noyaux.
+- `DecoderService` détient le service GPU, la cible et le brouillon facultatif. `PromptReadingService` et `SpeculationService` réutilisent leurs tableaux de lignes. Le test d’allocation exerce le même pas de spéculation que le moteur.
 
 - `DraftModelService` ne garde jamais de `GpuPending`. La règle `Only.Target.Pending` permet un champ `GpuPending` seulement dans `target_model_service.rs`.
 - Le brouillon écrit ses entrées sous la preuve de la dernière attente de la cible. Il lit les choix et leurs probabilités sous celle de son propre `finish`.

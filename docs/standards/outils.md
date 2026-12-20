@@ -51,7 +51,7 @@ impl ClockServiceInterface for ClockService {
 | `mmap` | `memmap2` | `infrastructure/mmap/memmap2/memmap2_infrastructure.rs` | `MmapServiceInterface` | `No.Mmap.Library` |
 | `gguf` | aucune : le lecteur de V1, gardé par la gate de S7 | `infrastructure/gguf/v1_reader/v1_reader_infrastructure.rs` | `GgufServiceInterface` | aucune : `No.Manual.Parsing` garde la lecture d'octets dans `infrastructure/**` et `domain/quant/**` |
 | `tensor_file` | `safetensors` | `infrastructure/tensor_file/safetensors/safetensors_infrastructure.rs` | `TensorFileServiceInterface` | `No.Tensor.File.Library` |
-| `tokenizer` | `tokenizers` | `infrastructure/tokenizer/tokenizers/tokenizers_infrastructure.rs` | `TokenizerServiceInterface` | `No.Tokenizer.Library` |
+| `tokenizer` | `fancy-regex` et le BPE de V1 | `infrastructure/tokenizer/byte_bpe/byte_bpe_infrastructure.rs` | `TokenizerServiceInterface` | `No.Tokenizer.Library` |
 | `server` | `tiny_http` | `infrastructure/server/tiny_http/tiny_http_infrastructure.rs` | `ServerServiceInterface` | `No.Server.Library` |
 | `files` | `std::fs` | `infrastructure/files/std_fs/std_fs_infrastructure.rs` | `FilesServiceInterface` | `No.Fs.Library` |
 | `console` | `std::io` | `infrastructure/console/std_io/std_io_infrastructure.rs` | `ConsoleServiceInterface` | `No.Std.Io`, clippy `print_stdout`, `print_stderr` |
@@ -89,10 +89,10 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 
 ### `tokenizer`
 
-- L'adaptateur se construit depuis le vocabulaire GGUF (tokens, types, fusions). Il encode et décode avec le crate `tokenizers`.
-- Une gate protège ce choix : mêmes ids pour chaque prompt enregistré et un corpus de contrôle, mêmes octets au décodage. Si la gate échoue, le BPE par octets de V1 devient l'adaptateur `infrastructure/tokenizer/byte_bpe/byte_bpe_infrastructure.rs`, avec `fancy-regex`. Le port ne change pas.
+- L’adaptateur se construit depuis le vocabulaire GGUF. Le moteur conserve le BPE par octets de V1. Le découpage utilise `fancy-regex`.
+- L’essai de `tokenizers` 1.0.0 a donné les mêmes identifiants pour les 4 056 encodages. Au décodage, 944 des 248 320 identifiants ont perdu des octets. Par exemple, le jeton 94 donne l’octet `a1` dans V1 et la séquence `ef bf bd` du caractère de remplacement avec la bibliothèque.
+- Le test de `make live` compare aux empreintes de V1 les octets de chaque jeton et les encodages avec et sans reconnaissance des jetons spéciaux.
 - Le service ajoute `token_id` (pour les jetons d'arrêt) et `eos`.
-- **Temporaire (migration).** Le port existe depuis S9, pour le rejeu sans GPU. Jusqu'à l'adaptateur `tokenizers`, le `Tokenizer` de `src/legacy/text/tokenizer.rs` l'implémente, et `TokenizerPromptsMock` est son double ([tests.md](tests.md)).
 
 ### `server`
 
@@ -138,13 +138,14 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
   - Raison des tranches nues : l'adaptateur importe seulement son port et `domain/app_error/` ([architecture.md](architecture.md)). Un type de job du domaine lui serait interdit.
 - La progression est appelée sur le thread appelant, à chaque multiple de 512 jobs faits et à la fin, comme V1. Le service fixe le pas de 512 et ajoute le total au compte de l'adaptateur. L'adaptateur compte les jobs faits par un atomique ; le thread appelant dort entre deux comptes à signaler.
 - La fin de la passe réveille le thread appelant, aussi quand un job panique (`RayonPassEnd`, au `Drop`). La portée de `rayon` rend alors la panique à l'appelant : le processus sort en 101, comme V1, au lieu de dormir sans fin.
-- `map_indexed` servira l'oracle CPU, une ligne par job. Il arrive avec lui.
+- `map_indexed` répartit le travail de l’oracle CPU, une ligne par tâche.
 - `std::thread::available_parallelism` est interdit. Raison : le pool de `rayon` possède le nombre de threads.
 
 ### `random`
 
 - `fill_uniform(seed, out)` remplit une tranche de valeurs dans `[-1, 1)`, avec `StdRng::seed_from_u64`.
-- Seul le labo l'utilise.
+- `fill_words` écrit chaque mot du tampon du test de bande passante. `sample` tire des experts distincts pour une ligne.
+- Seul le labo utilise ces valeurs. À graine fixée, les entrées sont reproductibles. Les essais synthétiques avec `StdRng` peuvent donc afficher une erreur relative différente de celle des entrées de V1. Le chargement du modèle, la génération et `lab top` ne consomment aucun tirage.
 
 ## Les services sans bibliothèque
 
@@ -172,7 +173,7 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 | `serde_json` | Les fichiers de schéma de `validation/**` (`from_json`, `to_json`), `journal_service.rs`, `gpu_recorder_service.rs` (les lignes d'enregistrement) | `No.Json.Library` |
 | Dérivés `Serialize` et `Deserialize` | `**/validation/**`, `domain/trace/trace_types.rs`, `domain/lab/lab_types.rs` | `No.Serde.Derive` |
 | `clap` | `src/entrypoints/cli/**` | `No.Cli.Library` |
-| `fancy-regex` | `src/infrastructure/tokenizer/byte_bpe/**`, seulement si la gate de `tokenizers` échoue | `No.Regex.Library` |
+| `fancy-regex` | `src/infrastructure/tokenizer/byte_bpe/**` | `No.Regex.Library` |
 | `half` | `src/domain/quant/**`, `src/domain/kernel/**`, l'adaptateur GPU | `No.Half.Library` |
 | `bytemuck` | `src/domain/kernel/**`, `src/domain/quant/**`, `src/application/services/infrastructure/gpu/**`, l'adaptateur GPU | `No.Bytemuck.Library` |
 | `strum` | `src/domain/kernel/**` | `No.Strum.Library` |
@@ -211,10 +212,9 @@ Chaque facilité de cette table a un seul chemin autorisé. Une règle ast-grep 
 | `hex` | `=0.4.3` | Enregistreur |
 | `strum` | `=0.28.0` | Identifiants de noyau |
 | `safetensors` | `=0.8.0` | Adaptateur `tensor_file` |
-| `tokenizers` | `=1.0.0` | Adaptateur `tokenizer` |
-| `fancy-regex` | `=0.21.0` | Adaptateur `byte_bpe`, seulement si la gate de `tokenizers` échoue |
+| `fancy-regex` | `=0.21.0` | Adaptateur `byte_bpe` |
 
-`thiserror`, `anyhow`, `tracing`, `tokio`, `axum` et `http` ne sont pas des dépendances de l'application. **Temporaire (migration)** : `anyhow` reste tant que `src/legacy/` existe.
+`thiserror`, `anyhow`, `tracing`, `tokio`, `axum` et `http` ne sont pas des dépendances de l'application.
 
 ## Ajouter un outil
 

@@ -32,7 +32,18 @@ Les caches et les produits de compilation restent dans le dossier du projet (`.c
 cargo build --release
 ```
 
-`make release` fait la même chose. `make test` lance les tests. `make check` vérifie le format, lance clippy puis les tests.
+`make release` fait la même chose. `make test` lance les tests. `make check` effectue les 17 contrôles locaux, dont les sept rejeux de V1 sans GPU et le test d’allocation. [Les standards](docs/standards/README.md) décrivent les couches et les outils.
+
+## Comparer à V1
+
+Les essais sur les modèles lisent les dossiers `target` et `draft` dans `local.toml`. Lancez une seule commande GPU à la fois.
+
+- `make live` vérifie les modèles, le vocabulaire et le catalogue Metal.
+- `make parity-live` compare les sept traces et les réponses aux enregistrements V1. `make logits` compare les sorties de trois textes dans deux modes de précision.
+- `make cli-parity` et `make http-parity` vérifient les commandes et les 64 échanges HTTP. `make kernels-ir` compare les 348 noyaux compilés.
+- `make bench-ab ARGS="--quick --control"` mesure le bruit du Mac avec V1 des deux côtés. `make bench-ab` mesure les quatre débits, la lecture, l’encodage et le démarrage. `make bench-ab ARGS=--load` mesure seize clients sur un corpus commun aux deux binaires.
+
+Les [conditions de mesure](docs/standards/espace-de-travail.md) et les [critères de validation](docs/standards/tests.md) précisent les seuils et les données de référence.
 
 ## Utiliser
 

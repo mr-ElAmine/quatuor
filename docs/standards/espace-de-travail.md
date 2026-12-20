@@ -82,7 +82,7 @@ rand = { version = "=0.10.5", default-features = false, features = ["std", "std_
 
 Les crates de l'application et leurs propriétaires sont dans [outils.md](outils.md).
 
-Dépendances de test du crate `quatuor` : `mockall`, `rstest`, `proptest`, `tempfile`, `allocation-counter`, `sha2`, `toml` ([tests.md](tests.md)).
+Dépendances de test du crate `quatuor` : `mockall`, `rstest`, `tempfile`, `allocation-counter`, `sha2`, `toml` ([tests.md](tests.md)).
 
 Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata`, `syn`, `ignore`, `sha2`, `pulldown-cmark`, `serde-saphyr`. `serde-saphyr` lit les règles ast-grep en YAML pour le contrôle `rule-scopes` : c'est le lecteur YAML d'ast-grep lui-même.
 
@@ -98,15 +98,14 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make manifests` | `cargo xtask manifests` : réécrit `tests/model/*.manifest.json` depuis les modèles de `local.toml` |
 | `make parity-live` | G2 et G4 : les 7 scénarios avec `--record`, comparés à V1 |
 | `make logits` | G3 : les logits comparés bit à bit à V1 |
+| `make cli-parity` | G4 sur les commandes et les erreurs |
 | `make http-parity` | G5 : les transcriptions HTTP comparées à V1 |
 | `make kernels-ir` | G7 : l'IR de chaque noyau comparé à V1 |
-| `make bench-ab` | G6 : le débit en A/B contre V1 ; G8 pas encore |
+| `make bench-ab` | G6 en A/B contre V1 et charge de 16 clients avec `ARGS=--load` |
 | `make audit` | `cargo deny --workspace check advisories` (réseau requis) |
 | `make tools` | `cargo xtask tools` |
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
-
-**Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `live`, `manifests`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
 
 `make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus GPU du projet tourne : le binaire `quatuor` ou un binaire de test `quatuor-<empreinte>` ([tests.md](tests.md)). Elle lance ensuite `cargo test --workspace --release -- --ignored --test-threads=1 --skip generate_`, car les tests live partagent le GPU ([tests.md](tests.md)). `--skip generate_` laisse les générateurs de manifestes à `make manifests`. Elle ne compile pas le binaire release : `cargo test` compile son propre binaire de test.
 
@@ -124,9 +123,15 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 - Chaque binaire fait d'abord une exécution de chauffe. Viennent ensuite les paires, dans un ordre alterné : AB, puis BA, puis AB. Ainsi, aucun binaire ne passe toujours en second. La forme rapide (`make bench-ab ARGS=--quick`) fait 4 paires, la forme complète 6. Quand un rapport est à 0,01 de la limite, la commande ajoute des paires, jusqu'à 6 ou 10.
 - `--control` met le binaire de V1 des deux côtés (`make bench-ab ARGS="--quick --control"`). Ce témoin mesure le bruit de la machine. Quand le témoin échoue, la machine est trop chargée pour juger G6.
 - Après chaque paire, la commande affiche le débit de A et de B, puis le rapport B/A de la paire, pour chaque nombre de flux.
-- La commande affiche un tableau : par nombre de flux, les médianes de A et de B (débit, temps de vérification, temps GPU, temps des entrées), le rapport B/A des médianes, la médiane des rapports des paires (`pairs B/A`) et le verdict. Le verdict lit seulement le rapport des médianes : B/A ≥ 0,99. Elle ajoute une ligne JSON à `build/bench-ab/results.jsonl`, rapports des paires compris.
+- La commande affiche un tableau : par nombre de flux, les médianes de A et de B (débit, temps de vérification, temps GPU, temps des entrées), le rapport B/A des médianes, la médiane des rapports des paires (`pairs B/A`) et le verdict. Le débit médian du candidat doit atteindre 99 % de celui de V1 pour chaque nombre de flux. Elle ajoute une ligne JSON à `build/bench-ab/results.jsonl`, rapports des paires compris.
 
-**Temporaire (migration).** La forme complète ne mesure pas encore la lecture du prompt ni le démarrage. Le test de charge de G8 n'existe pas encore. Ils arrivent avec S12, la première étape qui utilise la forme complète.
+La forme complète ajoute deux exécutions par binaire à la chauffe et à chaque paire. `run --draft` sur « Hi » mesure le démarrage jusqu’à la première réponse d’un jeton. Puis `run --chat --context 5120 --max-tokens 128` sans brouillon mesure la lecture de 4 502 jetons et le temps d’encodage par cycle. Le texte est celui de `prompt-f.txt` suivi de «  Give the answer in simple English. ». Le contrôle vérifie la longueur réelle du prompt dans le rapport. Le débit de lecture doit atteindre 99 % de V1. Le démarrage et l’encodage peuvent prendre respectivement 3 % et 2 % de plus. Le témoin doit rester dans ces mêmes limites. `--binary <chemin>` permet de comparer une étape archivée.
+
+### Charge à seize clients
+
+`make bench-ab ARGS=--load` démarre chaque serveur avec 16 slots et 5 120 positions. Pour chacun des trois essais par binaire, `tools/load_test.py` commence par huit clients puis en lance seize avec un maximum de 300 jetons par réponse. Le serveur garde le préfixe commun. L’ordre des binaires alterne entre les paires.
+
+Les sauvegardes des seize fichiers utilisés dans E43 ne figurent pas dans le tag. `tools/parity/http_parity.py` extrait donc depuis `v0.1.0` une note commune et seize sources identiques pour les deux binaires. Les options de taille de `load_test.py` valent 7 800 et 4 900. Le script lit des caractères avec le lecteur de texte Python. Les fichiers, les mesures et la synthèse restent dans `build/bench-ab/load-*/`. Le contrôle compare la médiane à V1 sur ces mêmes textes et au budget de 71,57 s augmenté de 3 %. Cette comparaison ne reproduit pas à l’identique les entrées historiques d’E43.
 
 `make kernels-ir` lance `cargo xtask kernels-ir` sans GPU ([noyaux.md](noyaux.md)). `cargo xtask kernels-ir --kernels <dossier>` vérifie une copie du dossier `kernels/`.
 
@@ -142,33 +147,17 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 6. `structure` : rôles de fichier, noms, agrégateurs de codes d'erreur.
 7. `ports` : chaque port a au moins deux implémentations.
 8. `rule-scopes` : chaque glob de règle trouve un fichier.
-9. `ast-grep test`, puis `ast-grep scan`.
-10. clippy : `cargo clippy --workspace --all-targets --release -- -D warnings`.
-11. `cargo deny --workspace check bans licenses sources`.
-12. `cargo shear`.
-13. jscpd.
-14. `clang-format --dry-run --Werror` sur `kernels/**/*.{metal,h}`, par `xcrun`.
-15. `cargo test --workspace --release`, rejeu et test d'allocation compris.
-16. `links` : chaque lien relatif de la documentation se résout.
+9. `ast-grep test`.
+10. `ast-grep scan`.
+11. clippy : `cargo clippy --workspace --all-targets --release -- -D warnings`.
+12. `cargo deny --workspace check bans licenses sources`.
+13. `cargo shear`.
+14. jscpd.
+15. `clang-format --dry-run --Werror` sur `kernels/**/*.{metal,h}`, par `xcrun`.
+16. `cargo test --workspace --release`, rejeu et test d'allocation compris.
+17. `links` : chaque lien relatif de la documentation se résout.
 
 - La commande s'arrête à la première étape en échec. Elle affiche l'étape, la sortie de l'outil et la correction que donne la `note` de la règle.
 - Le contrôle complet reste sous 6 minutes, cache chaud. Raison : chaque étape de travail le lance.
 - Les avis de sécurité tournent dans `make audit`, pas dans `make check`. Raison : ils demandent le réseau, et `make check` marche hors ligne.
 - Le détail de chaque contrôle est dans [regles.md](regles.md).
-
-**Temporaire (migration).** Pendant la migration, trois étapes ont un mode réduit. Ce mode disparaît avec `src/legacy/` :
-
-- étape 8 : un glob qui ne trouve aucun fichier est listé, mais n'échoue pas, car son dossier n'existe pas encore. Un glob hors de `src/` ou mal formé échoue toujours ;
-- étape 10 : clippy passe par le filtre `strict_clippy`. Le filtre échoue sur tout diagnostic hors de `src/legacy/**`, et sur toute hausse du nombre de diagnostics de `src/legacy/` ;
-- étape 13 : xtask lit le rapport JSON de jscpd. Il échoue sur chaque copie dont au moins un côté est hors de `src/legacy/`. Les copies internes à V1 passent.
-
-xtask compte ses étapes autrement : `ast-grep test` et `ast-grep scan` sont deux étapes. Ses numéros affichés diffèrent donc de cette liste.
-
-## Le code de V1 pendant la migration
-
-**Temporaire (migration).** Le code de V1 vit dans `src/legacy/`, déplacé tel quel.
-
-- Les règles ast-grep et le contrôle `structure` ignorent `src/legacy/**`.
-- Une étape sort du code de `src/legacy/` et supprime ce qu'elle remplace. Elle ne copie jamais de code : jscpd refuse une copie entre `src/legacy/` et le nouveau code.
-- `src/legacy/legacy_shim.rs` convertit les erreurs à la frontière ([erreurs.md](erreurs.md)).
-- `anyhow` reste une dépendance tant que `src/legacy/` existe.

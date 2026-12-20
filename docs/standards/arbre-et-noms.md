@@ -38,8 +38,6 @@ src/
     └── container/          la racine de composition
 ```
 
-**Temporaire (migration).** `src/legacy/` contient le code de V1 jusqu'à la fin de la migration. Les règles de ce standard ne s'y appliquent pas.
-
 ## Les dossiers
 
 - Un dossier est un sujet, en `snake_case` : `chat_completion`, `target_file`.

@@ -17,10 +17,6 @@ Ce fichier donne les règles qui ne plient jamais. Il renvoie ensuite au standar
 - Langues : le code, les identifiants et les commentaires sont en anglais. La documentation est en français. Le contrôle `wording` refuse une liste de mots interdits dans les fichiers suivis et dans les messages de commit.
 - `make check` doit passer à la racine ([espace de travail](docs/standards/espace-de-travail.md)).
 
-## Migration (temporaire)
-
-Le code V1 vit dans `src/legacy/` jusqu'à la fin de la migration. Les règles ast-grep et le contrôle `structure` l'ignorent. clippy passe par le filtre `strict_clippy`, et jscpd refuse seulement les copies qui sortent de `src/legacy/`. Une étape sort du code de `src/legacy/` et supprime ce qu'elle remplace. Elle ne copie jamais de code. Ces exceptions disparaissent avec `src/legacy/`.
-
 ## Où lire
 
 | Vous modifiez | Lisez |
