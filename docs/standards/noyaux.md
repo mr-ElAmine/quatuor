@@ -122,7 +122,7 @@ impl Display for Kernel { /* writes the Metal function name, no allocation */ }
 | Fichier | Contient |
 | --- | --- |
 | `kernel_types.rs` | `Kernel` ; `ModelKernel` et `DraftKernel`, des énumérations plates ; `ColumnKernel`, une variante par famille de `column.metal` (16 familles) |
-| `kernel_format_types.rs` | Les champs des familles de colonne : `ColumnFormat` (les 9 formats de `Matrix::kernel`), `FragFormat` (5), `FragHalfFormat` (3), `ExpertHalfFormat` (4), `ColumnRows`, `FragTile`, `FragHalfTile`, `ExpertBatch`, `ExpertPart` |
+| `kernel_format_types.rs` | Les champs des familles de colonne : `ColumnFormat` (les 9 formats de `WeightMatrix::format`, le `Matrix::kernel` de V1), `FragFormat` (5), `FragHalfFormat` (3), `ExpertHalfFormat` (4), `ColumnRows`, `FragTile`, `FragHalfTile`, `ExpertBatch`, `ExpertPart` |
 | `lab_kernel_types.rs` | `LabKernel` : `Machine` (`lab.metal`, 10 noyaux), `Linear` (`linear.metal`, 10 formats × 8 tuiles), `ColumnMma` (`column_mma.metal`, 5 formats × 2 tuiles) |
 
 - Un noyau qui n'existe pas ne peut pas se nommer. Le type de chaque champ d'une famille contient exactement les valeurs que la bibliothèque instancie. Exemple : `ColumnKernel::FragHalf(FragHalfFormat, FragHalfTile)` ne peut pas nommer `column_frag_bf16_rb1_h`. Un noyau absent est une erreur de compilation, pas un `Result`.
