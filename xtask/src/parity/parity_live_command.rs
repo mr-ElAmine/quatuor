@@ -9,7 +9,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 use crate::parity::local_models_types::LocalModels;
 
-/// `cargo xtask parity-live` (§11.7, G2): records the scenarios with the release binary and compares each file with V1's.
+/// `cargo xtask parity-live` (G2): records the scenarios with the release binary and compares each file with V1's.
 pub struct ParityLiveCommand {
     workspace: Workspace,
     scenarios: Vec<String>,
@@ -118,6 +118,7 @@ impl ParityLiveCommand {
     pub fn http(workspace: &Workspace) -> Result<(), CheckError> {
         Self::compare_binaries(workspace, "tools/parity/http_parity.py", Self::BINARY, &[])
     }
+
     pub fn cli(workspace: &Workspace) -> Result<(), CheckError> {
         Self::compare_binaries(workspace, "tools/parity/cli_parity.py", Self::BINARY, &[])
     }

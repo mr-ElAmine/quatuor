@@ -5,7 +5,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// The Metal sources keep the format of `.clang-format` (§12.2): `clang-format --dry-run --Werror` on
+/// The Metal sources keep the format of `.clang-format`: `clang-format --dry-run --Werror` on
 /// `kernels/**/*.{metal,h}`. clang-format is Xcode's, reached through `xcrun`; the toolchain step checks its version.
 pub struct ClangFormatCheck;
 

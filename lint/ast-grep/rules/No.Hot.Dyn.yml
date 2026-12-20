@@ -2,7 +2,7 @@ id: No.Hot.Dyn
 language: Rust
 severity: error
 message: 'A `dyn` type other than ClockServiceInterface, TargetFileServiceInterface or an objc2 protocol object on the hot path (zone B).'
-note: 'Stay generic over the GPU adapter `A` (static dispatch); only `dyn ClockServiceInterface`, `dyn TargetFileServiceInterface` and the type argument of objc2''s `ProtocolObject<dyn P>` (an Objective-C protocol marker: objc_msgSend, no vtable) are allowed in zone B (spec §1.3, §8.1).'
+note: 'Stay generic over the GPU adapter `A` (static dispatch); only `dyn ClockServiceInterface`, `dyn TargetFileServiceInterface` and the type argument of objc2''s `ProtocolObject<dyn P>` (an Objective-C protocol marker: objc_msgSend, no vtable) are allowed in zone B (docs/standards/chemin-chaud.md).'
 files:
   - 'src/application/services/infrastructure/gpu/gpu_service.rs'
   - 'src/application/services/infrastructure/gpu/gpu_service_types.rs'

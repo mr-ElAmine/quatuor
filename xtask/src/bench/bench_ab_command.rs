@@ -18,7 +18,7 @@ use crate::parity::local_models_types::LocalModels;
 use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
-/// `cargo xtask bench-ab` (§11.8, G6): `bench` with V1's binary (A) and the release binary (B) in turn, after one
+/// `cargo xtask bench-ab` (G6): `bench` with V1's binary (A) and the release binary (B) in turn, after one
 /// warm-up run each; the pairs alternate their order, AB then BA, so that neither binary always runs second. Each run
 /// waits for a calm machine. The median throughput of B must reach 0.99 × A's at each stream count.
 pub struct BenchAbCommand {
@@ -64,7 +64,7 @@ struct BenchAbRecord<'a> {
 }
 
 impl BenchAbCommand {
-    /// The pristine V1 binary (S0).
+    /// The pristine V1 binary.
     const BINARY_A: &str = ".cache/v1-build/release/quatuor";
 
     /// The journals and results, under the build folder.

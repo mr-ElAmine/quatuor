@@ -2,7 +2,7 @@ id: Structure.Mod.Declarations
 language: Rust
 severity: error
 message: 'An item other than a module declaration in a mod.rs file.'
-note: 'A mod.rs holds only `mod x;`, `pub mod x;` and `#[cfg(test)] mod test;`; move the item into a <subject>_<role>.rs file (spec §3.1).'
+note: 'A mod.rs holds only `mod x;`, `pub mod x;` and `#[cfg(test)] mod test;`; move the item into a <subject>_<role>.rs file (docs/standards/arbre-et-noms.md).'
 files:
   - 'src/**/mod.rs'
 rule:

@@ -15,7 +15,7 @@ use crate::check::check_interface::CheckInterface;
 use crate::check::rust_source_types::RustSource;
 use crate::check::workspace_types::Workspace;
 
-/// File names, roles and layers of `src/` (§3.1, §12.5).
+/// File names, roles and layers of `src/`.
 pub struct StructureCheck;
 
 /// Every identifier of a file, macro bodies aside.
@@ -124,7 +124,7 @@ impl StructureCheck {
         let stem = source.stem();
         let place = source.path().display();
         let Some(&(suffix, folder)) = Self::ROLES.iter().find(|(suffix, _)| stem.ends_with(suffix)) else {
-            findings.push(format!("{place}: the file name ends with no role of §3.1 (`_types`, `_service`, …)"));
+            findings.push(format!("{place}: the file name matches no role suffix (`_types`, `_service`, …). See docs/standards/arbre-et-noms.md"));
             return;
         };
         let anchored = format!("/{place}");

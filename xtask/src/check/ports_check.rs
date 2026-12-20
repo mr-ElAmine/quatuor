@@ -14,7 +14,7 @@ use crate::check::check_interface::CheckInterface;
 use crate::check::rust_source_types::RustSource;
 use crate::check::workspace_types::Workspace;
 
-/// Every trait of `domain/interface/` has at least two implementations in the crate (§12.5).
+/// Every trait of `domain/interface/` has at least two implementations in the crate.
 pub struct PortsCheck;
 
 /// Implementations per trait name: `impl … for`, `mock!` blocks and `automock` attributes.
@@ -115,7 +115,7 @@ impl CheckInterface for PortsCheck {
             return Ok(Vec::new());
         }
         Err(CheckError::new(format!(
-            "{}\nfix: a port needs two implementations (the real one and a double); otherwise use the concrete type.",
+            "{}\nfix: a port needs two implementations. Use the concrete type if there is only one implementation.",
             findings.join("\n")
         )))
     }

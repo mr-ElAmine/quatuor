@@ -1,7 +1,7 @@
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 
-/// `cargo xtask manifests` (`make manifests`, §11.4): the ignored tests `generate_target_manifest` and
+/// `cargo xtask manifests` (`make manifests`): the ignored tests `generate_target_manifest` and
 /// `generate_draft_manifest` write `tests/model/target.manifest.json` and `tests/model/draft.manifest.json` from the
 /// models of `local.toml`, then check that the manifest mocks read the models as their services do.
 pub struct ManifestsCommand {

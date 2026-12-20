@@ -3,7 +3,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 use crate::live::manifests_command::ManifestsCommand;
 
-/// `cargo xtask live` (`make live`, §11.7): every `#[ignore]` test but the manifest generators, on the real GPU and the
+/// `cargo xtask live` (`make live`): every `#[ignore]` test but the manifest generators, on the real GPU and the
 /// real models. The tests share the GPU, so they run on one test thread, and not while a `quatuor` process runs.
 pub struct LiveCommand {
     workspace: Workspace,

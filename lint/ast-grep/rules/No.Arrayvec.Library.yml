@@ -2,7 +2,7 @@ id: No.Arrayvec.Library
 language: Rust
 severity: error
 message: 'An `arrayvec` path outside its owners (src/application/services/infrastructure/gpu/gpu_service.rs, src/application/services/infrastructure/gpu/gpu_service_types.rs, src/infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs, src/application/services/model/target/**, src/application/services/model/draft/**, src/application/services/model/linear/**, src/application/services/decoding/**, src/domain/kernel/**, src/domain/gpu/**, src/domain/decoding/**).'
-note: 'Use ArrayVec only in zone B files (spec §1.3) and src/domain/decoding/; cold code uses Vec.'
+note: 'Use ArrayVec only in zone B files (docs/standards/architecture.md) and src/domain/decoding/; cold code uses Vec.'
 files:
   - 'src/**'
 ignores:

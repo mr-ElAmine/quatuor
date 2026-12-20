@@ -2,7 +2,7 @@ id: No.Layer.Import.Infrastructure
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::domain::app_error, crate::infrastructure, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::domain::app_error, crate::infrastructure, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/*.rs'
 ignores:
@@ -19,7 +19,7 @@ id: No.Layer.Import.Infrastructure.Gpu
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::gpu, crate::domain::interface::infrastructure::gpu_infrastructure_interface, crate::domain::app_error, crate::domain::gpu, crate::domain::kernel, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::gpu, crate::domain::interface::infrastructure::gpu_infrastructure_interface, crate::domain::app_error, crate::domain::gpu, crate::domain::kernel, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/gpu/**'
 rule:
@@ -34,7 +34,7 @@ id: No.Layer.Import.Infrastructure.Mmap
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::mmap, crate::domain::interface::infrastructure::mmap_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::mmap, crate::domain::interface::infrastructure::mmap_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/mmap/**'
 rule:
@@ -49,7 +49,7 @@ id: No.Layer.Import.Infrastructure.Gguf
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::gguf, crate::domain::interface::infrastructure::gguf_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::gguf, crate::domain::interface::infrastructure::gguf_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/gguf/**'
 rule:
@@ -64,7 +64,7 @@ id: No.Layer.Import.Infrastructure.Tensor.File
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::tensor_file, crate::domain::interface::infrastructure::tensor_file_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::tensor_file, crate::domain::interface::infrastructure::tensor_file_infrastructure_interface, crate::domain::app_error, crate::domain::model, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/tensor_file/**'
 rule:
@@ -79,7 +79,7 @@ id: No.Layer.Import.Infrastructure.Tokenizer
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::tokenizer, crate::domain::interface::infrastructure::tokenizer_infrastructure_interface, crate::domain::app_error, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::tokenizer, crate::domain::interface::infrastructure::tokenizer_infrastructure_interface, crate::domain::app_error, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/tokenizer/**'
 rule:
@@ -94,7 +94,7 @@ id: No.Layer.Import.Infrastructure.Server
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::server, crate::domain::interface::infrastructure::server_infrastructure_interface, crate::domain::app_error, crate::domain::http, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::server, crate::domain::interface::infrastructure::server_infrastructure_interface, crate::domain::app_error, crate::domain::http, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/server/**'
 rule:
@@ -109,7 +109,7 @@ id: No.Layer.Import.Infrastructure.Files
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::files, crate::domain::interface::infrastructure::files_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::files, crate::domain::interface::infrastructure::files_infrastructure_interface, crate::domain::app_error, crate::domain::files, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/files/**'
 rule:
@@ -124,7 +124,7 @@ id: No.Layer.Import.Infrastructure.Console
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::console, crate::domain::interface::infrastructure::console_infrastructure_interface, crate::domain::app_error, crate::domain::console, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::console, crate::domain::interface::infrastructure::console_infrastructure_interface, crate::domain::app_error, crate::domain::console, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/console/**'
 rule:
@@ -139,7 +139,7 @@ id: No.Layer.Import.Infrastructure.Clock
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::clock, crate::domain::interface::infrastructure::clock_infrastructure_interface, crate::domain::app_error, crate::domain::clock, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::clock, crate::domain::interface::infrastructure::clock_infrastructure_interface, crate::domain::app_error, crate::domain::clock, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/clock/**'
 rule:
@@ -154,7 +154,7 @@ id: No.Layer.Import.Infrastructure.Parallel
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::parallel, crate::domain::interface::infrastructure::parallel_infrastructure_interface, crate::domain::app_error, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::parallel, crate::domain::interface::infrastructure::parallel_infrastructure_interface, crate::domain::app_error, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/parallel/**'
 rule:
@@ -169,7 +169,7 @@ id: No.Layer.Import.Infrastructure.Random
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::infrastructure::random, crate::domain::interface::infrastructure::random_infrastructure_interface, crate::domain::app_error, crate::test).'
-note: 'Import only what spec §4.1 allows for this layer: crate::infrastructure::random, crate::domain::interface::infrastructure::random_infrastructure_interface, crate::domain::app_error, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/infrastructure/random/**'
 rule:

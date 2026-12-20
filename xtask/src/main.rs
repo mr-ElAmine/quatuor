@@ -66,7 +66,7 @@ enum XtaskCommandSchema {
         #[arg(long, conflicts_with = "quick")]
         load: bool,
         /// The release binary of the step to compare.
-        #[arg(long,default_value=ParityLiveCommand::BINARY)]
+        #[arg(long, default_value = ParityLiveCommand::BINARY)]
         binary: String,
     },
     /// Compares the normalized IR of every kernel with `v0.1.0`'s (G7).

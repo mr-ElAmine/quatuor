@@ -7,7 +7,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// Every dependency of every package is pinned `=x.y.z`, from crates.io, with no `[patch]` (§12.5).
+/// Every dependency of every package is pinned `=x.y.z`, from crates.io, with no `[patch]`.
 pub struct PinsCheck;
 
 impl PinsCheck {

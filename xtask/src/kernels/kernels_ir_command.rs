@@ -16,7 +16,7 @@ use crate::kernels::ir_module_types::IrModule;
 use crate::kernels::metal_toolchain_types::MetalToolchain;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
-/// `cargo xtask kernels-ir` (§9.6, G7): the normalized IR of every kernel of the working tree, compared with `v0.1.0`'s.
+/// `cargo xtask kernels-ir` (G7): the normalized IR of every kernel of the working tree, compared with `v0.1.0`'s.
 pub struct KernelsIrCommand {
     workspace: Workspace,
     /// The kernel folder to check, from the root: `kernels`, or a scratch copy.
@@ -33,7 +33,7 @@ struct KernelTree {
 impl KernelsIrCommand {
     const REFERENCE_TAG: &str = "v0.1.0";
 
-    /// The pristine V1 sources (S0).
+    /// The pristine V1 sources.
     const REFERENCE_SOURCES: &str = ".cache/v1-src/kernels";
 
     /// The reference IR, built once.
@@ -48,17 +48,17 @@ impl KernelsIrCommand {
     /// The folder of the lab library's sources, inside the kernel folder.
     const LAB_FOLDER: &str = "lab";
 
-    /// The `v0.1.0` sources whose kernels belong to the lab library (§9.1).
+    /// The `v0.1.0` sources whose kernels belong to the lab library.
     const LAB_SOURCES: [&str; 2] = ["lab.metal", "linear.metal"];
 
-    /// The prefix of the lab kernels that `v0.1.0` defines in `column.metal` (§9.1).
+    /// The prefix of the lab kernels that `v0.1.0` defines in `column.metal`.
     const LAB_PREFIX: &str = "column_mma_";
 
     /// The folder of the shared headers, inside the working tree's kernel folder; `v0.1.0` keeps its headers beside its
     /// sources.
     const INCLUDE_FOLDER: &str = "include";
 
-    /// Runs the builder, which writes `abi.h`, and reports its `OUT_DIR` (§9.3).
+    /// Runs the builder, which writes `abi.h`, and reports its `OUT_DIR`.
     const ABI_BUILD: [&str; 6] = ["check", "--release", "--package", "quatuor", "--message-format=json", "--quiet"];
 
     /// The header the builder writes from the `abi!` invocation; the working tree's kernels include it.
@@ -68,10 +68,10 @@ impl KernelsIrCommand {
     /// cache. The `v0.1.0` sources warn, and no warning option changes the IR.
     const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
 
-    /// Each library and its kernel list (§9.4), which the unit tests of `Kernel` and `LabKernel` compare with their names.
+    /// Each library and its kernel list, which the unit tests of `Kernel` and `LabKernel` compare with their names.
     const LISTS: [(&str, &str); 2] = [("production", "tests/metal/kernels-production.txt"), ("lab", "tests/metal/kernels-lab.txt")];
 
-    /// The diagnostic variants deleted by D4 (§9.2): the only V1 kernels the working tree may lack.
+    /// The retired diagnostic variants: the only V1 kernels the working tree may lack.
     const DELETED: [&str; 8] = [
         "column_stage_q4_k_nodecode",
         "column_stage_q4_k_nox",
@@ -102,7 +102,7 @@ impl KernelsIrCommand {
         let (findings, compared, absent) = self.compare(&reference, &working)?;
         if !findings.is_empty() {
             return Err(CheckError::new(format!(
-                "{}\nfix: a Metal change of V1.5 must leave every production kernel's IR unchanged (§9.5); the two normalized texts of each kernel are in {}/{}/differences.",
+                "{}\nfix: preserve each production kernel's IR as described in docs/standards/noyaux.md. Compare both versions in {}/{}/differences.",
                 findings.join("\n"),
                 BUILD_DIRECTORY,
                 Self::WORKING_IR
@@ -282,7 +282,7 @@ impl KernelsIrCommand {
             let (wanted, library, other) = if lab { ("lab", &working.lab, &working.production) } else { ("production", &working.production, &working.lab) };
             let Some((place, actual)) = library.get(kernel) else {
                 if let Some((place, _)) = other.get(kernel) {
-                    findings.push(format!("{kernel} ({}): built into the wrong library; §9.1 puts it in the {wanted} library", place.display()));
+                    findings.push(format!("{kernel} ({}): expected the {wanted} library (docs/standards/noyaux.md)", place.display()));
                 } else if let Some(deleted) = Self::DELETED.iter().find(|deleted| **deleted == kernel.as_str()) {
                     absent.push(*deleted);
                 } else {

@@ -10,7 +10,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// No file and no commit message of the branch names a word whose hash is listed (§12.3, D7).
+/// No file and no commit message of the branch names a word whose hash is listed.
 pub struct WordingCheck;
 
 /// The banned hashes, and the verdict of every word already hashed.
@@ -92,7 +92,7 @@ impl CheckInterface for WordingCheck {
             return Ok(Vec::new());
         }
         Err(CheckError::new(format!(
-            "{}\nfix: reword. Nothing in the repository or its commit messages may name a coding tool or its vendor (D7).",
+            "{}\nfix: reword. Nothing in the repository or its commit messages may name a coding tool or its vendor.",
             findings.join("\n")
         )))
     }

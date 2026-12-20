@@ -14,7 +14,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 use crate::parity::local_models_types::LocalModels;
 
-/// `cargo xtask logits` (§11.7, G3): `lab top --dump` on the three V1 texts, in default and `--float-dense` modes, with
+/// `cargo xtask logits` (G3): `lab top --dump` on the three V1 texts, in default and `--float-dense` modes, with
 /// the sha256 of each dump and each stdout compared with V1's.
 pub struct LogitsCommand {
     workspace: Workspace,
@@ -31,7 +31,7 @@ impl LogitsCommand {
     /// Each mode's name in the file names, and its option.
     const MODES: [(&str, Option<&str>); 2] = [("default", None), ("float-dense", Some("--float-dense"))];
 
-    /// The sha256 of V1's dumps and stdouts (S0).
+    /// The sha256 of V1's dumps and stdouts.
     const EXPECTED: &str = "tests/logits/v1/SHA256SUMS";
 
     /// The dumps and stdouts, under the build folder.

@@ -2,7 +2,7 @@ id: No.Layer.Import.Main
 language: Rust
 severity: error
 message: 'A `use crate::…` path that this layer may not import (allowed: crate::configuration::container, crate::entrypoints::cli::cli_root, crate::domain::app_error).'
-note: 'Import only what spec §4.1 allows for this layer: crate::configuration::container, crate::entrypoints::cli::cli_root, crate::domain::app_error. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
+note: 'See docs/standards/architecture.md for layer boundaries. Use a port in src/domain/interface/ and wire it in src/configuration/container/.'
 files:
   - 'src/main.rs'
 rule:

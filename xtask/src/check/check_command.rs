@@ -20,7 +20,7 @@ use crate::check::toolchain_check::ToolchainCheck;
 use crate::check::wording_check::WordingCheck;
 use crate::check::workspace_types::Workspace;
 
-/// `cargo xtask check`: the steps of `make check` in the order of §12.7, stopping at the first failure.
+/// `cargo xtask check`: the steps of `make check` in the order documented in `docs/standards/espace-de-travail.md`, stopping at the first failure.
 pub struct CheckCommand {
     workspace: Workspace,
 }

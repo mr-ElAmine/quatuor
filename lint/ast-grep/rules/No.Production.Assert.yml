@@ -2,7 +2,7 @@ id: No.Production.Assert
 language: Rust
 severity: error
 message: 'An `assert!`, `assert_eq!`, `assert_ne!` or `debug_assert*!` outside a `const` item.'
-note: 'Return `Err(AppError::new(CODE, message))`, or make the state impossible by construction; compile-time checks go in `const _: () = assert!(…);` (spec §6.7).'
+note: 'Return `Err(AppError::new(CODE, message))`, or make the state impossible by construction; compile-time checks go in `const _: () = assert!(…);` (docs/standards/erreurs.md).'
 files:
   - 'src/**'
 ignores:

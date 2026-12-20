@@ -2,7 +2,7 @@ id: No.Hot.Allocation
 language: Rust
 severity: error
 message: 'An allocation on the hot path (zone B).'
-note: 'Reserve buffers at load (DecoderScratch, ArrayVec) and reuse them; allocate only inside an `or_fail` message closure or an `AppError::new` argument. Zone B is spec §1.3.'
+note: 'Reserve buffers at load (DecoderScratch, ArrayVec) and reuse them; allocate only inside an `or_fail` message closure or an `AppError::new` argument. See docs/standards/chemin-chaud.md for zone B.'
 files:
   - 'src/application/services/infrastructure/gpu/gpu_service.rs'
   - 'src/application/services/infrastructure/gpu/gpu_service_types.rs'
@@ -19,7 +19,7 @@ ignores:
   - 'src/application/services/model/target/target_loader_service.rs'
   - 'src/application/services/model/draft/draft_loader_service.rs'
   # Snapshot and restore copy one slot's state between the GPU and host memory once per request, for serve's prefix
-  # cache and the lab, never inside a cycle (s10-design.md §8.1 decision 3).
+  # cache and the lab, never inside a cycle.
   - 'src/application/services/model/target/blocks/target_snapshot_block.rs'
   # A lab diagnostic (lab indexer): it recomputes the last cycle's indexer on the CPU once, after the cycles.
   - 'src/application/services/model/target/blocks/target_indexer_check_block.rs'

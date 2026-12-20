@@ -9,7 +9,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// Every relative link of the docs, `AGENTS.md` and `README.md` resolves (§12.5).
+/// Every relative link of the docs, `AGENTS.md` and `README.md` resolves.
 pub struct LinksCheck;
 
 impl LinksCheck {

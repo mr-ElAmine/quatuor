@@ -6,7 +6,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// No file carries a marker that silences a tool (§12.3).
+/// No file carries a marker that silences a tool.
 pub struct SuppressionCheck;
 
 /// `xtask/suppression-markers.toml`.

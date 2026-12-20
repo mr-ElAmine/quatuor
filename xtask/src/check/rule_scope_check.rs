@@ -10,7 +10,7 @@ use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// The `files` and `ignores` globs of every ast-grep rule are well formed and inside `src/` (§12.5).
+/// The `files` and `ignores` globs of every ast-grep rule are well formed and inside `src/`.
 /// Each glob must cover at least one source, including exclusions.
 pub struct RuleScopeCheck;
 

@@ -2,7 +2,7 @@ id: No.Free.Function
 language: Rust
 severity: error
 message: 'A module-level `fn` item.'
-note: 'Make it a method or an associated function of the type it concerns (spec §3.3 lists the owner of each V1 free function); free functions exist only in src/main.rs, *_macro.rs files and test/ folders.'
+note: 'Make it a method or an associated function of the type it concerns. See docs/standards/architecture.md for the allowed free functions.'
 files:
   - 'src/**'
 ignores:
