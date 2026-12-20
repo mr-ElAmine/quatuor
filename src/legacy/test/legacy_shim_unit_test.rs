@@ -12,8 +12,10 @@ use rstest::rstest;
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::services::infrastructure::gguf::test::gguf_mock::MockGgufService;
+use crate::application::services::infrastructure::parallel::test::parallel_mock::MockParallelService;
 use crate::application::services::infrastructure::tensor_file::test::tensor_file_mock::MockTensorFileService;
 use crate::application::services::model::model_config::model_config_service::ModelConfigService;
+use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
 use crate::legacy::legacy_error_code::LEGACY_FAILED;
@@ -28,6 +30,7 @@ fn shim(clock: MockClockService, files: MockFilesService) -> LegacyShim {
         Arc::new(MockGgufService::new()),
         Arc::new(MockTensorFileService::new()),
         ModelConfigService::new(Arc::new(MockGgufService::new())),
+        WeightsService::new(Arc::new(MockParallelService::new())),
     )
 }
 

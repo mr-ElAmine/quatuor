@@ -133,8 +133,10 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 ### `parallel`
 
 - L'adaptateur utilise le pool global de `rayon`, à sa taille par défaut : le nombre de CPU logiques.
-- `for_each_disjoint` lance des jobs sur des tranches de sortie disjointes, précalculées. La progression est appelée sur le thread appelant, au plus tous les 512 jobs et à la fin.
-- `map_indexed` sert l'oracle CPU, une ligne par job.
+- `for_each_disjoint` prend les jobs par valeur, dans un `Vec` : un job est une paire de tranches de sortie (`&mut [u32]`, `&mut [u16]`), précalculées et disjointes. Le travail reçoit le numéro du job et ses deux tranches. Le premier échec arrête la passe, et `for_each_disjoint` le rend.
+  - Raison des tranches nues : l'adaptateur importe seulement son port et `domain/app_error/` ([architecture.md](architecture.md)). Un type de job du domaine lui serait interdit.
+- La progression est appelée sur le thread appelant, à chaque multiple de 512 jobs faits et à la fin, comme V1. Le service fixe le pas de 512 et ajoute le total au compte de l'adaptateur. L'adaptateur compte les jobs faits par un atomique ; le thread appelant dort entre deux comptes à signaler.
+- `map_indexed` servira l'oracle CPU, une ligne par job. Il arrive avec lui.
 - `std::thread::available_parallelism` est interdit. Raison : le pool de `rayon` possède le nombre de threads.
 
 ### `random`

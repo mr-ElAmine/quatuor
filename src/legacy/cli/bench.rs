@@ -246,16 +246,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     if let Some(dir) = &args.draft {
         let slots = slots.min(VERIFY_ROWS / D_BLOCK);
         let file = shim.draft_file(dir, !args.draft_bf16).legacy()?;
-        let mut engine = Engine::new(
-            GpuService::new(metal()?, recorder.take()),
-            shim.clock(),
-            &gguf,
-            slots,
-            context,
-            Vec::new(),
-            file.config().targets().to_vec(),
-            |_, _| (),
-        )?;
+        let mut engine =
+            Engine::new(GpuService::new(metal()?, recorder.take()), shim, &gguf, slots, context, Vec::new(), file.config().targets().to_vec(), |_| ())?;
         engine.set_half_experts(!args.exact);
         engine.set_half_dense(!args.exact);
         if let Some(rows) = args.tile_rows {
@@ -289,7 +281,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
         }
         return Ok(());
     }
-    let mut engine = Engine::new(GpuService::new(metal()?, recorder.take()), shim.clock(), &gguf, slots, context, Vec::new(), Vec::new(), |_, _| ())?;
+    let mut engine = Engine::new(GpuService::new(metal()?, recorder.take()), shim, &gguf, slots, context, Vec::new(), Vec::new(), |_| ())?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     if let Some(rows) = args.tile_rows {

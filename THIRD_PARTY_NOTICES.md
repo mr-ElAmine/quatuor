@@ -52,6 +52,7 @@ Dépendances directes, avec leur licence :
 | objc2 | 0.6.5 | MIT |
 | objc2-foundation | 0.3.2 | MIT |
 | objc2-metal | 0.3.2 | Zlib, Apache-2.0 ou MIT |
+| rayon | 1.12.0 | MIT ou Apache-2.0 |
 | safetensors | 0.8.0 | Apache-2.0 |
 | serde | 1.0.230 | MIT ou Apache-2.0 |
 | serde_json | 1.0.157 | MIT ou Apache-2.0 |

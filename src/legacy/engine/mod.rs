@@ -18,6 +18,7 @@ use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuP
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuPending, GpuSettled};
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
+use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
@@ -26,11 +27,11 @@ use crate::domain::kernel::kernel_abi_types::{
     ATT_CHUNKS, ColumnParams, GROUP_SLICE, Group, IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, PLAN_PAIRS, Row, Step, TILE_PAIRS,
 };
 use crate::domain::kernel::label_types::Label;
-use crate::domain::model::model_types::ModelConfig;
+use crate::domain::model::model_types::{ModelConfig, TensorRef};
 use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::gpu::KernelNames;
-use crate::legacy::legacy_shim::LegacyResult;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
 use weights::{Matrix, Weights};
 
@@ -225,6 +226,8 @@ pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> 
     /// The clock of the profile, which measures the GPU tick with it.
     clock: Arc<dyn ClockServiceInterface>,
     target_file: &'a dyn TargetFileServiceInterface,
+    /// The weights service, which the draft's weights go through too.
+    weights_service: &'a WeightsService,
     pub config: ModelConfig,
     /// The PLE table rows of each row of a cycle, `config.ple().heads()` per row, reserved at load.
     ple_rows: Vec<usize>,
@@ -327,14 +330,16 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// returns, for the draft.
     pub fn new(
         mut gpu: GpuService<A>,
-        clock: Arc<dyn ClockServiceInterface>,
+        shim: &'a LegacyShim,
         gguf: &'a Gguf,
         slots: usize,
         context: usize,
         taps: Vec<usize>,
         captures: Vec<usize>,
-        progress: impl FnMut(usize, usize),
+        mut progress: impl FnMut(&str),
     ) -> Result<Self> {
+        let clock = shim.clock();
+        let weights_service = shim.weights();
         let target_file = gguf.target_file();
         let config = target_file.config().clone();
         // Past the indexer's top_k tokens, QSA attends sparsely (kernels/model.metal, IDX_*).
@@ -353,7 +358,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             ensure!(max >= threads, "{kernel} runs {threads} threads per group, the GPU allows {max}");
         }
         let settled = gpu.settle(None).legacy()?;
-        let weights = Weights::load(&gpu, &settled, target_file, progress)?;
+        let tensor_names: Vec<&str> = target_file.tensors().iter().map(TensorRef::name).collect();
+        let weights = Weights::load(weights_service, &gpu, &settled, &tensor_names, &WeightsService::target_sources(target_file), &mut progress)?;
         let mut kind_index = Vec::with_capacity(config.layers());
         let (mut gdn_layers, mut qsa_layers) = (0, 0);
         for &recurrent in config.recurrent() {
@@ -458,6 +464,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             settled,
             clock,
             target_file,
+            weights_service,
             ple_rows: Vec::with_capacity(MAX_ROWS * config.ple().heads()),
             config,
             weights,
@@ -1003,6 +1010,10 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
 
     pub(crate) fn target_file(&self) -> &'a dyn TargetFileServiceInterface {
         self.target_file
+    }
+
+    pub(crate) fn weights_service(&self) -> &'a WeightsService {
+        self.weights_service
     }
 
     fn codes(&self, m: &Matrix) -> (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) {

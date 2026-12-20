@@ -6,9 +6,11 @@
 
 use anyhow::{Context, Result, ensure};
 
-use super::weights::{Origin, Source, Weights};
+use super::weights::Weights;
 use super::{Engine, MAX_ROWS, VERIFY_ROWS};
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuCommands;
+use crate::application::services::model::weights::weights_service::WeightsService;
+use crate::application::services::model::weights::weights_types::WeightSource;
 use crate::domain::gpu::gpu_types::{Bind, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
@@ -121,33 +123,16 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     pub fn open(file: Box<dyn DraftFileServiceInterface>, engine: &Engine<'_, A>, slots: usize, context: usize, vocab: usize) -> Result<Self> {
         let config = file.config().clone();
         ensure!(config.embd() == engine.config.embd(), "the draft's rows are {} wide, the target's {}", config.embd(), engine.config.embd());
-        let mut sources: Vec<Source<'_>> = file
-            .tensors()
-            .iter()
-            .filter(|tensor| !tensor.name().contains("codebook"))
-            .map(|tensor| Source {
-                name: tensor.name().to_owned(),
-                ty: tensor.format(),
-                dims: tensor.dims().to_vec(),
-                matrix: tensor.is_matrix(),
-                origin: Origin::Draft(file.as_ref(), tensor),
-            })
-            .collect();
         let target_file = engine.target_file();
-        let output = target_file.tensors().iter().find(|tensor| tensor.name() == "output.weight").context("missing tensor output.weight")?;
         let types = target_file.vocabulary().types();
         let vocab_rows = engine.config.vocab();
         let bound = if vocab == 0 { vocab_rows } else { vocab };
         let head_ids: Vec<u32> = (0..vocab_rows).filter(|&id| id < bound || matches!(types.get(id), Some(3 | 4))).map(|id| id as u32).collect();
         let head_rows = head_ids.len();
-        sources.push(Source {
-            name: HEAD.to_owned(),
-            ty: output.format(),
-            dims: vec![engine.config.embd(), head_rows],
-            matrix: true,
-            origin: Origin::Target(target_file, output, Some(&head_ids)),
-        });
-        let weights = Weights::from_sources(&engine.gpu().borrow(), engine.settled(), &sources, |_, _| ())?;
+        let sources = WeightsService::draft_sources(file.as_ref(), target_file, &head_ids).legacy()?;
+        let names: Vec<&str> =
+            sources.iter().map(|source| if matches!(source, WeightSource::TargetRows(..)) { HEAD } else { source.tensor().name() }).collect();
+        let weights = Weights::load(engine.weights_service(), &engine.gpu().borrow(), engine.settled(), &names, &sources, &mut |_| ())?;
         let codebook = |name: &str| -> Result<Vec<u8>> {
             let table = file.bytes(named(file.tensors(), name)?);
             let width = config.rank() * 2;

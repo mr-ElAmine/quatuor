@@ -10,4 +10,6 @@
 # 117 = 3966 - 3849 (S7b): V1's quant code (src/legacy/formats/quant.rs, quant_tables.rs, repack.rs) left for
 # src/domain/quant/ (the 3840 table literals now carry digit separators), and V1's model config, draft config and
 # file reads left for the model_config, target_file and draft_file services.
-legacy_diagnostics = 117
+# 113 = 117 - 4 (S8): V1's weights loader (the source list, the scoped threads, the channel and the atomic counter of
+# src/legacy/engine/weights.rs) left for the weights service and the parallel tool.
+legacy_diagnostics = 113

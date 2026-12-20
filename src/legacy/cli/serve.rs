@@ -70,9 +70,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let draft_file = shim.draft_file(&args.draft, !args.draft_bf16).legacy()?;
     let captures = draft_file.config().targets().to_vec();
-    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, args.slots, args.context, Vec::new(), captures, |done, total| {
-        eprint!("\rweights {done}/{total}")
-    })?;
+    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim, &gguf, args.slots, args.context, Vec::new(), captures, |line| eprint!("{line}"))?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     let mut draft = Draft::open(Box::new(draft_file), &engine, args.slots, args.context, args.draft_vocab)?;

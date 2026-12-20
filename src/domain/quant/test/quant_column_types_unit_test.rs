@@ -5,9 +5,8 @@ use crate::domain::quant::quant_types::GgmlType;
 fn repack(format: GgmlType, bytes: &[u8], rows: usize, in_dim: usize) -> (Vec<u32>, Vec<u16>) {
     let layout = ColumnMatrix::of(format).unwrap();
     let row = format.row_bytes(in_dim).unwrap();
-    let padded = rows.next_multiple_of(32) * (in_dim / 256);
-    let mut codes = vec![0u32; padded * layout.words()];
-    let mut scales = vec![0u16; if layout.scaled() { padded } else { 0 }];
+    let (words, plane) = layout.planes(rows, in_dim);
+    let (mut codes, mut scales) = (vec![0u32; words], vec![0u16; plane]);
     layout.repack(in_dim, rows, |r| &bytes[r * row..(r + 1) * row], &mut codes, &mut scales);
     (codes, scales)
 }

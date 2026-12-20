@@ -6,8 +6,10 @@ use crate::application::services::infrastructure::console::console_service::Cons
 use crate::application::services::infrastructure::files::files_service::FilesService;
 use crate::application::services::infrastructure::gguf::gguf_service::GgufService;
 use crate::application::services::infrastructure::mmap::mmap_service::MmapService;
+use crate::application::services::infrastructure::parallel::parallel_service::ParallelService;
 use crate::application::services::infrastructure::tensor_file::tensor_file_service::TensorFileService;
 use crate::application::services::model::model_config::model_config_service::ModelConfigService;
+use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::files_service_interface::FilesServiceInterface;
@@ -18,6 +20,7 @@ use crate::infrastructure::console::std_io::std_io_infrastructure::StdIoInfrastr
 use crate::infrastructure::files::std_fs::std_fs_infrastructure::StdFsInfrastructure;
 use crate::infrastructure::gguf::v1_reader::v1_reader_infrastructure::V1ReaderInfrastructure;
 use crate::infrastructure::mmap::memmap2::memmap2_infrastructure::Memmap2Infrastructure;
+use crate::infrastructure::parallel::rayon::rayon_infrastructure::RayonInfrastructure;
 use crate::infrastructure::tensor_file::safetensors::safetensors_infrastructure::SafetensorsInfrastructure;
 use crate::legacy::legacy_shim::LegacyShim;
 
@@ -36,7 +39,8 @@ impl AppContainer {
         let gguf: Arc<dyn GgufServiceInterface> = Arc::new(GgufService::new(Arc::new(V1ReaderInfrastructure), Arc::clone(&files), Arc::clone(&mmap)));
         let tensor_files = Arc::new(TensorFileService::new(Arc::new(SafetensorsInfrastructure), mmap));
         let model_config = ModelConfigService::new(Arc::clone(&gguf));
-        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config) }
+        let weights = WeightsService::new(Arc::new(ParallelService::new(Arc::new(RayonInfrastructure))));
+        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, weights) }
     }
 
     pub fn console(&self) -> &dyn ConsoleServiceInterface {

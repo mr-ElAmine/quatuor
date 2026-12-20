@@ -35,11 +35,6 @@ impl ColumnMatrix {
         Some(Self { format, words, leading_scale })
     }
 
-    /// Code words of one row and one super-block.
-    pub fn words(self) -> usize {
-        self.words
-    }
-
     /// Whether each super-block leads with a 16-bit scale, stored in the separate plane.
     pub fn scaled(self) -> bool {
         self.leading_scale

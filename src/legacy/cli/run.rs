@@ -274,9 +274,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let started = Instant::now();
     let draft_file = args.draft.as_deref().map(|dir| shim.draft_file(dir, !args.draft_bf16)).transpose().legacy()?;
     let captures = draft_file.as_ref().map(|file| file.config().targets().to_vec()).unwrap_or_default();
-    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim.clock(), &gguf, 1, args.context, taps.clone(), captures, |done, total| {
-        eprint!("\rweights {done}/{total}")
-    })?;
+    let mut engine = Engine::new(GpuService::new(metal()?, recorder), shim, &gguf, 1, args.context, taps.clone(), captures, |line| eprint!("{line}"))?;
     // The check compares with the exact CPU reference, and the verify test compares cycles of
     // 2 to 8 rows with cycles of one: in half precision, their kernels round differently and
     // can flip a near tie.

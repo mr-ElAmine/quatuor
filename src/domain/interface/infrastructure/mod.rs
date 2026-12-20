@@ -4,4 +4,5 @@ pub mod files_infrastructure_interface;
 pub mod gguf_infrastructure_interface;
 pub mod gpu_infrastructure_interface;
 pub mod mmap_infrastructure_interface;
+pub mod parallel_infrastructure_interface;
 pub mod tensor_file_infrastructure_interface;

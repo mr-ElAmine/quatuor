@@ -4,4 +4,5 @@ pub mod files;
 pub mod gguf;
 pub mod gpu;
 pub mod mmap;
+pub mod parallel;
 pub mod tensor_file;

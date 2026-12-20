@@ -9,6 +9,7 @@ use crate::application::services::infrastructure::gpu::gpu_recorder_service::Gpu
 use crate::application::services::model::draft_file::draft_file_service::DraftFileService;
 use crate::application::services::model::model_config::model_config_service::ModelConfigService;
 use crate::application::services::model::target_file::target_file_service::TargetFileService;
+use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::files::files_types::FilePath;
@@ -26,6 +27,7 @@ pub struct LegacyShim {
     gguf: Arc<dyn GgufServiceInterface>,
     tensor_files: Arc<dyn TensorFileServiceInterface>,
     model_config: ModelConfigService,
+    weights: WeightsService,
 }
 
 /// An `AppError` carried through V1 code inside an `anyhow::Error`; it reads as `report_inline`.
@@ -47,8 +49,9 @@ impl LegacyShim {
         gguf: Arc<dyn GgufServiceInterface>,
         tensor_files: Arc<dyn TensorFileServiceInterface>,
         model_config: ModelConfigService,
+        weights: WeightsService,
     ) -> Self {
-        Self { clock, files, gguf, tensor_files, model_config }
+        Self { clock, files, gguf, tensor_files, model_config, weights }
     }
 
     /// Runs the V1 command line.
@@ -84,6 +87,11 @@ impl LegacyShim {
     /// The clock, for the engine's profile.
     pub fn clock(&self) -> Arc<dyn ClockServiceInterface> {
         Arc::clone(&self.clock)
+    }
+
+    /// The weights service, for the engine and the draft.
+    pub fn weights(&self) -> &WeightsService {
+        &self.weights
     }
 
     /// The safetensors files, for `inspect --draft`.

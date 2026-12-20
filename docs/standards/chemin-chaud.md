@@ -151,15 +151,18 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 
 `weights_service.rs` charge les poids en six étapes :
 
-1. **Disposition**, sur un seul thread, dans l'ordre des noms des tenseurs. Chaque tenseur reçoit son arène et son décalage, avec `ALIGN = 256` et les tailles par format de V1. Chaque tenseur reçoit un `WeightHandle { arena, offset, rows, columns, format }`.
-2. **Allocation** des trois arènes par `GpuService`.
-3. **Découpage** des vues d'écriture des arènes, par `split_at_mut`, en une tranche disjointe par job.
-4. **Réarrangement** : `ParallelServiceInterface::for_each_disjoint` appelle `TargetFileServiceInterface::repack` pour chaque job, droit dans les tranches du job. Aucun `Vec` intermédiaire, aucun canal.
-5. **Vecteurs** déquantifiés en série, comme V1.
+1. **Disposition**, sur un seul thread, dans l'ordre des noms des tenseurs. Chaque tenseur reçoit son arène et son décalage, avec `ALIGN = 256` et les tailles par format de V1. Chaque tenseur reçoit un `WeightHandle` : `Matrix` (format, colonnes, lignes, experts, décalages des codes et des échelles, tailles des deux plans) ou `Vector` (décalage, nombre de valeurs).
+2. **Allocation** des trois arènes par `GpuService`. Metal les remplit de zéros : les lignes de remplissage restent nulles, comme chez V1.
+3. **Vecteurs** déquantifiés en série, avant les matrices, comme V1.
+4. **Découpage** des vues d'écriture des arènes, par `split_at_mut_checked`, en une paire de tranches disjointes par job : une matrice, ou un expert d'une pile.
+5. **Réarrangement** : `ParallelServiceInterface::for_each_disjoint` appelle le `repack` du fichier de la source (cible ou brouillon) pour chaque job, droit dans les tranches du job. Aucun `Vec` intermédiaire, aucun canal.
 6. **Handles** : les chargeurs de la cible et du brouillon transforment les handles en tables typées (`LayerWeights`, `HeadWeights`), avec un champ nommé par tenseur. Un dispatch lit un champ.
 
-- L'ordre des noms est l'ordre de V1. `weights_service_unit_test.rs` compare chaque décalage à `tests/recordings/v1/weight-binds.json`.
+- L'ordre des noms est l'ordre de V1. `weights_service_unit_test.rs` dispose les tenseurs des deux manifestes. Il exige les longueurs d'arène de `tests/recordings/v1/weight-binds.json`, et un handle à chaque décalage que V1 lie dans la même arène.
+- Le brouillon passe par le même service : ses tenseurs sans les codebooks du sélecteur, puis sa tête, les lignes `head_ids` de la matrice de sortie de la cible.
 - Le brouillon trie les noms de ses tenseurs. Il quantifie en Q8_0 là où V1 le fait, et résout une seule fois les octets du codebook prédécesseur.
+
+**Temporaire (migration).** L'étape 6 arrive à S10. D'ici là, le moteur et le brouillon de `src/legacy/` gardent leurs tables par nom, remplies depuis les handles : le chemin de chaque dispatch ne change pas.
 
 ## Le cycle et le commit
 
