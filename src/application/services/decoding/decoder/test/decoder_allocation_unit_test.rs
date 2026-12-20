@@ -6,28 +6,11 @@ use crate::application::services::model::draft_file::test::draft_file_manifest_m
 use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::application::services::model::target_file::test::target_file_manifest_mock::TargetFileManifestMock;
 use crate::application::services::model::weights::weights_service::WeightsService;
-use crate::domain::clock::clock_types::Instant;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
-use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::test::fixed_clock_mock::FixedClock;
 use std::sync::Arc;
-
-struct FixedClock;
-impl ClockServiceInterface for FixedClock {
-    fn now(&self) -> Instant {
-        Instant::new(0.0)
-    }
-    fn seconds_since(&self, _: Instant) -> f64 {
-        0.0
-    }
-    fn unix_seconds(&self) -> u64 {
-        panic!("no wall time while decoding")
-    }
-    fn sleep(&self, _: f64) {
-        panic!("no sleep while decoding")
-    }
-}
 
 #[test]
 fn ten_warm_steps_with_four_full_draft_blocks_allocate_nothing() {

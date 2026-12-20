@@ -7,10 +7,14 @@ use crate::application::services::serving::queue::queue_service::{JobInbox, Queu
 use crate::application::services::serving::scheduler::scheduler_service::SchedulerService;
 use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::clock::clock_types::Instant;
+use crate::domain::http::http_types::{RequestHandler, ServerWork};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
+
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
+use crate::domain::interface::services::server_service_interface::ServerServiceInterface;
 use crate::domain::settings::serve_settings_types::ServeSettings;
 use crate::domain::text::chat_types::{Message, Role};
 use std::sync::Arc;
@@ -60,5 +64,19 @@ impl<'a> ServeUseCase<'a> {
         scheduler.warm(ChatTemplateService::prompt(tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.server().effort())?)?;
         let (jobs, inbox) = QueueService::open();
         listen(jobs, inbox, scheduler)
+    }
+
+    pub fn listen(&self, server: &dyn ServerServiceInterface, started: Instant, handler: &RequestHandler<'_>, work: ServerWork<'_>) -> Result<(), AppError> {
+        let args = self.settings.server();
+        let ready = || {
+            self.console.err_line(&format!(
+                "\rready in {:.1} s: http://127.0.0.1:{}/v1/chat/completions, {} streams of {} positions",
+                self.clock.seconds_since(started),
+                args.port(),
+                args.slots(),
+                args.context()
+            ))
+        };
+        server.serve(args.port(), Box::new(ready), handler, work)
     }
 }

@@ -13,6 +13,7 @@ struct ErrorInner {
     code: ErrorCode,
     message: String,
     causes: Vec<String>,
+    public: Option<PublicMessage>,
 }
 
 impl AppError {
@@ -31,7 +32,7 @@ impl AppError {
 
     /// An error with its foreign chain; only the `Execution` conversions build one.
     pub(in crate::domain::app_error) fn caused_by(code: ErrorCode, message: String, causes: Vec<String>) -> Self {
-        Self(Box::new(ErrorInner { code, message, causes }))
+        Self(Box::new(ErrorInner { code, message, causes, public: None }))
     }
 
     /// The message followed by the causes, outermost first: the causes of an error that wraps this one.
@@ -89,5 +90,33 @@ impl AppError {
             }
         }
         indented
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum PublicKind {
+    InvalidRequest,
+    NotFound,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub struct PublicMessage {
+    kind: PublicKind,
+    text: String,
+}
+impl PublicMessage {
+    pub fn kind(&self) -> PublicKind {
+        self.kind
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+impl AppError {
+    pub fn public(mut self, kind: PublicKind) -> Self {
+        self.0.public = Some(PublicMessage { kind, text: self.report_inline() });
+        self
+    }
+    pub fn public_message(&self) -> Option<&PublicMessage> {
+        self.0.public.as_ref()
     }
 }

@@ -1,3 +1,4 @@
+use crate::domain::app_error::app_error_types::PublicKind;
 use std::error::Error;
 
 use crate::domain::app_error::app_error_types::AppError;
@@ -34,5 +35,14 @@ impl<T> Execution<T> for Result<T, AppError> {
 impl<T> Execution<T> for Option<T> {
     fn or_fail(self, code: ErrorCode, message: impl FnOnce() -> String) -> Result<T, AppError> {
         self.ok_or_else(|| AppError::new(code, message()))
+    }
+}
+
+pub trait PublicExecution<T> {
+    fn or_public(self, kind: PublicKind) -> Result<T, AppError>;
+}
+impl<T> PublicExecution<T> for Result<T, AppError> {
+    fn or_public(self, kind: PublicKind) -> Result<T, AppError> {
+        self.map_err(|e| e.public(kind))
     }
 }

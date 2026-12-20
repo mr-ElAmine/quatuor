@@ -1,6 +1,7 @@
 use crate::application::services::journal::journal_service::JournalService;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
+use crate::domain::interface::services::server_service_interface::ServerServiceInterface;
 
 use std::error::Error;
 use std::fmt;
@@ -30,6 +31,7 @@ pub struct LegacyShim {
     tensor_files: Arc<dyn TensorFileServiceInterface>,
     model_config: ModelConfigService,
     weights: WeightsService,
+    server: Arc<dyn ServerServiceInterface>,
     parallel: Arc<dyn ParallelServiceInterface>,
     console: Arc<dyn ConsoleServiceInterface>,
 }
@@ -53,11 +55,12 @@ impl LegacyShim {
         gguf: Arc<dyn GgufServiceInterface>,
         tensor_files: Arc<dyn TensorFileServiceInterface>,
         model_config: ModelConfigService,
-        weights: WeightsService,
+        server: Arc<dyn ServerServiceInterface>,
         parallel: Arc<dyn ParallelServiceInterface>,
         console: Arc<dyn ConsoleServiceInterface>,
     ) -> Self {
-        Self { clock, files, gguf, tensor_files, model_config, weights, parallel, console }
+        let weights = WeightsService::new(Arc::clone(&parallel));
+        Self { clock, files, gguf, tensor_files, model_config, weights, server, parallel, console }
     }
 
     /// Runs the V1 command line.
@@ -85,6 +88,9 @@ impl LegacyShim {
 
     pub fn journal(&self) -> JournalService<'_> {
         JournalService::new(&*self.clock, &*self.files)
+    }
+    pub fn server(&self) -> &dyn ServerServiceInterface {
+        &*self.server
     }
     pub fn console(&self) -> &dyn ConsoleServiceInterface {
         &*self.console

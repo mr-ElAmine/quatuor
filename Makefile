@@ -6,7 +6,7 @@ export CARGO_TARGET_DIR := $(ROOT)build
 export PATH := $(ROOT).cache/tools/bin:$(PATH)
 CARGO := cargo
 
-.PHONY: build release test check fmt audit live manifests parity-live logits bench-ab kernels-ir clean
+.PHONY: build release test check fmt audit live manifests parity-live http-parity logits bench-ab kernels-ir clean
 build:
 	$(CARGO) build
 release:
@@ -32,6 +32,8 @@ manifests:
 # SCENARIOS names a few of them (default: all seven). The paths of the models come from local.toml.
 parity-live: release
 	$(CARGO) xtask parity-live $(SCENARIOS)
+http-parity: release
+	$(CARGO) xtask http-parity
 # G3: lab top --dump on the three V1 texts, default and --float-dense, compared with V1's sha256.
 logits: release
 	$(CARGO) xtask logits

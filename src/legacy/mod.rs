@@ -7,7 +7,6 @@ pub mod legacy_error_code;
 pub mod legacy_shim;
 mod model;
 
-mod serve;
 #[cfg(test)]
 mod test;
 mod text;

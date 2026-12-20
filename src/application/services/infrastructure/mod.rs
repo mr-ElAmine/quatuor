@@ -7,3 +7,5 @@ pub mod mmap;
 pub mod parallel;
 pub mod tensor_file;
 pub mod tokenizer;
+
+pub mod server;

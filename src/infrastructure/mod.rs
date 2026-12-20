@@ -8,3 +8,5 @@ pub mod infrastructure_error_code;
 pub mod mmap;
 pub mod parallel;
 pub mod tensor_file;
+
+pub mod server;

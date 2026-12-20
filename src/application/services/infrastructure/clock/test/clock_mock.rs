@@ -9,6 +9,7 @@ mock! {
     pub ClockInfrastructure {}
 
     impl ClockInfrastructureInterface for ClockInfrastructure {
+        fn unix_nanos(&self)->u128;
         fn unix_seconds(&self) -> u64;
         fn now(&self) -> Instant;
         fn sleep(&self, seconds: f64);
@@ -20,6 +21,7 @@ mock! {
     pub ClockService {}
 
     impl ClockServiceInterface for ClockService {
+        fn unix_nanos(&self)->u128;
         fn unix_seconds(&self) -> u64;
         fn now(&self) -> Instant;
         fn seconds_since(&self, start: Instant) -> f64;

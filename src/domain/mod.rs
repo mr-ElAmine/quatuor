@@ -15,3 +15,5 @@ pub mod text;
 pub mod settings;
 
 pub mod serving;
+
+pub mod http;

@@ -1,3 +1,5 @@
+use crate::application::services::infrastructure::server::server_service::ServerService;
+use crate::infrastructure::server::tiny_http::tiny_http_infrastructure::TinyHttpInfrastructure;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -9,7 +11,6 @@ use crate::application::services::infrastructure::mmap::mmap_service::MmapServic
 use crate::application::services::infrastructure::parallel::parallel_service::ParallelService;
 use crate::application::services::infrastructure::tensor_file::tensor_file_service::TensorFileService;
 use crate::application::services::model::model_config::model_config_service::ModelConfigService;
-use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::files_service_interface::FilesServiceInterface;
@@ -40,8 +41,8 @@ impl AppContainer {
         let tensor_files = Arc::new(TensorFileService::new(Arc::new(SafetensorsInfrastructure), mmap));
         let model_config = ModelConfigService::new(Arc::clone(&gguf));
         let parallel = Arc::new(ParallelService::new(Arc::new(RayonInfrastructure)));
-        let weights = WeightsService::new(parallel.clone());
-        Self { console: console.clone(), legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, weights, parallel, console) }
+        let server = Arc::new(ServerService::new(Arc::new(TinyHttpInfrastructure)));
+        Self { console: console.clone(), legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, server, parallel, console) }
     }
 
     pub fn console(&self) -> &dyn ConsoleServiceInterface {

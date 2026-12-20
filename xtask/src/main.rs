@@ -38,6 +38,8 @@ enum XtaskCommandSchema {
     Live,
     /// Writes tests/model/target.manifest.json and draft.manifest.json from the models of local.toml, then checks them.
     Manifests,
+    /// Plays the wire corpus against two local servers.
+    HttpParity,
     /// Records the scenarios with the release binary and compares each file with V1's recording (G2).
     ParityLive {
         /// The scenarios to run; all seven when none is named.
@@ -69,6 +71,7 @@ enum XtaskCommandSchema {
 
 fn main() -> Result<(), CheckError> {
     match XtaskSchema::parse().command {
+        XtaskCommandSchema::HttpParity => ParityLiveCommand::http(&Workspace::locate()?),
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::Live => LiveCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::Manifests => ManifestsCommand::new(Workspace::locate()?).run(),

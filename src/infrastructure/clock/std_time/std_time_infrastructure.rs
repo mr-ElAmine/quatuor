@@ -18,6 +18,9 @@ impl Default for StdTimeInfrastructure {
 }
 
 impl ClockInfrastructureInterface for StdTimeInfrastructure {
+    fn unix_nanos(&self) -> u128 {
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos())
+    }
     fn unix_seconds(&self) -> u64 {
         // A clock set before the epoch reads 0, as V1's `unix_time` (src/serve/api.rs:236-238).
         SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())

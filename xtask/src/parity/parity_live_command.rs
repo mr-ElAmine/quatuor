@@ -114,6 +114,26 @@ impl ParityLiveCommand {
         path.to_str().or_fail(|| format!("{} is not UTF-8", path.display()))
     }
 
+    pub fn http(workspace: &Workspace) -> Result<(), CheckError> {
+        let models = LocalModels::read(workspace)?;
+        let args = [
+            "-I",
+            "tools/parity/http_parity.py",
+            "--reference",
+            ".cache/v1-build/release/quatuor",
+            "--binary",
+            Self::BINARY,
+            "--target",
+            models.target(),
+            "--draft",
+            models.draft(),
+        ];
+        if workspace.stream("python3", &args)? {
+            return Ok(());
+        }
+        Err(CheckError::new(String::from("HTTP parity failed, see .cache/http-parity")))
+    }
+
     /// Records the scenarios, one process at a time, into `output`.
     fn record(&self, scenarios: &[&str], models: &LocalModels, output: &Path, logs: &Path) -> Result<(), CheckError> {
         let binary = self.workspace.path(Self::BINARY);
