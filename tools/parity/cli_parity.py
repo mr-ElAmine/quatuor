@@ -20,10 +20,19 @@ def require(actual, expected, name):
         raise ValueError(f"{name} differs at byte {first}: {actual[first:first+100]!r} vs {expected[first:first+100]!r}")
 
 
+def check_version(binary, expected):
+    for option in ("--version", "-V"):
+        result = run(binary, [option])
+        result.check_returncode()
+        require(result.stdout, f"quatuor {expected}\n".encode(), option)
+        require(result.stderr, b"", option)
+    print(f"cli-parity: both version flags report {expected}", flush=True)
+
+
 def goldens(binary, target, draft):
     for path in sorted((CORPUS / "help").glob("*.txt")):
         command = [] if path.stem == "quatuor" else path.stem.split("-")
-        result = run(binary, ["--version"] if path.stem == "version" else [*command, "--help"])
+        result = run(binary, [*command, "--help"])
         result.check_returncode()
         require(result.stdout, path.read_bytes(), path)
         require(result.stderr, b"", path)
@@ -47,7 +56,7 @@ def goldens(binary, target, draft):
         result.check_returncode()
         require(result.stderr, b"", name)
         require(result.stdout, (CORPUS / "inspect" / (name + ".txt")).read_bytes(), name)
-    print("cli-parity: all help, version, errors and model metadata matched V1", flush=True)
+    print("cli-parity: all help, errors and model metadata matched V1", flush=True)
 
 
 def diagnostics(args):
@@ -73,7 +82,9 @@ def main():
     parser = argparse.ArgumentParser()
     for flag in ("reference", "binary", "target", "draft"):
         parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument("--expected-version", required=True)
     args = parser.parse_args()
+    check_version(args.binary.resolve(), args.expected_version)
     goldens(args.binary.resolve(), args.target, args.draft)
     diagnostics(args)
 

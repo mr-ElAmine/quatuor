@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "quatuor"
-version = "0.1.0"
+version = "0.1.5"
 dependencies = [
  "allocation-counter",
  "arrayvec",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.5"
 dependencies = [
  "cargo_metadata",
  "clap",

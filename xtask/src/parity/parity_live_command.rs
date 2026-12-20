@@ -120,7 +120,7 @@ impl ParityLiveCommand {
     }
 
     pub fn cli(workspace: &Workspace) -> Result<(), CheckError> {
-        Self::compare_binaries(workspace, "tools/parity/cli_parity.py", Self::BINARY, &[])
+        Self::compare_binaries(workspace, "tools/parity/cli_parity.py", Self::BINARY, &["--expected-version", env!("CARGO_PKG_VERSION")])
     }
 
     pub fn compare_binaries(workspace: &Workspace, script: &str, binary: &str, options: &[&str]) -> Result<(), CheckError> {
@@ -170,7 +170,7 @@ impl ParityLiveCommand {
             };
             if let Some(difference) = Self::first_difference(&expected, &actual) {
                 findings.push(format!(
-                    "{scenario}: {file} differs from V1 at line {}\n  V1:   {}\n  V1.5: {}",
+                    "{scenario}: {file} differs from V1 at line {}\n  V1:   {}\n  current: {}",
                     difference.line(),
                     difference.expected(),
                     difference.actual()
@@ -196,7 +196,7 @@ impl ParityLiveCommand {
         }
         if !findings.is_empty() {
             return Err(CheckError::new(format!(
-                "{}\nfix: compare `per_cycle[i].sha256_gpu` of summary.json to find the first cycle whose GPU work differs (FORMAT.md, \"Comparing V1.5 with V1\").",
+                "{}\nfix: compare `per_cycle[i].sha256_gpu` of summary.json to find the first cycle whose GPU work differs (see docs/standards/tests.md).",
                 findings.join("\n")
             )));
         }
