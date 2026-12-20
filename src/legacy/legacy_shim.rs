@@ -1,4 +1,4 @@
-//! The boundary between the V1 code and the V1.5 foundation; it leaves with `src/legacy/`.
+use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
 
 use std::error::Error;
 use std::fmt;
@@ -28,6 +28,7 @@ pub struct LegacyShim {
     tensor_files: Arc<dyn TensorFileServiceInterface>,
     model_config: ModelConfigService,
     weights: WeightsService,
+    parallel: Arc<dyn ParallelServiceInterface>,
 }
 
 /// An `AppError` carried through V1 code inside an `anyhow::Error`; it reads as `report_inline`.
@@ -50,8 +51,9 @@ impl LegacyShim {
         tensor_files: Arc<dyn TensorFileServiceInterface>,
         model_config: ModelConfigService,
         weights: WeightsService,
+        parallel: Arc<dyn ParallelServiceInterface>,
     ) -> Self {
-        Self { clock, files, gguf, tensor_files, model_config, weights }
+        Self { clock, files, gguf, tensor_files, model_config, weights, parallel }
     }
 
     /// Runs the V1 command line.
@@ -91,6 +93,9 @@ impl LegacyShim {
     }
 
     /// The weights service, for the engine and the draft.
+    pub fn parallel(&self) -> &dyn ParallelServiceInterface {
+        &*self.parallel
+    }
     pub fn weights(&self) -> &WeightsService {
         &self.weights
     }

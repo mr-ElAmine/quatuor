@@ -49,4 +49,7 @@ impl Gguf {
     pub fn row_bytes(&self, info: &TensorRef, first: usize, count: usize) -> Result<&[u8]> {
         self.file.rows_bytes(info, first, count).legacy()
     }
+    pub fn file(&self) -> &TargetFileService {
+        &self.file
+    }
 }

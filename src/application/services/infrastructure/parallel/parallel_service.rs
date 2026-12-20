@@ -19,6 +19,9 @@ impl ParallelService {
 }
 
 impl ParallelServiceInterface for ParallelService {
+    fn map_indexed(&self, count: usize, work: &(dyn Fn(usize) -> Result<Vec<f32>, AppError> + Sync)) -> Result<Vec<Vec<f32>>, AppError> {
+        self.adapter.map_indexed(0..count, work)
+    }
     fn for_each_disjoint<'v>(
         &self,
         jobs: Vec<(&'v mut [u32], &'v mut [u16])>,

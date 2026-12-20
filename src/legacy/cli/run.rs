@@ -24,9 +24,9 @@ use crate::domain::interface::services::tokenizer_service_interface::TokenizerSe
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::legacy_shim::LegacyResult;
 
+use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::reference::{Reference, argmax};
 use crate::legacy::text::tokenizer::{Tokenizer, token};
 
 #[derive(clap::Args)]
@@ -341,12 +341,12 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
     let mut reference_hidden = Vec::new();
     let mut reference = None;
     if args.check {
-        let mut model = Reference::new(gguf.context("the check reads the target's GGUF shards")?, taps.clone())?;
-        let hidden = model.forward(&prompt)?;
+        let mut model = ReferenceModelService::new(gguf.context("the check reads the target's GGUF shards")?.file(), shim.parallel(), taps.clone());
+        let hidden = model.forward(&prompt).legacy()?;
         let t = prompt.len() - 1;
         let gpu_taps = engine.taps(last_rows - 1);
         for (k, &layer) in taps.iter().enumerate() {
-            let cpu = &model.taps.values[(t * taps.len() + k) * e..][..e];
+            let cpu = &model.taps()[(t * taps.len() + k) * e..][..e];
             let (diff, scale) = difference(cpu, &gpu_taps[k * e..(k + 1) * e]);
             println!("layer {layer:2}: max |diff| {diff:.3e}, relative {:.3e}", diff / scale);
         }
@@ -413,12 +413,12 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
         let mut last = reference_hidden;
         let mut cpu_tokens = Vec::new();
         while cpu_tokens.len() < out.len() {
-            let token = argmax(&model.logits(&last)?) as u32;
+            let token = ReferenceModelService::argmax(&model.logits(&last).legacy()?) as u32;
             cpu_tokens.push(token);
             if stops.contains(&token) {
                 break;
             }
-            last = model.forward(&[token])?;
+            last = model.forward(&[token]).legacy()?;
         }
         let same = out.iter().zip(&cpu_tokens).take_while(|(a, b)| a == b).count();
         println!("greedy tokens: {same} of {} identical to the reference", out.len());

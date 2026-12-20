@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::legacy::legacy_shim::LegacyShim;
+use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::reference::{self, Reference};
 use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -78,8 +78,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             let prompt = case["prompt"].as_str().context("prompt")?;
             let expected = case["text"].as_str().context("text")?;
             let tokens = tokenizer.encode(prompt, true)?;
-            let mut model = Reference::new(&gguf, Vec::new())?;
-            let out = reference::greedy(&mut model, &tokens, 40, &[], |_, _| {})?;
+            let mut model = ReferenceModelService::new(gguf.file(), shim.parallel(), Vec::new());
+            let out = ReferenceModelService::greedy(&mut model, &tokens, 40, &[], |_, _| {}).legacy()?;
             let text = String::from_utf8_lossy(&tokenizer.decode(&out, true)).into_owned();
             let same = text.chars().zip(expected.chars()).take_while(|(a, b)| a == b).count();
             println!(

@@ -39,8 +39,9 @@ impl AppContainer {
         let gguf: Arc<dyn GgufServiceInterface> = Arc::new(GgufService::new(Arc::new(V1ReaderInfrastructure), Arc::clone(&files), Arc::clone(&mmap)));
         let tensor_files = Arc::new(TensorFileService::new(Arc::new(SafetensorsInfrastructure), mmap));
         let model_config = ModelConfigService::new(Arc::clone(&gguf));
-        let weights = WeightsService::new(Arc::new(ParallelService::new(Arc::new(RayonInfrastructure))));
-        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, weights) }
+        let parallel = Arc::new(ParallelService::new(Arc::new(RayonInfrastructure)));
+        let weights = WeightsService::new(parallel.clone());
+        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, weights, parallel) }
     }
 
     pub fn console(&self) -> &dyn ConsoleServiceInterface {

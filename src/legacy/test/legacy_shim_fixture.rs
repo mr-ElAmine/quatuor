@@ -17,6 +17,7 @@ pub fn shim(clock: MockClockService, files: MockFilesService, parallel: Arc<dyn 
         Arc::new(MockGgufService::new()),
         Arc::new(MockTensorFileService::new()),
         ModelConfigService::new(Arc::new(MockGgufService::new())),
-        WeightsService::new(parallel),
+        WeightsService::new(Arc::clone(&parallel)),
+        parallel,
     )
 }

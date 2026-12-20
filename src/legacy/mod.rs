@@ -6,7 +6,7 @@ mod lab;
 pub mod legacy_error_code;
 pub mod legacy_shim;
 mod model;
-mod reference;
+
 mod serve;
 #[cfg(test)]
 mod test;

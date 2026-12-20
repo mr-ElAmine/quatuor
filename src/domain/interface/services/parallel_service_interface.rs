@@ -2,6 +2,8 @@ use crate::domain::app_error::app_error_types::AppError;
 
 /// CPU work on every core, for the rest of the program.
 pub trait ParallelServiceInterface: Send + Sync {
+    /// Runs one job per index, collecting the outputs in index order.
+    fn map_indexed(&self, count: usize, work: &(dyn Fn(usize) -> Result<Vec<f32>, AppError> + Sync)) -> Result<Vec<Vec<f32>>, AppError>;
     /// Runs `work` on each job of `jobs` on the pool's threads. The first failure ends the pass and is returned.
     fn for_each_disjoint<'v>(
         &self,

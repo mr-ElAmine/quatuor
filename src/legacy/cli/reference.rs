@@ -7,9 +7,9 @@ use std::time::Instant;
 use anyhow::Result;
 
 use super::prompt::PromptArgs;
-use crate::legacy::legacy_shim::LegacyShim;
+use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
+use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::reference::{self, Reference};
 use crate::legacy::text::tokenizer::{Tokenizer, token};
 
 #[derive(clap::Args)]
@@ -31,12 +31,12 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let prompt = args.prompt.tokens(&tokenizer)?;
     eprintln!("prompt: {} tokens", prompt.len());
-    let mut model = Reference::new(&gguf, Vec::new())?;
+    let mut model = ReferenceModelService::new(gguf.file(), shim.parallel(), Vec::new());
     let stops = [tokenizer.eos, token(&tokenizer, "<|endoftext|>")?];
     let started = Instant::now();
     let mut last = started;
     let mut steps = Vec::new();
-    let tokens = reference::greedy(&mut model, &prompt, args.max_tokens, &stops, |token, logits| {
+    let tokens = ReferenceModelService::greedy(&mut model, &prompt, args.max_tokens, &stops, |token, logits| {
         let now = Instant::now();
         steps.push(now.duration_since(last).as_secs_f64());
         last = now;
@@ -52,7 +52,8 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             print!("{}", String::from_utf8_lossy(&tokenizer.decode(&[token], true)));
             drop(std::io::stdout().flush());
         }
-    })?;
+    })
+    .legacy()?;
     println!();
     println!("{}", serde_json::to_string(&tokens)?);
     eprintln!(
