@@ -6,7 +6,7 @@ Ce standard décrit le workspace Cargo, `make check` et ses étapes, les outils,
 
 - Le dépôt est un workspace Cargo avec deux membres : le crate d'application `quatuor` (la racine, `.`) et le crate `xtask`. `resolver = "3"`. Cargo inclut automatiquement le crate racine. Seul `xtask` figure dans `members` afin que les deux copies locales de V1, `.cache/v1-src` et `.cache/v1-trace`, puissent compiler avec leur propre `Cargo.lock`.
   - Raison : un seul crate porte l'application. Les règles de couche et de propriétaire vivent dans des chemins, pas dans des frontières de crates.
-- `[workspace.package]` fixe `edition = "2024"`, `rust-version = "1.100"`, `license = "MIT"` et `publish = false`. Les deux membres en héritent.
+- `[workspace.package]` porte la version commune de `quatuor` et de `xtask`. Il fixe aussi `edition = "2024"`, `rust-version = "1.100"`, `license = "MIT"` et `publish = false`. Les deux membres en héritent.
 - `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json`, `sha2` et `toml`. `sha2` sert à `xtask` et aux tests du rejeu.
 - `[workspace.lints.rust]` et `[workspace.lints.clippy]` fixent les niveaux de lint. Chaque membre écrit `[lints] workspace = true`. Les niveaux et leurs raisons sont dans [regles.md](regles.md).
 - Les profils restent ceux de V1 :
@@ -27,7 +27,7 @@ Voir [Cargo.toml](../../Cargo.toml).
 | `lint/ast-grep/` | Les règles ast-grep (`rules/`), leurs fixtures (`rule-tests/`) et les motifs partagés (`utils/`) |
 | `tests/` | Des données suivies seulement, sans code Rust : les enregistrements de V1, les manifestes, les listes et les limites des noyaux ([tests.md](tests.md)) |
 | `tools/` | Les scripts Python, dont `tools/parity/` pour les enregistrements |
-| `docs/` | La documentation en français : `experiences.md`, `validation-v1.5.md`, `recherche/` et `standards/` |
+| `docs/` | La documentation en français : `experiences.md`, `validation-v0.1.5.md`, `recherche/` et `standards/` |
 | `mesures/journal.jsonl` | Le journal des mesures, une ligne JSON par mesure |
 | `xtask/` | Les commandes de projet : `check`, `live`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests` |
 
@@ -74,17 +74,17 @@ clang-format vient de Xcode, par `xcrun clang-format`, comme le compilateur Meta
 
 ## Préparer les références de V1
 
-Les tests de `make check` lisent les données suivies dans `tests/`. Les étapes ci-dessous servent aux comparaisons supplémentaires sur Mac. Lancez-les depuis la racine d’un clone qui contient le tag `v0.1.0`. Gardez les références déjà présentes sur votre machine.
+Les tests de `make check` lisent les données suivies dans `tests/`. Les étapes ci-dessous servent aux comparaisons supplémentaires sur Mac. Lancez-les depuis la racine d’un clone qui contient le commit indiqué dans [REVISION](../../tests/recordings/v1/REVISION). Gardez les références déjà présentes sur votre machine.
 
 ### Sources et binaire
 
-`make kernels-ir` utilise les sources de V1. `make cli-parity`, `make http-parity` et `make bench-ab` utilisent son binaire. Sur un nouveau clone, extrayez le tag dans un dossier vide puis compilez-le.
+`make kernels-ir` utilise les sources de V1. `make cli-parity`, `make http-parity` et `make bench-ab` utilisent son binaire. Sur un nouveau clone, extrayez le commit de référence dans un dossier vide puis compilez-le.
 
 ```sh
 . tools/env.sh
 mkdir -p .cache
 mkdir .cache/v1-src
-git archive v0.1.0 | tar -xf - -C .cache/v1-src
+git archive "$(cat tests/recordings/v1/REVISION)" | tar -xf - -C .cache/v1-src
 cargo build --release --locked --manifest-path .cache/v1-src/Cargo.toml \
   --target-dir .cache/v1-build
 ```
@@ -97,7 +97,7 @@ cargo build --release --locked --manifest-path .cache/v1-src/Cargo.toml \
 . tools/env.sh
 mkdir -p .cache/recordings
 mkdir .cache/v1-trace
-git archive v0.1.0 | tar -xf - -C .cache/v1-trace
+git archive "$(cat tests/recordings/v1/REVISION)" | tar -xf - -C .cache/v1-trace
 git apply --directory=.cache/v1-trace tools/parity/recorder.patch
 cargo build --release --locked --manifest-path .cache/v1-trace/Cargo.toml \
   --target-dir .cache/v1-trace-build
@@ -172,7 +172,7 @@ Le journal conserve aussi les temps du GPU, des entrées et de l’encodage du p
 
 `make bench-ab ARGS=--load` démarre chaque serveur avec 16 slots et 5 120 positions. Pour chacun des trois essais par binaire, `tools/load_test.py` commence par huit clients puis en lance seize avec un maximum de 300 jetons par réponse. Le serveur garde le préfixe commun. L’ordre des binaires alterne entre les paires.
 
-Les sauvegardes des seize fichiers utilisés dans E43 ne figurent pas dans le tag. `tools/parity/http_parity.py` extrait donc depuis `v0.1.0` une note commune et seize sources identiques pour les deux binaires. Les options de taille de `load_test.py` valent 7 800 et 4 900. Le script lit des caractères avec le lecteur de texte Python. Les fichiers, les mesures et la synthèse restent dans `build/bench-ab/load-*/`. Le contrôle compare la médiane à V1 sur ces mêmes textes et au budget de 71,57 s augmenté de 3 %. Cette comparaison ne reproduit pas à l’identique les entrées historiques d’E43.
+Les sauvegardes des seize fichiers utilisés dans E43 ne figurent pas dans le commit de référence. `tools/parity/http_parity.py` extrait donc de ce commit une note commune et seize sources identiques pour les deux binaires. Les options de taille de `load_test.py` valent 7 800 et 4 900. Le script lit des caractères avec le lecteur de texte Python. Les fichiers, les mesures et la synthèse restent dans `build/bench-ab/load-*/`. Le contrôle compare la médiane à V1 sur ces mêmes textes et au budget de 71,57 s augmenté de 3 %. Cette comparaison ne reproduit pas à l’identique les entrées historiques d’E43.
 
 `make kernels-ir` lance `cargo xtask kernels-ir` sans GPU ([noyaux.md](noyaux.md)). `cargo xtask kernels-ir --kernels <dossier>` vérifie une copie du dossier `kernels/`.
 

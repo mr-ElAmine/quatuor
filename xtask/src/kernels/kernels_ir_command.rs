@@ -16,7 +16,7 @@ use crate::kernels::ir_module_types::IrModule;
 use crate::kernels::metal_toolchain_types::MetalToolchain;
 use crate::parity::parity_live_command::ParityLiveCommand;
 
-/// `cargo xtask kernels-ir` (G7): the normalized IR of every kernel of the working tree, compared with `v0.1.0`'s.
+/// `cargo xtask kernels-ir` (G7): the normalized IR of every kernel of the working tree, compared with the V1 reference.
 pub struct KernelsIrCommand {
     workspace: Workspace,
     /// The kernel folder to check, from the root: `kernels`, or a scratch copy.
@@ -31,7 +31,7 @@ struct KernelTree {
 }
 
 impl KernelsIrCommand {
-    const REFERENCE_TAG: &str = "v0.1.0";
+    const REFERENCE_REVISION: &str = include_str!("../../../tests/recordings/v1/REVISION").trim_ascii();
 
     /// The pristine V1 sources.
     const REFERENCE_SOURCES: &str = ".cache/v1-src/kernels";
@@ -48,13 +48,13 @@ impl KernelsIrCommand {
     /// The folder of the lab library's sources, inside the kernel folder.
     const LAB_FOLDER: &str = "lab";
 
-    /// The `v0.1.0` sources whose kernels belong to the lab library.
+    /// The V1 sources whose kernels belong to the lab library.
     const LAB_SOURCES: [&str; 2] = ["lab.metal", "linear.metal"];
 
-    /// The prefix of the lab kernels that `v0.1.0` defines in `column.metal`.
+    /// The prefix of the lab kernels that V1 defines in `column.metal`.
     const LAB_PREFIX: &str = "column_mma_";
 
-    /// The folder of the shared headers, inside the working tree's kernel folder; `v0.1.0` keeps its headers beside its
+    /// The folder of the shared headers, inside the working tree's kernel folder; V1 keeps its headers beside its
     /// sources.
     const INCLUDE_FOLDER: &str = "include";
 
@@ -65,7 +65,7 @@ impl KernelsIrCommand {
     const ABI_HEADER: &str = "abi.h";
 
     /// The builder's compiler options (`builder/metal_compiler.rs`), without `-Werror`, its include folders and module
-    /// cache. The `v0.1.0` sources warn, and no warning option changes the IR.
+    /// cache. The V1 sources warn, and no warning option changes the IR.
     const FLAGS: [&str; 4] = ["-std=metal4.0", "-O3", "-Wall", "-Wextra"];
 
     /// Each library and its kernel list, which the unit tests of `Kernel` and `LabKernel` compare with their names.
@@ -92,7 +92,8 @@ impl KernelsIrCommand {
         let version = toolchain.version()?;
         let mut out = std::io::stdout();
         let reference = self.reference(&toolchain, &version)?;
-        writeln!(out, "kernels-ir: {} IR in {} ({version})", Self::REFERENCE_TAG, Self::REFERENCE_IR).or_fail(|| String::from("cannot write to stdout"))?;
+        writeln!(out, "kernels-ir: {} IR in {} ({version})", Self::REFERENCE_REVISION, Self::REFERENCE_IR)
+            .or_fail(|| String::from("cannot write to stdout"))?;
         let working = self.working(&toolchain)?;
         writeln!(out, "kernels-ir: {}: production library {} kernels, lab library {} kernels", self.kernels, working.production.len(), working.lab.len())
             .or_fail(|| String::from("cannot write to stdout"))?;
@@ -108,7 +109,7 @@ impl KernelsIrCommand {
                 Self::WORKING_IR
             )));
         }
-        writeln!(out, "kernels-ir: {compared} kernels compared with {}: identical IR", Self::REFERENCE_TAG)
+        writeln!(out, "kernels-ir: {compared} kernels compared with {}: identical IR", Self::REFERENCE_REVISION)
             .or_fail(|| String::from("cannot write to stdout"))?;
         let absent = if absent.is_empty() { String::from("none") } else { absent.join(", ") };
         writeln!(out, "kernels-ir: deleted diagnostic kernels absent: {absent}").or_fail(|| String::from("cannot write to stdout"))
@@ -176,29 +177,34 @@ impl KernelsIrCommand {
         Err(CheckError::new(format!("cargo {} reported no build script that wrote {}", Self::ABI_BUILD.join(" "), Self::ABI_HEADER)))
     }
 
-    /// The reference sources must be `v0.1.0`'s, byte for byte.
+    /// The reference sources must be V1's, byte for byte.
     fn check_reference_sources(&self, sources: &Path) -> Result<(), CheckError> {
-        let listed = self.workspace.run("git", &["ls-tree", "--name-only", Self::REFERENCE_TAG, "kernels/"])?;
+        let listed = self.workspace.run("git", &["ls-tree", "--name-only", Self::REFERENCE_REVISION, "kernels/"])?;
         if !listed.success() {
-            return Err(CheckError::new(format!("git cannot list the kernels of {}:\n{}", Self::REFERENCE_TAG, listed.printed())));
+            return Err(CheckError::new(format!("git cannot list the kernels of {}:\n{}", Self::REFERENCE_REVISION, listed.printed())));
         }
         let names: Vec<&str> = listed.stdout().lines().filter_map(|line| line.strip_prefix("kernels/")).collect();
         let present = Self::sources(sources, "")?;
         if present.len() != names.len() {
-            return Err(CheckError::new(format!("{} does not hold the {} files of {}:kernels", Self::REFERENCE_SOURCES, names.len(), Self::REFERENCE_TAG)));
+            return Err(CheckError::new(format!(
+                "{} does not hold the {} files of {}:kernels",
+                Self::REFERENCE_SOURCES,
+                names.len(),
+                Self::REFERENCE_REVISION
+            )));
         }
         for name in names {
-            let object = format!("{}:kernels/{name}", Self::REFERENCE_TAG);
+            let object = format!("{}:kernels/{name}", Self::REFERENCE_REVISION);
             let expected = self.workspace.run("git", &["rev-parse", &object])?;
             let path = sources.join(name);
             let path = path.to_str().or_fail(|| format!("{} is not UTF-8", path.display()))?;
             let actual = self.workspace.run("git", &["hash-object", path])?;
             if !expected.success() || !actual.success() || expected.stdout() != actual.stdout() {
                 return Err(CheckError::new(format!(
-                    "{}/{name} differs from {object}\nfix: restore {} from the tag (`git archive {} kernels`).",
+                    "{}/{name} differs from {object}\nfix: restore {} from the reference commit (`git archive {} kernels`).",
                     Self::REFERENCE_SOURCES,
                     Self::REFERENCE_SOURCES,
-                    Self::REFERENCE_TAG
+                    Self::REFERENCE_REVISION
                 )));
             }
         }
@@ -232,7 +238,7 @@ impl KernelsIrCommand {
     }
 
     /// Compiles every `.metal` file of `sources` to `.air`, then to IR text in `folder`, emptied first. `includes` are the
-    /// include folders: the working tree's shared headers and the folder of the generated `abi.h`, or the `v0.1.0`
+    /// include folders: the working tree's shared headers and the folder of the generated `abi.h`, or the V1
     /// sources themselves.
     fn rebuild(&self, toolchain: &MetalToolchain, sources: &Path, folder: &Path, includes: &[PathBuf]) -> Result<(), CheckError> {
         if folder.exists() {
@@ -294,11 +300,11 @@ impl KernelsIrCommand {
             if let Some(difference) = ParityLiveCommand::first_difference(expected.as_bytes(), actual.as_bytes()) {
                 fs::create_dir_all(&differences).or_fail(|| format!("cannot create {}", differences.display()))?;
                 fs::write(differences.join(format!("{kernel}.v1.ll")), expected).or_fail(|| format!("cannot write the IR of {kernel}"))?;
-                fs::write(differences.join(format!("{kernel}.v1.5.ll")), actual).or_fail(|| format!("cannot write the IR of {kernel}"))?;
+                fs::write(differences.join(format!("{kernel}.current.ll")), actual).or_fail(|| format!("cannot write the IR of {kernel}"))?;
                 findings.push(format!(
-                    "{kernel} ({}): IR differs from {} at line {}\n  V1:   {}\n  V1.5: {}",
+                    "{kernel} ({}): IR differs from {} at line {}\n  V1:   {}\n  current: {}",
                     place.display(),
-                    Self::REFERENCE_TAG,
+                    Self::REFERENCE_REVISION,
                     difference.line(),
                     difference.expected(),
                     difference.actual()
@@ -307,7 +313,7 @@ impl KernelsIrCommand {
         }
         for (kernel, (place, _)) in working.production.iter().chain(&working.lab) {
             if !reference.production.contains_key(kernel) {
-                findings.push(format!("{kernel} ({}): a kernel {} does not have", place.display(), Self::REFERENCE_TAG));
+                findings.push(format!("{kernel} ({}): a kernel {} does not have", place.display(), Self::REFERENCE_REVISION));
             }
         }
         Ok((findings, compared, absent))

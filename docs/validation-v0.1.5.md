@@ -1,10 +1,14 @@
 # Migration de S11a à S17 sur M2 Pro
 
-Mesures du 20 décembre 2026 avec 32 Go de mémoire, Qwen4-35B-A3B UD-IQ1_M et DFlash2 en Q8_0. Le binaire de référence vient de `v0.1.0` (commit `2a0fbbb`, début du SHA-256 `e32225c320de`). La colonne « binaire » identifie chaque exécutable par les douze premiers caractères de son SHA-256.
+Mesures du 20 décembre 2026 avec 32 Go de mémoire, Qwen4-35B-A3B UD-IQ1_M et DFlash2 en Q8_0. Le binaire de référence vient du commit historique `2a0fbbb` (début du SHA-256 `e32225c320de`). La colonne « binaire » identifie chaque exécutable par les douze premiers caractères de son SHA-256.
 
 **La parité des résultats déterministes est vérifiée.** Le binaire S17 respecte les seuils de décodage, d’encodage et de démarrage. Sur un nouveau processus, la lecture de 4 502 jetons demande 10,41 s contre 9,89 s pour V1. La perte de débit de 5,00 % sur cette lecture dépasse la tolérance de 1 %. Le seuil G6 reste inchangé et la validation complète de la vitesse reste ouverte.
 
-## Vérifications de la version `v1.5.0`
+## Version `v0.1.5`
+
+Le workspace Cargo fixe la version de `quatuor` et de `xtask` à `0.1.5`. Sur le binaire compilé pour cette vérification (SHA-256 `f4dde8cad5f8`), `--version` et `-V` affichent `quatuor 0.1.5`. Les comparaisons historiques utilisent le [commit de référence](../tests/recordings/v1/REVISION) indépendamment des tags publiés.
+
+## Vérifications après S17, avant la mise à jour du numéro
 
 Après S17, le nettoyage a déplacé l’allocation des données synthétiques de `lab` dans le service qui les fournit. Le binaire testé après ce changement (commit `0f12984`, SHA-256 `9e34d5541851`) a passé les 17 contrôles, dont 358 tests, puis les 13 tests sur les modèles et le GPU. Un clone neuf a aussi passé `make check` avec les outils et dépendances en cache. Les sept scénarios, les six comparaisons de logits, les commandes et les 64 échanges HTTP correspondent à V1. Les 348 noyaux gardent le même code intermédiaire.
 
@@ -79,7 +83,7 @@ Un diagnostic séparé sur quatre paires instrumentées situe l’écart surtout
 
 Chaque essai commence avec un serveur neuf, 16 slots et un contexte de 5 120 positions. Huit clients chauffent le cache de préfixes avant la mesure à seize clients. Les réponses sont limitées à 300 jetons. L’ordre des binaires est V1 puis candidat, candidat puis V1, V1 puis candidat.
 
-Les [sources d’origine d’E43](experiences.md) provenaient de sauvegardes antérieures au tag. En leur absence, les deux serveurs lisent les mêmes seize fichiers et la même note extraits de `v0.1.0`. Le total est de 73 194 jetons d’entrée, contre 73 169 dans la mesure historique. Le nombre de jetons générés varie entre essais, y compris entre deux exécutions de V1. La parité du contenu est vérifiée séparément sur le scénario g et les transcriptions HTTP.
+Les [sources d’origine d’E43](experiences.md) provenaient de sauvegardes antérieures au commit de référence. En leur absence, les deux serveurs lisent les mêmes seize fichiers et la même note extraits de ce commit. Le total est de 73 194 jetons d’entrée, contre 73 169 dans la mesure historique. Le nombre de jetons générés varie entre essais, y compris entre deux exécutions de V1. La parité du contenu est vérifiée séparément sur le scénario g et les transcriptions HTTP.
 
 Les durées sont en secondes. Pour respecter les deux limites, la médiane doit rester sous 73,7171 s (71,57 s + 3 %) et à moins de 3 % au-dessus de celle de V1 sur les mêmes textes.
 

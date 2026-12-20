@@ -121,6 +121,7 @@ Le rejeu tourne dans `make check` depuis S9. Les 7 tests prennent 0,27 s ensembl
 
 | Fichier de `tests/recordings/v1/` | Contenu |
 | --- | --- |
+| `REVISION` | Le commit historique utilisé pour les sources Metal, le corpus de charge et les outils de comparaison. Il reste accessible sans tag. |
 | `<a..g>.tokens.jsonl` | Les lignes `cycle`, `cycle_end` et `accept` de chaque enregistrement de V1, dans l'ordre |
 | `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle deux hachages : `sha256_gpu` sur les lignes GPU du segment, `sha256` sur toutes ses lignes dans l'ordre. `python3 -I tools/parity/summarize.py .cache/recordings/v1 --trimmed --out tests/recordings/v1/summary.trimmed.json` l'écrit. |
 | `prompts.json` | Les ids de prompt de chaque scénario et les ids spéciaux ; pour g, les corps de requête dans l'ordre de V1 |
@@ -229,7 +230,7 @@ Le test du brouillon vérifie une ou deux tranches par ingestion, de 1 à 1 024 
 | `make manifests` | Les générateurs de `tests/model/*.manifest.json`, sur les modèles de `local.toml` |
 | `make parity-live` | Lance les 7 scénarios avec `--record`, compare chaque fichier octet pour octet à `.cache/recordings/v1/` (G2), compare stdout et les réponses (G4). Seules les mesures de temps et de débit des scénarios de `bench` sont masquées |
 | `make logits` | `lab top --dump` sur les 3 textes de `.cache/recordings/v1/inputs/`, en mode par défaut et `--float-dense`, comparé bit à bit à V1 (G3) |
-| `make cli-parity` | Les aides, la version, les erreurs, les deux sorties de `inspect` et les diagnostics `tokenize`, `check`, `reference` et `agree` (G4) |
+| `make cli-parity` | Les aides, les erreurs, les deux sorties de `inspect` et les diagnostics `tokenize`, `check`, `reference` et `agree` (G4). Les deux options de version sont contrôlées avec la version du workspace Cargo. |
 | `make http-parity` | Joue le corpus HTTP sur les deux serveurs et compare les transcriptions masquées (G5) |
 | `make bench-ab` | Le protocole A/B de G6 et, avec `ARGS=--load`, la charge de 16 clients sur un corpus figé, voir [espace-de-travail.md](espace-de-travail.md) |
 | `make kernels-ir` | G7 ([noyaux.md](noyaux.md)) |
@@ -244,10 +245,10 @@ Une gate est une condition de passage mesurable. Un changement passe les gates d
 | G1 | Le rejeu sans GPU de a à g égale les hachages et les lignes de jetons suivis |
 | G2 | Le `--record` live des 7 scénarios est identique octet pour octet à `.cache/recordings/v1/` |
 | G3 | Les dumps de logits sont identiques bit à bit : 3 textes × {défaut, `--float-dense`} |
-| G4 | stdout de chaque scénario et de chaque commande de diagnostic, tous les textes d'aide, les réponses de `serve` et les rapports d'erreur sur stderr égalent ceux de V1 |
+| G4 | stdout de chaque scénario et de chaque commande de diagnostic, tous les textes d'aide, les réponses de `serve` et les rapports d'erreur sur stderr égalent ceux de V1. `--version` et `-V` annoncent la version courante. |
 | G5 | Les transcriptions HTTP brutes sont égales après masquage de `Date`, `created`, `id` et `timings` |
 | G6 | `bench` en A/B sur le M2 Pro, V1 et le dépôt en paires d'ordre alterné (AB, puis BA), après une exécution de chauffe par binaire, 6 exécutions chacun (10 quand les 6 premières sont à 1 % de la limite). Médiane du débit à 1, 4, 8 et 16 flux ≥ 0,99 × V1 ; lecture du prompt ≥ 0,99 × V1 ; temps d'encodage par cycle ≤ médiane de V1 + 2 % ; démarrage ≤ 1,03 × V1 |
-| G7 | L'IR de chaque noyau de production égale celui de `v0.1.0` ; les noyaux de chaque bibliothèque égalent sa liste de `tests/metal/` |
+| G7 | L'IR de chaque noyau de production égale celui de V1 ; les noyaux de chaque bibliothèque égalent sa liste de `tests/metal/` |
 | G8 | Le test de charge à 16 clients simultanés (`tools/load_test.py`) ≤ 71,57 s × 1,03, médiane de 3 |
 | G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
 

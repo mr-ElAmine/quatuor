@@ -36,7 +36,7 @@ cargo build --release
 
 ## Comparer à V1
 
-Le tag Git `v1.5.0` identifie cette version du moteur. Pour conserver les sorties de V1 octet pour octet, `quatuor --version` affiche toujours `quatuor 0.1.0`. Le [bilan de S11a à S17](docs/validation-v1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
+La version publiée est `v0.1.5`. Les commandes `quatuor --version` et `quatuor -V` affichent `quatuor 0.1.5`. V1 sert uniquement de référence historique aux tests. Le [bilan de S11a à S17](docs/validation-v0.1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
 
 Les essais sur les modèles lisent les dossiers `target` et `draft` dans `local.toml`. Pour les comparaisons qui demandent le binaire, les sources ou les traces complètes de V1, [préparez les références locales](docs/standards/espace-de-travail.md#préparer-les-références-de-v1). Lancez une seule commande GPU à la fois.
 

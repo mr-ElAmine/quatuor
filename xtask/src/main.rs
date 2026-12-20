@@ -69,7 +69,7 @@ enum XtaskCommandSchema {
         #[arg(long, default_value = ParityLiveCommand::BINARY)]
         binary: String,
     },
-    /// Compares the normalized IR of every kernel with `v0.1.0`'s (G7).
+    /// Compares the normalized IR of every kernel with the V1 reference (G7).
     KernelsIr {
         /// The kernel folder to check, from the root.
         #[arg(long, default_value = "kernels")]

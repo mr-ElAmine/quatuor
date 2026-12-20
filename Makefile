@@ -44,7 +44,7 @@ logits: release
 # The paths of the models come from local.toml.
 bench-ab: release
 	$(CARGO) xtask bench-ab $(ARGS)
-# G7: the normalized IR of every kernel, compared with v0.1.0's (built once into .cache/v1-ir).
+# G7: the normalized IR of every kernel, compared with the V1 reference (built once into .cache/v1-ir).
 kernels-ir:
 	$(CARGO) xtask kernels-ir
 clean:

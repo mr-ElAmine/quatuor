@@ -1,5 +1,5 @@
 {
- "server": "quatuor serve --target <target> --draft <draft> --slots 4 --port 18088  (pristine V1 v0.1.0; <target> and <draft> are the model folders; the server is started fresh before the corpus, the cases are played in the order below, one at a time, over raw TCP with Connection: close, and the answer is read to EOF)",
+ "server": "quatuor serve --target <target> --draft <draft> --slots 4 --port 18088  (pristine V1 reference; <target> and <draft> are the model folders; the server is started fresh before the corpus, the cases are played in the order below, one at a time, over raw TCP with Connection: close, and the answer is read to EOF)",
  "order": [
   {
    "case": "01-health"

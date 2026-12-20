@@ -25,7 +25,7 @@ Un terme désigne un seul concept. Les standards emploient ces termes, et seulem
 
 | Terme | Sens |
 | --- | --- |
-| V1 | Le programme du tag `v0.1.0`. Il est la référence de toutes les comparaisons. |
+| V1 | Le programme historique identifié par [la révision de référence](../../tests/recordings/v1/REVISION). Il sert uniquement aux comparaisons. |
 | couche | Un des dossiers `domain/`, `application/`, `infrastructure/`, `entrypoints/` et `configuration/` de `src/`. |
 | outil | Une bibliothèque enveloppée par un adaptateur et un service, par exemple l'outil `gpu` ou l'outil `clock`. |
 | adaptateur | Le seul fichier qui importe la bibliothèque d'un outil : `<lib>_infrastructure.rs`. |

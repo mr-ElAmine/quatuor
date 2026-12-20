@@ -48,7 +48,7 @@ kernels/
 - Options : `-std=metal4.0 -O3 -Wall -Wextra -Werror -I kernels/include -I $OUT_DIR`, plus l'option de cache de modules de V1.
 - `-Werror` transforme chaque avertissement en erreur. Une option qui coupe un avertissement et un `#pragma` de diagnostic de clang sont des marqueurs de suppression, refusés ([regles.md](regles.md)).
 - Un paramètre que le noyau ne lit pas porte l'attribut standard `[[maybe_unused]]`. C'est la forme Metal du préfixe `_` de Rust. Le cas type : l'hôte lie les mêmes emplacements à toute une famille de noyaux, et une variante n'en lit pas un. Un paramètre de point d'entrée garde son nom, parce que son attribut de liaison (`[[buffer(n)]]`) en demande un.
-- `kernels-ir` compile sans `-Werror`, parce que les sources de `v0.1.0` donnent des avertissements. Une option d'avertissement ne change pas l'IR.
+- `kernels-ir` compile sans `-Werror`, parce que les sources de V1 donnent des avertissements. Une option d'avertissement ne change pas l'IR.
 - L'adaptateur GPU inclut les deux bibliothèques par `include_bytes!`. C'est le seul usage permis de `include_bytes!`.
 
 ## L'ABI : une seule source, `abi!`
@@ -165,7 +165,7 @@ Un noyau qui gagne ou perd de la couverture change `coverage.txt`. Le changement
 
 ## Les changements de noyau
 
-En V1.5, un changement Metal ne change pas le travail GPU. Les seuls changements permis sont :
+Un changement Metal doit préserver le travail GPU de référence. Les seuls changements permis sont :
 
 - un déplacement de code ;
 - l'inclusion de `abi.h` à la place des copies à la main ;
@@ -177,16 +177,16 @@ Chaque commit Metal passe G7. Un changement qui modifie l'IR d'un noyau de produ
 
 ## La gate de l'IR (G7)
 
-`cargo xtask kernels-ir` (`make kernels-ir`) compare l'IR de chaque noyau de production à celui de `v0.1.0`.
+`cargo xtask kernels-ir` (`make kernels-ir`) compare l'IR de chaque noyau de production à celui de V1.
 
-1. Il construit l'IR par noyau de l'arbre de référence (`v0.1.0`, construit une fois dans `.cache/v1-ir/`) et de l'arbre de travail. Il compile chaque fichier `.metal` en `.air` avec le `metal` et les options du builder, puis désassemble le `.air` en texte avec `metal-opt -S`, l'outil voisin de `metal` dans la chaîne Metal.
+1. Il construit l'IR par noyau de l'arbre de référence (V1, construit une fois dans `.cache/v1-ir/`) et de l'arbre de travail. Il compile chaque fichier `.metal` en `.air` avec le `metal` et les options du builder, puis désassemble le `.air` en texte avec `metal-opt -S`, l'outil voisin de `metal` dans la chaîne Metal.
 2. Il découpe le texte par noyau de `!air.kernel` et le normalise. Le texte d'un noyau contient son corps, les fonctions, les globales et les déclarations qu'il atteint, son entrée `!air.kernel`, les options de compilation du module, ses nœuds de métadonnées, ses groupes d'attributs et ses types nommés. Il retire les commentaires, l'identifiant de module, les chemins de source et les métadonnées de débogage. Il renumérote les métadonnées et les attributs, et renomme les globales, les fonctions d'aide et les types nommés dans l'ordre de leur premier usage. Les intrinsèques `air.*` et `llvm.*` gardent leur nom.
 3. Il vérifie que les noyaux de chaque bibliothèque de l'arbre de travail égalent sa liste de `tests/metal/`. Il nomme chaque noyau en trop et chaque noyau absent.
-4. Il compare chaque noyau présent dans les deux arbres. Chaque comparaison doit trouver les mêmes octets. Les seuls noyaux absents du nouvel arbre sont les variantes de diagnostic supprimées, et le nouvel arbre n'a aucun noyau que `v0.1.0` n'a pas.
-5. Il vérifie la bibliothèque de chaque noyau. Les noyaux de `lab.metal`, de `linear.metal` et les `column_mma_*` de `v0.1.0` sont dans la bibliothèque de labo, les autres dans celle de production. Un noyau défini deux fois, dans une bibliothèque ou dans les deux, est une erreur.
+4. Il compare chaque noyau présent dans les deux arbres. Chaque comparaison doit trouver les mêmes octets. Les seuls noyaux absents du nouvel arbre sont les variantes de diagnostic supprimées, et le nouvel arbre n'a aucun noyau que V1 n'a pas.
+5. Il vérifie la bibliothèque de chaque noyau. Les noyaux de `lab.metal`, de `linear.metal` et les `column_mma_*` de V1 sont dans la bibliothèque de labo, les autres dans celle de production. Un noyau défini deux fois, dans une bibliothèque ou dans les deux, est une erreur.
 
 - Raison du renommage : un nom de globale ou de type dépend des autres noyaux du fichier. Le paramètre de template d'une variable statique entre dans son nom, et clang numérote les copies d'une structure de template (`%struct.Dot.2`). Le contenu de chaque globale et de chaque type reste comparé.
-- Avant de construire la référence, la commande vérifie que chaque fichier de `.cache/v1-src/kernels` a l'empreinte git du fichier de `v0.1.0`. Elle reconstruit la référence quand la version du compilateur change.
+- Avant de construire la référence, la commande vérifie que chaque fichier de `.cache/v1-src/kernels` a l'empreinte git du fichier de V1. Elle reconstruit la référence quand la version du compilateur change.
 - En cas d'écart, les deux textes normalisés du noyau sont dans `build/kernels-ir/differences/`.
 
 Si l'IR ne se normalise pas de façon fiable, aucune source Metal ne bouge. Les suppressions et l'inclusion de `abi.h` passent alors par G2 et G3 ([tests.md](tests.md)).

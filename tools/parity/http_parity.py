@@ -101,18 +101,19 @@ def serve(label, binary, target, draft, cases):
 
 
 def reference_inputs(folder):
-    """Use one frozen corpus on both sides. E43's earlier source backups are not part of the tag."""
+    """Use one frozen corpus on both sides. E43's original source backups are unavailable."""
     names = [
         "cli/bench", "cli/lab", "cli/run", "engine/draft", "engine/mod", "engine/weights",
         "formats/gguf", "gpu/mod", "lab/column", "lab/linear", "lab/machine", "model/config",
         "reference/mod", "serve/api", "serve/scheduler", "text/tokenizer",
     ]
+    revision = Path("tests/recordings/v1/REVISION").read_text().strip()
     system = "docs/recherche/web-qwen4-et-services.md"
     paths = []
     for path in [system, *("src/" + name + ".rs" for name in names)]:
         output = folder / path
         output.parent.mkdir(exist_ok=True, parents=True)
-        output.write_bytes(subprocess.check_output(["git", "show", "v0.1.0:" + path]))
+        output.write_bytes(subprocess.check_output(["git", "show", f"{revision}:{path}"]))
         paths.append(str(output))
     return ["--shared", paths[0], "--shared-bytes", "7800", "--context", *paths[1:], "--context-bytes", "4900"]
 
@@ -138,7 +139,7 @@ def compare_load(args):
     parent.mkdir(exist_ok=True, parents=True)
     folder = Path(tempfile.mkdtemp(prefix="load-", dir=parent))
     inputs = reference_inputs(folder)
-    print(f"load: paired v0.1.0 corpus in {folder}, original E43 inputs unavailable", flush=True)
+    print(f"load: paired V1 corpus in {folder}, original E43 inputs unavailable", flush=True)
     by_side = {"v1": [], "current": []}
     sides = [("v1", args.reference), ("current", args.binary)]
     for index in range(3):

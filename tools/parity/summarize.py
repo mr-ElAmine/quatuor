@@ -157,7 +157,7 @@ def main():
     parser.add_argument("--second", default=None)
     parser.add_argument("--trimmed", action="store_true")
     parser.add_argument("--out", default=None)
-    parser.add_argument("--source", default="tag v0.1.0 plus recorder.patch")
+    parser.add_argument("--source", default="V1 reference plus recorder.patch")
     args = parser.parse_args()
     names = sorted(f[: -len(".jsonl")] for f in os.listdir(args.folder) if f.endswith(".jsonl"))
     result = {
