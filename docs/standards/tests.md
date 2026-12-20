@@ -61,7 +61,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Port | Double | Forme |
 | --- | --- | --- |
 | `GpuInfrastructureInterface` | `GpuInfrastructureMock` : résultats scriptés, journal des appels | à la main |
-| `GpuInfrastructureInterface` | `GpuReplayMock` : buffers à zéro paresseux, une identité par buffer, les limites de threads du M2 Pro, relectures injectées | à la main |
+| `GpuInfrastructureInterface` | `GpuReplayMock` : buffers à zéro paresseux, une identité par buffer, les limites de threads du M2 Pro, relectures injectées (jetons des cycles de cible, tirages du brouillon) | à la main |
 | `DecoderServiceInterface` | `DecoderScriptedMock` : jetons et propositions scriptés, appels enregistrés | à la main |
 | `TargetFileServiceInterface`, `DraftFileServiceInterface` | `TargetFileManifestMock`, `DraftFileManifestMock` : lus depuis `tests/model/*.manifest.json` ; `repack` et `dequantize` ne font rien, les lignes valent zéro | à la main |
 | Le port d'adaptateur et le port de service d'un autre outil de la zone C | `Mock<Outil>Infrastructure`, `Mock<Outil>Service` (`MockConsoleService`, `MockClockService`, `MockFilesService`) : attentes exactes | `mockall::mock!` |
@@ -106,7 +106,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 
 Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c, f), de `bench` (d, e) et de `serve` à travers le scheduler (g), sans GPU.
 
-**Temporaire (migration).** Le rejeu rejoue c depuis S9 : `run` sans brouillon. Il tourne dans `make check` en 0,06 s (0,1 s en profil de développement). a, b, d, e, f, g, l'injection des relectures du brouillon et le rapport de couverture arrivent dans la deuxième partie de S9.
+Le rejeu tourne dans `make check` depuis S9. Les 7 tests prennent 0,26 s ensemble en release : de 0,06 s (c) à 0,19 s (g) chacun.
 
 ### Les données suivies
 
@@ -132,26 +132,40 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 ### Le mécanisme
 
 - Chaque test de rejeu construit le vrai use case, avec ces doubles : `GpuReplayMock`, les deux mocks de manifeste, un tokenizer qui rend les ids de `prompts.json`, une horloge fixe, et une écriture d'enregistrement en mémoire.
-- **Temporaire (migration).** Avant les use cases de génération, le test construit le corps de la commande de `src/legacy/cli/`. `run` se coupe en deux :
-  - le constructeur `run` ouvre les vrais outils dans l'ordre de V1 : l'enregistreur, le GGUF, le tokenizer ;
-  - le corps `generate<O: LegacyOpener>` reçoit ses outils par `LegacyTools`. Il prend l'horloge et le service de poids du `LegacyShim`, le brouillon et l'adaptateur GPU de `LegacyOpener`.
-- Le test de c (`src/legacy/cli/test/run_replay_integration_test.rs`) passe à `generate` :
-  - `GpuReplayMock`, par un `LegacyOpener` de test qui refuse tout dossier de brouillon ;
+- **Temporaire (migration).** Avant les use cases, le test construit le corps d'une commande de `src/legacy/cli/`. `run`, `bench` et `serve` se coupent chacun en deux :
+  - le constructeur (`run::run`, `bench::run`, `serve::run`) ouvre les vrais outils dans l'ordre de V1 : l'enregistreur, le GGUF, le tokenizer ;
+  - le corps (`run::generate`, `bench::measure`, `serve::serve`) est générique sur `O: LegacyOpener` et reçoit ses outils par `LegacyTools`. Il prend l'horloge et le service de poids du `LegacyShim`, le dossier du brouillon et l'adaptateur GPU de `LegacyOpener`, chacun à la place où V1 les ouvre.
+  - Le corps de `serve` construit le moteur, le brouillon et le scheduler, fait le tour de chauffe, puis appelle `listen` avec le scheduler. Sur la ligne de commande, `listen` ouvre le serveur HTTP et sert ses requêtes, comme V1. Le scheduler est générique sur l'adaptateur et lit le tokenizer par `TokenizerServiceInterface`.
+- Les tests vivent dans `src/legacy/cli/test/` : `run_replay_integration_test.rs` (a, b, c, f), `bench_replay_integration_test.rs` (d, e), `serve_replay_integration_test.rs` (g). La fixture `legacy_replay_fixture.rs` (`LegacyReplay`) leur donne :
+  - `ReplayOpener` : `DraftFileManifestMock` pour tout dossier de brouillon, et `GpuReplayMock` avec les relectures du scénario ;
   - `TargetFileManifestMock` ;
-  - `TokenizerPromptsMock` : le texte du prompt de la commande donne les ids de `prompts.json` ;
+  - `TokenizerPromptsMock` : chaque texte enregistré donne ses ids de `prompts.json` ;
   - un enregistreur sur `FileWriterMock` ;
-  - un `LegacyShim` (`src/legacy/test/legacy_shim_fixture.rs`) sur le vrai `ParallelService` et un `MockClockService` aux attentes exactes : `now` 3 fois, `seconds_since` 4 fois, toujours 0. stderr affiche donc des durées nulles. Le rejeu ne le compare pas.
-- La commande vient de `summary.trimmed.json`. clap l'analyse comme la ligne de commande.
+  - un `LegacyShim` (`src/legacy/test/legacy_shim_fixture.rs`) sur le vrai `ParallelService` et un `MockClockService` aux attentes exactes, toujours à 0. stderr affiche donc des durées nulles. Le rejeu ne le compare pas.
+- Les lectures de l'horloge, par commande (v : le nombre de cycles de vérification) :
+
+| Commande | `now` | `seconds_since` | Autre |
+| --- | --- | --- | --- |
+| `run` sans brouillon (c) | 3 | 4 | — |
+| `run` avec brouillon (a, b, f) | 4 + 3 v | 4 + 3 v | — |
+| `bench` avec brouillon (d, e) | 1 + 3 v | 1 + 3 v | `unix_seconds` 1 fois et `append_line` 1 fois sur `/dev/null` : la ligne du journal |
+| `serve` (g) | 0 | 0 | — : le scheduler date les requêtes avec l'horloge de V1 |
+
+- La commande vient de `summary.trimmed.json`. clap l'analyse comme la ligne de commande. La commande de g s'arrête avant le `;`. Le shell donne à `$(cat inputs/<fichier>)` le texte de `tests/recordings/v1/inputs/<fichier>`, sans ses derniers sauts de ligne.
+- `bench` rend ses 16 tâches quel que soit le nombre de flux, et le contexte dépend de la plus longue. Le tokenizer reçoit donc les 16 prompts de e. Le test de d vérifie que ses 8 prompts sont les 8 premiers de e.
 - `src/test/replay_fixture.rs` (`ReplayScenario`) lit les données suivies d'un scénario et fait la comparaison.
-- Pour g, les jobs entrent dans `JobQueue` un par un, chacun après le `End` du précédent, dans l'ordre de V1.
+- Pour g, les jobs entrent dans la file un par un, chacun après le `End` du précédent, dans l'ordre de V1 : A, B, A encore, C, avec les ids de prompt, la longueur de la tête et le `max_tokens` du corps de `prompts.json`. Le scheduler tourne sur le fil du test, un fil de portée envoie les jobs. Une file fermée arrête l'envoi : l'erreur du scheduler termine alors le test.
+  - **Temporaire (migration).** La file est le canal `mpsc` du scheduler de V1. `JobQueue` le remplace à S13.
 - La comparaison découpe les lignes produites en segments de cycle. Elle compare le SHA-256 des lignes GPU de chaque segment à `sha256_gpu`. Elle exige que les lignes de jetons égalent `.tokens.jsonl`, ligne pour ligne.
-- `GpuReplayMock` injecte les valeurs que l'hôte relit :
-  - après l'attente de chaque cycle de cible, les jetons du `cycle_end` suivant vont dans la sortie du dernier `argmax` du cycle ;
-  - après chaque `propose` du brouillon, `chosen` et `chosen_probability` reçoivent les valeurs qui redonnent les nombres de lignes enregistrés.
-- Chaque relecture injectée cite sa ligne de V1.
-- `host` prête une vue pour la durée de vie du buffer. Le mock écrit donc chaque relecture dans une copie des mots du buffer, qui vit jusqu'à la fin du processus (`Vec::leak` : 512 octets par cycle de cible, 24 Ko pour c). Raison : `clippy.toml` refuse `OnceCell`, `OnceLock`, `LazyLock` et `Rc` aussi dans les tests, et `No.Unsafe.Code` refuse `unsafe`.
+- `GpuReplayMock` injecte les valeurs que l'hôte relit. Ce sont les deux seules relectures dont dépend le travail GPU des 7 scénarios :
+  - après l'attente de chaque cycle de cible, les jetons du `cycle_end` suivant vont dans la sortie du dernier `argmax` du cycle (V1 `src/engine/mod.rs:876` et `:881`) ;
+  - après l'attente de chaque `propose` du brouillon, le tirage suivant va dans les deux sorties de `draft_select` (V1 `src/engine/draft.rs:456`, `:458-459` et `:464`). Pour chaque bloc, `chosen` reçoit la ligne de tête de chaque jeton que le cycle de vérification suivant vérifie pour son slot, puis 0. `chosen_probability` reçoit 1 pour ces jetons, puis 0. `Proposal::budget` garde donc ces jetons et aucun autre.
+- `ReplayScenario::draws` lit les tirages dans les lignes `cycle` qui vérifient : pour chaque slot, ses jetons après le premier. La tête du brouillon garde dans l'ordre chaque id sous `--draft-vocab` (65 536 par défaut) : un tel id est sa propre ligne de tête. La fixture refuse un scénario qui change `--draft-vocab`, et un jeton proposé à partir de 65 536 (aucun dans a à g).
+- Les instantanés, les restaurations, l'historique et l'admission de g ne lisent que l'état de l'hôte, ou des valeurs qui n'atteignent aucun dispatch.
+- `host` prête une vue pour la durée de vie du buffer. Le mock écrit donc chaque relecture dans une copie des mots du buffer, qui vit jusqu'à la fin du processus (`Vec::leak` : 512 octets par cycle de cible et 1 Ko par proposition, 24 Ko pour c). Raison : `clippy.toml` refuse `OnceCell`, `OnceLock`, `LazyLock` et `Rc` aussi dans les tests, et `No.Unsafe.Code` refuse `unsafe`.
 - Les limites de threads viennent de `tests/metal/kernel-limits.m2-pro.json`. Ce fichier ne liste que les 248 noyaux de production : un noyau de laboratoire reçoit 1024, la limite d'un groupe de threads sur le M2 Pro.
 - La mémoire des buffers du mock vient de `vec![0; n]`, que std sert par `alloc_zeroed` : le système ne fournit une page qu'au premier accès. Le code de test ne peut pas appeler `alloc_zeroed` lui-même, car la fonction est `unsafe`. Le rejeu ne touche aucune page d'arène, car les mocks de manifeste ne réarrangent rien : le rejeu de c alloue 10,06 Go d'arènes et culmine à 56 Mo de mémoire résidente.
+- Le code de V1 sur l'hôte touche d'autres pages : il copie les deux codebooks du sélecteur (environ 34 Mo chacun, dans un `Vec` puis dans un buffer) et remet à zéro l'état de chaque slot. Le rejeu culmine donc à 270 Mo pour un flux (a, b, f), 500 Mo pour d (8 slots), 580 Mo pour g (4 slots, instantanés), 780 Mo pour e (16 slots), et à 2,2 Go pour les 7 tests en parallèle.
 
 ### Lire un échec
 
@@ -159,14 +173,17 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 
 1. Les lignes de jetons, une par une. Le message donne le numéro de la ligne dans `<scénario>.tokens.jsonl` et les deux lignes. Un écart ici vient d'une relecture injectée ou de la place d'un événement de jetons : le travail GPU peut être juste.
 2. Le nombre de lignes de jetons, puis l'absence de ligne avant le premier `cycle`, puis le nombre de cycles.
-3. Le SHA-256 des lignes GPU de chaque cycle. Le message donne le numéro du cycle, les nombres de dispatches et de command buffers du rejeu et de V1, et `verify`, `heads` et `slots` de V1.
+3. Le nombre de dispatches de chaque noyau sur tout le scénario, contre `kernels` de `summary.trimmed.json`. Le message donne chaque noyau dont le nombre diffère, rejeu contre V1 : un choix de noyau qui change se lit ici sans GPU.
+4. Le SHA-256 des lignes GPU de chaque cycle. Le message donne le numéro du cycle, les nombres de dispatches et de command buffers du rejeu et de V1, et `verify`, `heads` et `slots` de V1.
    - Des nombres différents : un dispatch manque ou s'ajoute (une couche, un choix de noyau, un nombre de lignes).
    - Des nombres égaux : l'écart est dans une ligne (une liaison, des octets de paramètres, un lancement). Pour trouver la ligne, il faut le GPU : lancez `make parity-live SCENARIOS=<scénario>`, puis comparez `build/parity-live/recordings/<scénario>.jsonl` à `.cache/recordings/v1/<scénario>.jsonl`.
 
 `GpuReplayMock` échoue aussi avec `TEST_FAILED` :
 
 - `the replay has no kernel <nom>` : le code construit un noyau que les limites de threads ne connaissent pas ;
-- `a target cycle past the last recorded cycle_end` : le rejeu lance plus de cycles de cible que V1.
+- `a target cycle past the last recorded cycle_end` : le rejeu lance plus de cycles de cible que V1 ;
+- `a draft proposal past the last recorded verify cycle` : le rejeu lance plus de propositions que V1 de cycles de vérification ;
+- `a verify cycle verifies <n> drafted tokens of one block` : un tirage enregistré a plus de 7 jetons pour un bloc.
 
 ### Ce que le rejeu prouve
 
@@ -179,9 +196,13 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 
 ## Le rapport de couverture
 
-`kernel_types_unit_test.rs` calcule l'union des noyaux lancés par le rejeu de a à g. Il compare le complément à `tests/recordings/v1/coverage.txt`. Le test live du catalogue construit quand même les 248 noyaux.
+`kernel_types_unit_test.rs` calcule l'union des noyaux lancés par le rejeu de a à g. Il compare le complément, parmi les 248 noyaux de `Kernel`, à `tests/recordings/v1/coverage.txt` (145 noyaux). Le test live du catalogue construit quand même les 248 noyaux.
 
-**Temporaire (migration).** Ce rapport a besoin du rejeu sans GPU. Il arrive avec lui, à S9. De même, le test des limites de threads arrive avec les calculs de lancement : à S10 pour le service linéaire et la cible, à S11 pour le brouillon ([chemin-chaud.md](chemin-chaud.md)).
+- L'union se lit dans `kernels` de `summary.trimmed.json`, scénario par scénario (`ReplayScenario::every`). Chaque test de rejeu exige que ses dispatches comptent ces noyaux (étape 3 de « Lire un échec ») : l'union est donc celle du rejeu.
+- Raison : un test du domaine importe seulement `crate::domain` et `crate::test` (`No.Layer.Import.Domain`). Il ne peut pas lancer les commandes.
+- Un noyau qui gagne ou perd sa couverture change la liste. Écrivez la nouvelle liste dans `coverage.txt` : le changement se voit à la relecture.
+
+**Temporaire (migration).** Le test des limites de threads arrive avec les calculs de lancement : à S10 pour le service linéaire et la cible, à S11 pour le brouillon ([chemin-chaud.md](chemin-chaud.md)).
 
 ## Les tests live et les commandes de parité
 
