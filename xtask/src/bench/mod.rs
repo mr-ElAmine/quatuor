@@ -4,3 +4,5 @@ pub mod machine_types;
 
 #[cfg(test)]
 mod test;
+
+pub mod probe_types;

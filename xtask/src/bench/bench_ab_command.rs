@@ -1,8 +1,10 @@
+use crate::bench::probe_types::{Probe, ProbeComparison};
+use crate::parity::parity_live_command::ParityLiveCommand;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use serde::Serialize;
 
@@ -15,7 +17,6 @@ use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 use crate::parity::local_models_types::LocalModels;
 use crate::parity::logits_command::LogitsCommand;
-use crate::parity::parity_live_command::ParityLiveCommand;
 
 /// `cargo xtask bench-ab` (§11.8, G6): `bench` with V1's binary (A) and the release binary (B) in turn, after one
 /// warm-up run each; the pairs alternate their order, AB then BA, so that neither binary always runs second. Each run
@@ -26,6 +27,7 @@ pub struct BenchAbCommand {
     quick: bool,
     /// The control: V1's binary on both sides, to measure the noise of the machine.
     control: bool,
+    candidate: String,
 }
 
 /// The stream counts and the number of pairs of one form of the protocol: even, so that each order runs as often.
@@ -50,6 +52,7 @@ struct BenchAbRecord<'a> {
     pairs: usize,
     pass: bool,
     comparisons: &'a [BenchComparison],
+    probes: &'a [ProbeComparison],
 }
 
 impl BenchAbCommand {
@@ -71,8 +74,14 @@ impl BenchAbCommand {
 
     const FULL: BenchForm = BenchForm { name: "full", streams: "1,4,8,16", counts: &[1, 4, 8, 16], pairs: 6, extended: 10 };
 
-    pub fn new(workspace: Workspace, quick: bool, control: bool) -> Self {
-        Self { workspace, quick, control }
+    pub fn new(workspace: Workspace, quick: bool, control: bool, candidate: String) -> Self {
+        Self { workspace, quick, control, candidate }
+    }
+
+    pub fn load(&self) -> Result<(), CheckError> {
+        self.wait()?;
+        let binary = if self.control { Self::BINARY_A } else { &self.candidate };
+        ParityLiveCommand::compare_binaries(&self.workspace, "tools/parity/http_parity.py", binary, &["--load"])
     }
 
     pub fn run(&self) -> Result<(), CheckError> {
@@ -80,7 +89,7 @@ impl BenchAbCommand {
         let models = LocalModels::read(&self.workspace)?;
         Machine::new(&self.workspace).refuse_busy()?;
         let mut out = std::io::stdout();
-        let binaries = [Self::BINARY_A, if self.control { Self::BINARY_A } else { ParityLiveCommand::BINARY }];
+        let binaries = [Self::BINARY_A, if self.control { Self::BINARY_A } else { &self.candidate }];
         let mut prefixes = Vec::new();
         for (label, binary) in ["A", "B"].into_iter().zip(binaries) {
             let bytes = fs::read(self.workspace.path(binary)).or_fail(|| format!("cannot read {binary}\nfix: run `make release` for B; A is built at S0."))?;
@@ -105,13 +114,20 @@ impl BenchAbCommand {
         .or_fail(|| String::from("cannot write to stdout"))?;
         for binary in binaries {
             self.bench(binary, form, &models, &folder)?;
+            if !self.quick {
+                self.probe(binary, &models)?;
+            }
         }
         writeln!(out, "bench-ab: warm-up runs done").or_fail(|| String::from("cannot write to stdout"))?;
         let mut runs: [Vec<Vec<BenchPoint>>; 2] = [Vec::new(), Vec::new()];
-        let comparisons = loop {
+        let mut samples: [Vec<Probe>; 2] = [Vec::new(), Vec::new()];
+        let (comparisons, probes) = loop {
             let order = if runs[0].len().is_multiple_of(2) { [0, 1] } else { [1, 0] };
             for side in order {
                 runs[side].push(self.bench(binaries[side], form, &models, &folder)?);
+                if !self.quick {
+                    samples[side].push(self.probe(binaries[side], &models)?);
+                }
             }
             let pair: Vec<String> =
                 runs.iter().flat_map(|side| side.last().into_iter().flatten()).map(|point| format!("{:.2}", point.tokens_per_second())).collect();
@@ -129,8 +145,9 @@ impl BenchAbCommand {
                 continue;
             }
             let comparisons = Self::compare(form, &runs);
-            if runs[0].len() >= form.extended || !comparisons.iter().any(BenchComparison::close) {
-                break comparisons;
+            let probes = Probe::compare(&samples);
+            if runs[0].len() >= form.extended || !(comparisons.iter().any(BenchComparison::close) || probes.iter().any(ProbeComparison::close)) {
+                break (comparisons, probes);
             }
         };
         writeln!(out, "{}", BenchComparison::HEADER).or_fail(|| String::from("cannot write to stdout"))?;
@@ -139,11 +156,15 @@ impl BenchAbCommand {
         }
         writeln!(out, "bench-ab: the verdict reads B/A, the ratio of the medians; pairs B/A is the median of the ratios of the pairs")
             .or_fail(|| String::from("cannot write to stdout"))?;
-        let failures: Vec<String> = comparisons
+        for probe in &probes {
+            writeln!(out, "bench-ab: {}", probe.row()).or_fail(|| String::from("cannot write to stdout"))?;
+        }
+        let mut failures: Vec<String> = comparisons
             .iter()
             .filter(|comparison| !comparison.passes())
             .map(|comparison| format!("streams {}: B/A {:.4}", comparison.streams(), comparison.ratio()))
             .collect();
+        failures.extend(probes.iter().filter(|probe| !probe.passes()).map(ProbeComparison::row));
         let pass = failures.is_empty();
         Self::append(
             &folder,
@@ -156,6 +177,7 @@ impl BenchAbCommand {
                 pairs: runs[0].len(),
                 pass,
                 comparisons: &comparisons,
+                probes: &probes,
             },
         )?;
         if !pass {
@@ -165,8 +187,7 @@ impl BenchAbCommand {
                 ("G6 fails", "find the change that slows the hot path")
             };
             return Err(CheckError::new(format!(
-                "bench-ab: {what}: the median throughput of B is below {} × A's at {}\nfix: {fix}; the runs are in {}/{}/{}.",
-                BenchComparison::LIMIT,
+                "bench-ab: {what}: outside the limits at {}\nfix: {fix}; the runs are in {}/{}/{}.",
                 failures.join(", "),
                 BUILD_DIRECTORY,
                 Self::OUTPUT,
@@ -177,13 +198,39 @@ impl BenchAbCommand {
         writeln!(out, "bench-ab: {what} {} form passes after {} pairs", form.name, runs[0].len()).or_fail(|| String::from("cannot write to stdout"))
     }
 
-    /// One `bench` run of `binary`: one point per stream count of the form, read from its journal.
-    fn bench(&self, binary: &str, form: &BenchForm, models: &LocalModels, folder: &Path) -> Result<Vec<BenchPoint>, CheckError> {
+    fn wait(&self) -> Result<(), CheckError> {
         let machine = Machine::new(&self.workspace);
         // A quatuor process fails the run at once, before and after the wait.
         machine.refuse_busy()?;
         machine.wait_calm(&mut std::io::stdout())?;
         machine.refuse_busy()?;
+
+        Ok(())
+    }
+
+    /// One short speculative request times startup. A second run reads the long prompt
+    /// and reports the time spent encoding each target-only cycle.
+    fn probe(&self, binary: &str, models: &LocalModels) -> Result<Probe, CheckError> {
+        self.wait()?;
+        let program = self.workspace.path(binary);
+        let start = Instant::now();
+        let first = self.workspace.run(&program, &["run", "--target", models.target(), "--draft", models.draft(), "--max-tokens", "1", "Hi"])?;
+        let elapsed = start.elapsed().as_secs_f64();
+        if !first.success() {
+            return Err(CheckError::new(first.printed()));
+        }
+        let mut text = self.workspace.read("tests/recordings/v1/inputs/prompt-f.txt")?;
+        text.push_str(" Give the answer in simple English.");
+        self.wait()?;
+        let long = self.workspace.run(program, &["run", "--target", models.target(), "--chat", "--context", "5120", "--max-tokens", "128", &text])?;
+        if !long.success() {
+            return Err(CheckError::new(long.printed()));
+        }
+        Probe::read(elapsed, long.stderr())
+    }
+    /// One `bench` run of `binary`: one point per stream count of the form, read from its journal.
+    fn bench(&self, binary: &str, form: &BenchForm, models: &LocalModels, folder: &Path) -> Result<Vec<BenchPoint>, CheckError> {
+        self.wait()?;
         let journal = folder.join("journal.jsonl");
         if journal.exists() {
             fs::remove_file(&journal).or_fail(|| format!("cannot remove {}", journal.display()))?;

@@ -1,3 +1,4 @@
+use crate::bench::machine_types::Machine;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -115,23 +116,20 @@ impl ParityLiveCommand {
     }
 
     pub fn http(workspace: &Workspace) -> Result<(), CheckError> {
+        Self::compare_binaries(workspace, "tools/parity/http_parity.py", Self::BINARY, &[])
+    }
+    pub fn cli(workspace: &Workspace) -> Result<(), CheckError> {
+        Self::compare_binaries(workspace, "tools/parity/cli_parity.py", Self::BINARY, &[])
+    }
+
+    pub fn compare_binaries(workspace: &Workspace, script: &str, binary: &str, options: &[&str]) -> Result<(), CheckError> {
+        Machine::new(workspace).refuse_busy()?;
         let models = LocalModels::read(workspace)?;
-        let args = [
-            "-I",
-            "tools/parity/http_parity.py",
-            "--reference",
-            ".cache/v1-build/release/quatuor",
-            "--binary",
-            Self::BINARY,
-            "--target",
-            models.target(),
-            "--draft",
-            models.draft(),
-        ];
-        if workspace.stream("python3", &args)? {
+        let args = ["-I", script, "--reference", ".cache/v1-build/release/quatuor", "--binary", binary, "--target", models.target(), "--draft", models.draft()];
+        if workspace.stream("python3", &[args.as_slice(), options].concat())? {
             return Ok(());
         }
-        Err(CheckError::new(String::from("HTTP parity failed, see .cache/http-parity")))
+        Err(CheckError::new(format!("{script} failed, see its output above")))
     }
 
     /// Records the scenarios, one process at a time, into `output`.

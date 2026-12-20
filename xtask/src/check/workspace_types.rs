@@ -108,6 +108,10 @@ impl ToolOutput {
         &self.stdout
     }
 
+    pub fn stderr(&self) -> &str {
+        &self.stderr
+    }
+
     /// stdout then stderr, for a failure message.
     pub fn printed(&self) -> String {
         format!("{}{}", self.stdout, self.stderr)

@@ -1,6 +1,10 @@
 """Replay the captured wire requests serially on two fresh local servers."""
 
 import argparse
+from contextlib import contextmanager
+from statistics import median
+import sys
+import tempfile
 import json
 from pathlib import Path
 import re
@@ -59,15 +63,15 @@ def normalize(data, head_only=False):
     return headers, chunks
 
 
-def serve(label, binary, target, draft, cases):
-    folder = OUT / label
+@contextmanager
+def server(folder, binary, target, draft, slots, *extra):
     folder.mkdir(parents=True, exist_ok=True)
     with socket.socket() as check:
         if check.connect_ex(ADDRESS) == 0:
             raise RuntimeError(f"Port {ADDRESS[1]} is already taken")
     if subprocess.run(["pgrep", "-x", "quatuor"], stdout=subprocess.DEVNULL).returncode == 0:
         raise RuntimeError("Another quatuor process is running")
-    command = [binary, "serve", "--target", target, "--draft", draft, "--slots", "4", "--port", str(ADDRESS[1])]
+    command = [binary, "serve", "--target", target, "--draft", draft, "--slots", str(slots), "--port", str(ADDRESS[1]), *extra]
     with (folder / "server.log").open("wb") as log:
         process = subprocess.Popen(command, stdout=log, stderr=log)
         try:
@@ -80,14 +84,80 @@ def serve(label, binary, target, draft, cases):
                     time.sleep(1)
             else:
                 raise RuntimeError(f"Server unavailable, see {log.name}")
-            for case in cases:
-                name = case["case"]
-                (folder / (name + ".response")).write_bytes(play(request(case)))
-                print(label, name, flush=True)
+            yield
         finally:
             if process.poll() is None:
                 process.terminate()
             process.wait(timeout=120)
+
+
+def serve(label, binary, target, draft, cases):
+    folder = OUT / label
+    with server(folder, binary, target, draft, 4):
+        for case in cases:
+            name = case["case"]
+            (folder / (name + ".response")).write_bytes(play(request(case)))
+            print(label, name, flush=True)
+
+
+def reference_inputs(folder):
+    """Use one frozen corpus on both sides. E43's earlier source backups are not part of the tag."""
+    names = [
+        "cli/bench", "cli/lab", "cli/run", "engine/draft", "engine/mod", "engine/weights",
+        "formats/gguf", "gpu/mod", "lab/column", "lab/linear", "lab/machine", "model/config",
+        "reference/mod", "serve/api", "serve/scheduler", "text/tokenizer",
+    ]
+    system = "docs/recherche/web-qwen4-et-services.md"
+    paths = []
+    for path in [system, *("src/" + name + ".rs" for name in names)]:
+        output = folder / path
+        output.parent.mkdir(exist_ok=True, parents=True)
+        output.write_bytes(subprocess.check_output(["git", "show", "v0.1.0:" + path]))
+        paths.append(str(output))
+    return ["--shared", paths[0], "--shared-bytes", "7800", "--context", *paths[1:], "--context-bytes", "4900"]
+
+
+def load_sample(folder, args, binary, inputs):
+    journal = folder / "load.jsonl"
+    url = f"http://{ADDRESS[0]}:{ADDRESS[1]}/v1/chat/completions"
+    with server(folder, binary, args.target, args.draft, 16, "--context", "5120"):
+        # E43 measures the sixteen clients after a run with eight on the same server.
+        for clients in ("8", "16"):
+            command = [sys.executable, "-I", "tools/load_test.py", "--url", url,
+                       "--concurrency", clients, "--max-tokens", "300", "--journal", journal, *inputs]
+            with (folder / (clients + ".log")).open("wb") as log:
+                subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=900)
+    result = json.loads(journal.read_text().splitlines()[-1])["result"]
+    if result["agents"] != 16 or result["prompt_tokens"] <= 0 or result["per_turn"][0]["completion_tokens"] <= 0:
+        raise ValueError(f"Incomplete load run in {folder}")
+    return result
+
+
+def compare_load(args):
+    parent = Path("build/bench-ab")
+    parent.mkdir(exist_ok=True, parents=True)
+    folder = Path(tempfile.mkdtemp(prefix="load-", dir=parent))
+    inputs = reference_inputs(folder)
+    print(f"load: paired v0.1.0 corpus in {folder}, original E43 inputs unavailable", flush=True)
+    by_side = {"v1": [], "current": []}
+    sides = [("v1", args.reference), ("current", args.binary)]
+    for index in range(3):
+        for side, binary in (sides if index % 2 == 0 else sides[::-1]):
+            result = load_sample(folder / f"{index}-{side}", args, binary, inputs)
+            by_side[side].append(result)
+            print(f"load: {side} {index+1}: {result['prompt_tokens']} prompt tokens, "
+                  f"{result['per_turn'][0]['completion_tokens']} generated in {result['wall_seconds']} s", flush=True)
+    if len({s["prompt_tokens"] for runs in by_side.values() for s in runs}) != 1:
+        raise ValueError("The servers did not read the same number of prompt tokens")
+    seconds = {side: median(row["wall_seconds"] for row in runs) for side, runs in by_side.items()}
+    limit = 71.57 * 1.03
+    ratio = seconds["current"] / seconds["v1"]
+    summary = {"median_seconds": seconds, "limit_seconds": limit, "current_over_v1": ratio,
+               "fits_time_budget": seconds["current"] <= limit, "within_three_percent_of_v1": ratio <= 1.03}
+    (folder / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print("load:", summary)
+    if not summary["fits_time_budget"] or not summary["within_three_percent_of_v1"]:
+        raise SystemExit("Load time exceeds the budget or V1 by more than 3%")
 
 
 def compare(cases, folders):
@@ -108,7 +178,10 @@ def main():
     parser = argparse.ArgumentParser()
     for flag in ("reference", "binary", "target", "draft"):
         parser.add_argument("--" + flag, required=True)
+    parser.add_argument("--load", action="store_true")
     args = parser.parse_args()
+    if args.load:
+        return compare_load(args)
     cases = json.loads((CORPUS / "corpus.json").read_text())["order"]
     for label, binary in (("v1", args.reference), ("current", args.binary)):
         serve(label, binary, args.target, args.draft, cases)

@@ -40,6 +40,8 @@ enum XtaskCommandSchema {
     Manifests,
     /// Plays the wire corpus against two local servers.
     HttpParity,
+    /// Compare the command-line diagnostics, including V1's exit codes and error reports (G4).
+    CliParity,
     /// Records the scenarios with the release binary and compares each file with V1's recording (G2).
     ParityLive {
         /// The scenarios to run; all seven when none is named.
@@ -60,6 +62,12 @@ enum XtaskCommandSchema {
         /// Runs V1's binary on both sides, to measure the noise of the machine.
         #[arg(long)]
         control: bool,
+        /// Run the paired 16-client workload three times per binary (G8).
+        #[arg(long, conflicts_with = "quick")]
+        load: bool,
+        /// The release binary of the step to compare.
+        #[arg(long,default_value=ParityLiveCommand::BINARY)]
+        binary: String,
     },
     /// Compares the normalized IR of every kernel with `v0.1.0`'s (G7).
     KernelsIr {
@@ -72,12 +80,16 @@ enum XtaskCommandSchema {
 fn main() -> Result<(), CheckError> {
     match XtaskSchema::parse().command {
         XtaskCommandSchema::HttpParity => ParityLiveCommand::http(&Workspace::locate()?),
+        XtaskCommandSchema::CliParity => ParityLiveCommand::cli(&Workspace::locate()?),
         XtaskCommandSchema::Check => CheckCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::Live => LiveCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::Manifests => ManifestsCommand::new(Workspace::locate()?).run(),
         XtaskCommandSchema::ParityLive { scenarios } => ParityLiveCommand::new(Workspace::locate()?, scenarios).run(),
         XtaskCommandSchema::Logits { binary } => LogitsCommand::new(Workspace::locate()?, binary).run(),
-        XtaskCommandSchema::BenchAb { quick, control } => BenchAbCommand::new(Workspace::locate()?, quick, control).run(),
+        XtaskCommandSchema::BenchAb { quick, control, binary, load } => {
+            let cmd = BenchAbCommand::new(Workspace::locate()?, quick, control, binary);
+            if load { cmd.load() } else { cmd.run() }
+        }
         XtaskCommandSchema::KernelsIr { kernels } => KernelsIrCommand::new(Workspace::locate()?, kernels).run(),
     }
 }
