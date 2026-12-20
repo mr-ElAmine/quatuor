@@ -122,10 +122,10 @@ impl<A: GpuInfrastructureInterface> Draft<A> {
     /// frequency.
     pub fn open(file: Box<dyn DraftFileServiceInterface>, engine: &Engine<'_, A>, slots: usize, context: usize, vocab: usize) -> Result<Self> {
         let config = file.config().clone();
-        ensure!(config.embd() == engine.config.embd(), "the draft's rows are {} wide, the target's {}", config.embd(), engine.config.embd());
+        ensure!(config.embd() == engine.target.config.embd(), "the draft's rows are {} wide, the target's {}", config.embd(), engine.target.config.embd());
         let target_file = engine.target_file();
         let types = target_file.vocabulary().types();
-        let vocab_rows = engine.config.vocab();
+        let vocab_rows = engine.target.config.vocab();
         let bound = if vocab == 0 { vocab_rows } else { vocab };
         let head_ids: Vec<u32> = (0..vocab_rows).filter(|&id| id < bound || matches!(types.get(id), Some(3 | 4))).map(|id| id as u32).collect();
         let head_rows = head_ids.len();

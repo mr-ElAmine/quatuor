@@ -6,7 +6,8 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 
-use crate::legacy::engine::{Engine, Heads, MAX_ROWS};
+use crate::domain::decoding::decoding_constants::MAX_ROWS;
+use crate::legacy::engine::{Engine, Heads};
 
 #[derive(Debug, Serialize)]
 pub struct SnapshotPoint {

@@ -1,5 +1,6 @@
 pub mod app_error;
 pub mod clock;
+pub mod decoding;
 pub mod files;
 pub mod gpu;
 pub mod interface;

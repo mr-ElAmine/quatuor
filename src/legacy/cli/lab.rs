@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::legacy::engine::{Engine, VERIFY_ROWS};
+use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
+use crate::legacy::engine::Engine;
 use crate::legacy::gpu::metal;
 use crate::legacy::lab::{column, journal, linear, machine, snapshot};
 use crate::legacy::legacy_shim::LegacyShim;

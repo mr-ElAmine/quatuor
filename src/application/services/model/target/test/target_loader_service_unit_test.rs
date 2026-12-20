@@ -1,5 +1,11 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use crate::application::services::infrastructure::gpu::test::gpu_infrastructure_mock::GpuCall;
+use crate::application::services::infrastructure::gpu::test::gpu_service_fixture;
+use crate::application::services::infrastructure::parallel::test::parallel_mock::MockParallelService;
+use crate::application::services::model::target::target_error_code::TARGET_CONTEXT_INVALID;
+use crate::application::services::model::target::target_error_code::TARGET_THREADS_EXCEEDED;
 use crate::application::services::model::target::target_error_code::TARGET_WEIGHT_MISSING;
 use crate::application::services::model::target::target_loader_service::TargetLoaderService;
 use crate::application::services::model::target::target_weights_types::HcWeights;
@@ -12,6 +18,7 @@ use crate::application::services::model::target_file::test::target_file_manifest
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightHandle;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::gpu::gpu_types::GpuLibrary;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
 use crate::domain::model::model_types::TensorRef;
 
@@ -136,4 +143,30 @@ fn a_missing_indexer_tensor_fails_only_when_the_indexer_reads_it() {
     assert_eq!(code(indexer(3).q_proj().map(drop)), Some(TARGET_WEIGHT_MISSING));
     assert_eq!(code(indexer(39).k_norm().map(drop)), Some(TARGET_WEIGHT_MISSING));
     assert_eq!(code(indexer(3).k_proj().map(drop).and(indexer(3).q_norm().map(drop)).and(indexer(39).q_proj().map(drop))), None);
+}
+
+/// The failure of a load of the manifest's target on a GPU whose kernels allow `max_threads` threads per group, with
+/// the GPU calls before it. The weights service is never reached: its parallel service expects no call.
+fn load_failure(max_threads: u32, context: usize) -> (AppError, Vec<GpuCall>) {
+    let target = TargetFileManifestMock::read();
+    let (mut gpu, calls) = gpu_service_fixture::service(max_threads, None);
+    let weights = WeightsService::new(Arc::new(MockParallelService::new()));
+    let failure = TargetLoaderService::new(&weights).load(&mut gpu, &target, 1, context, Vec::new(), Vec::new(), &mut |_| ()).err().unwrap();
+    (failure, gpu_service_fixture::taken(&calls))
+}
+
+#[test]
+fn a_context_past_the_indexer_budget_and_not_a_multiple_of_its_block_fails_before_the_kernel_checks() {
+    let budget = TargetFileManifestMock::read().config().attn().indexer_top_k();
+    let (failure, calls) = load_failure(256, budget + 1);
+    assert_eq!(failure.code(), TARGET_CONTEXT_INVALID);
+    assert_eq!(calls, Vec::new());
+}
+
+#[test]
+fn a_gpu_that_allows_fewer_threads_than_gdn_step_runs_fails_before_any_buffer() {
+    let (failure, calls) = load_failure(256, 256);
+    assert_eq!(failure.code(), TARGET_THREADS_EXCEEDED);
+    assert_eq!(calls.first(), Some(&GpuCall::Pipeline(GpuLibrary::Production, "gdn_step".to_owned())));
+    assert!(!calls.iter().any(|call| matches!(call, GpuCall::Buffer(_))), "{calls:?}");
 }

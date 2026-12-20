@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, ensure};
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::legacy::engine::{Engine, Heads, VERIFY_ROWS};
+use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
+use crate::legacy::engine::{Engine, Heads};
 use crate::legacy::gpu::metal;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;

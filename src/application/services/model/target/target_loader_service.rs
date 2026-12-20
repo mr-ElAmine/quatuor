@@ -2,6 +2,14 @@ use std::collections::BTreeMap;
 
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
+use crate::application::services::model::linear::linear_service::LinearService;
+use crate::application::services::model::target::target_buffers_types::TargetActivations;
+use crate::application::services::model::target::target_buffers_types::TargetState;
+use crate::application::services::model::target::target_error_code::TARGET_CONTEXT_INVALID;
+use crate::application::services::model::target::target_error_code::TARGET_INDEXER_UNSUPPORTED;
+use crate::application::services::model::target::target_error_code::TARGET_THREADS_EXCEEDED;
+use crate::application::services::model::target::target_error_code::TARGET_VECTOR_OFFSET_INVALID;
+use crate::application::services::model::target::target_model_service::TargetModelService;
 use crate::application::services::model::target::target_weights_constants::ATTN_K;
 use crate::application::services::model::target::target_weights_constants::ATTN_K_NORM;
 use crate::application::services::model::target::target_weights_constants::ATTN_OUTPUT;
@@ -59,13 +67,30 @@ use crate::application::services::model::target_file::validation::tensor_name_sc
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightHandle;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::decoding::decoding_constants::GDN_THREADS;
+use crate::domain::decoding::decoding_constants::MAX_ROWS;
+use crate::domain::decoding::decoding_constants::STAGE_ROWS_EXPERTS;
+use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
+use crate::domain::kernel::kernel_abi_types::ATT_CHUNKS;
+use crate::domain::kernel::kernel_abi_types::GROUP_SLICE;
+use crate::domain::kernel::kernel_abi_types::Group;
+use crate::domain::kernel::kernel_abi_types::IDX_BLOCK;
+use crate::domain::kernel::kernel_abi_types::IDX_DIM;
+use crate::domain::kernel::kernel_abi_types::IDX_HEADS;
+use crate::domain::kernel::kernel_abi_types::IDX_TOP;
+use crate::domain::kernel::kernel_abi_types::PLAN_PAIRS;
+use crate::domain::kernel::kernel_abi_types::Row;
+use crate::domain::kernel::kernel_abi_types::TILE_PAIRS;
+use crate::domain::kernel::kernel_types::Kernel;
+use crate::domain::kernel::kernel_types::ModelKernel;
 use crate::domain::model::model_types::ModelConfig;
 use crate::domain::model::model_types::TensorRef;
 
-/// Loads the target (zone C): its weights go on the GPU through the weights service, then each tensor that V1's engine
-/// names is found once, by the name `TensorName` renders, into the typed tables that the dispatches read.
+/// Loads the target (zone C): V1's eager checks, its weights on the GPU through the weights service and their typed
+/// tables (each tensor that V1's engine names, found once by the name `TensorName` renders), then the buffers that its
+/// blocks read, in the order of V1's `Engine::new`.
 pub struct TargetLoaderService<'a> {
     weights: &'a WeightsService,
 }
@@ -75,9 +100,90 @@ impl<'a> TargetLoaderService<'a> {
         Self { weights }
     }
 
+    /// The target of `target` for `slots` streams of `context` positions each. `taps`: layers whose stream mean the taps
+    /// keep; `captures`: layers whose next layer's block input the captures keep, for the draft. The indexer's shape and
+    /// the threads of three kernels are checked first, as V1 did, with V1's texts.
+    pub fn load<'t, A: GpuInfrastructureInterface>(
+        &self,
+        gpu: &mut GpuService<A>,
+        target: &'t dyn TargetFileServiceInterface,
+        slots: usize,
+        context: usize,
+        taps: Vec<usize>,
+        captures: Vec<usize>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<TargetModelService<'t, A>, AppError> {
+        let config = target.config().clone();
+        // Past the indexer's top_k tokens, QSA attends sparsely (kernels/model.metal, IDX_*).
+        let indexer = context > config.attn().indexer_top_k();
+        if indexer {
+            let at = &config.attn();
+            if at.indexer_heads() != IDX_HEADS || at.indexer_head() != IDX_DIM || at.pool() != IDX_BLOCK || at.indexer_top_k() != IDX_TOP * IDX_BLOCK {
+                return Err(AppError::new(
+                    TARGET_INDEXER_UNSUPPORTED,
+                    format!("the indexer kernels are built for {IDX_HEADS} heads of {IDX_DIM} and {IDX_TOP} blocks of {IDX_BLOCK}"),
+                ));
+            }
+            if !context.is_multiple_of(IDX_BLOCK) {
+                return Err(AppError::new(TARGET_CONTEXT_INVALID, format!("a context past {} positions is a multiple of {IDX_BLOCK}", at.indexer_top_k())));
+            }
+        }
+        for (kernel, threads) in [(ModelKernel::GdnStep, GDN_THREADS), (ModelKernel::QsaPrep, 576), (ModelKernel::Argmax, 1024)] {
+            let max = gpu.max_threads(Kernel::Model(kernel))? as usize;
+            if max < threads {
+                return Err(AppError::new(TARGET_THREADS_EXCEEDED, format!("{kernel} runs {threads} threads per group, the GPU allows {max}")));
+            }
+        }
+        let settled = gpu.settle(None)?;
+        let weights = self.load_weights(gpu, &settled, target, progress)?;
+        let mut kind_index = Vec::with_capacity(config.layers());
+        let (mut gdn_layers, mut qsa_layers) = (0, 0);
+        for &recurrent in config.recurrent() {
+            let counter = if recurrent { &mut gdn_layers } else { &mut qsa_layers };
+            kind_index.push(*counter);
+            *counter += 1;
+        }
+        let mut offsets = Vec::with_capacity(2 * gdn_layers);
+        for il in 0..config.layers() {
+            if let MixerWeights::Gdn(gdn) = weights.layer(il).mixer() {
+                for vector in [gdn.dt_bias(), gdn.a()] {
+                    let offset = match u32::try_from(vector.offset() / 4) {
+                        Ok(offset) => offset,
+                        Err(error) => return Err(AppError::new(TARGET_VECTOR_OFFSET_INVALID, error.to_string())),
+                    };
+                    offsets.push(offset);
+                }
+            }
+        }
+        let gdn_vectors = gpu.buffer_from(&offsets)?;
+        let state = Self::state(gpu, &config, slots, context, indexer, (gdn_layers, qsa_layers))?;
+        let a = Self::activations(gpu, &config, context, indexer, gdn_layers, &captures, &taps)?;
+        let rope = Self::rope(gpu, &config, context)?;
+        Ok(TargetModelService {
+            target_file: target,
+            config,
+            weights,
+            slots,
+            context,
+            indexer,
+            kind_index,
+            gdn_vectors,
+            gdn_layers,
+            qsa_layers,
+            state,
+            a,
+            rope,
+            taps,
+            captures,
+            half_experts: false,
+            linear: LinearService::new(false),
+            tile_rows: STAGE_ROWS_EXPERTS,
+        })
+    }
+
     /// Puts the tensors of `target` on the GPU and builds their tables. A tensor that a table needs and the file lacks
     /// fails here, with V1's text, where V1 failed at its first dispatch.
-    pub fn load<A: GpuInfrastructureInterface>(
+    fn load_weights<A: GpuInfrastructureInterface>(
         &self,
         gpu: &GpuService<A>,
         settled: &GpuSettled,
@@ -87,6 +193,121 @@ impl<'a> TargetLoaderService<'a> {
         let (codes, scales, vectors, handles) = self.weights.load(gpu, settled, &WeightsService::target_sources(target), progress)?.into_parts();
         let (layers, head) = Self::tables(target.config(), target.tensors(), &handles)?;
         Ok(TargetWeights::new(codes, scales, vectors, layers, head))
+    }
+
+    /// The recurrent states and KV caches of `slots` slots of `context` positions, for `(GDN layers, QSA layers)`.
+    fn state<A: GpuInfrastructureInterface>(
+        gpu: &GpuService<A>,
+        config: &ModelConfig,
+        slots: usize,
+        context: usize,
+        indexer: bool,
+        (gdn_layers, qsa_layers): (usize, usize),
+    ) -> Result<TargetState<A>, AppError> {
+        let g = &config.gdn();
+        let at = &config.attn();
+        let width = config.streams() * config.embd();
+        Ok(TargetState {
+            conv: gpu.floats(slots * gdn_layers * (g.conv_kernel() - 1) * g.conv_dim())?,
+            // In half: the recurrent rule runs in float, and the state is read and written once
+            // per cycle.
+            ssm: gpu.buffer(slots * gdn_layers * g.value_heads() * g.head() * g.head() * 2)?,
+            keys: gpu.buffer(slots * qsa_layers * context * at.kv_heads() * at.head() * 2)?,
+            values: gpu.buffer(slots * qsa_layers * context * at.kv_heads() * at.head() * 2)?,
+            index_keys: gpu.buffer(if indexer { slots * qsa_layers * context * IDX_DIM * 2 } else { 16 })?,
+            index_blocks: gpu.buffer(if indexer { slots * qsa_layers * context / IDX_BLOCK * IDX_DIM * 2 } else { 16 })?,
+            ple: gpu.floats(slots * (config.ple().conv_kernel() - 1) * config.ple().ngram() * width)?,
+        })
+    }
+
+    /// The activations of a cycle, sized for `MAX_ROWS` rows (the logits for `VERIFY_ROWS`).
+    fn activations<A: GpuInfrastructureInterface>(
+        gpu: &GpuService<A>,
+        config: &ModelConfig,
+        context: usize,
+        indexer: bool,
+        gdn_layers: usize,
+        captures: &[usize],
+        taps: &[usize],
+    ) -> Result<TargetActivations<A>, AppError> {
+        let g = &config.gdn();
+        let at = &config.attn();
+        let width = config.streams() * config.embd();
+        let taps_per_row = taps.len().max(1);
+        let r = MAX_ROWS;
+        let e = config.embd();
+        let gdn_rows = (gdn_layers * VERIFY_ROWS).max(MAX_ROWS);
+        Ok(TargetActivations {
+            res: gpu.floats(r * width)?,
+            xn: gpu.floats(r * width)?,
+            lo: gpu.floats(r * (config.hc_rank() + config.streams()))?,
+            act: gpu.floats(r * config.hc_rank())?,
+            gate: gpu.floats(r * width)?,
+            mixed: gpu.floats(r * e)?,
+            mixed_h: gpu.buffer(r * e * 2)?,
+            out: gpu.floats(r * e)?,
+            qkvz: gpu.floats(gdn_rows * (g.conv_dim() + g.value_dim()))?,
+            ba: gpu.floats(gdn_rows * 2 * g.value_heads())?,
+            co: gpu.floats(gdn_rows * g.conv_dim())?,
+            ple_stash: gpu.floats(r * width)?,
+            captures: gpu.floats(r * captures.len().max(1) * e)?,
+            gdn_gd: gpu.floats(r * 2 * g.value_heads())?,
+            gdn_qk: gpu.floats(r * g.key_heads())?,
+            gdn_y: gpu.floats(r * g.value_dim())?,
+            qg: gpu.floats(r * 2 * at.heads() * at.head())?,
+            kx: gpu.floats(r * at.kv_heads() * at.head())?,
+            vx: gpu.floats(r * at.kv_heads() * at.head())?,
+            queries: gpu.floats(r * at.heads() * at.head())?,
+            attn: gpu.floats(r * at.heads() * at.head())?,
+            attn_part: gpu.floats(r * at.heads() * ATT_CHUNKS * at.head())?,
+            attn_ml: gpu.floats(r * at.heads() * ATT_CHUNKS * 2)?,
+            index_qraw: gpu.floats(if indexer { r * IDX_HEADS * IDX_DIM } else { 4 })?,
+            index_kraw: gpu.floats(if indexer { r * IDX_DIM } else { 4 })?,
+            index_q: gpu.buffer(if indexer { r * IDX_HEADS * IDX_DIM * 2 } else { 16 })?,
+            index_scores: gpu.floats(if indexer { r * context / IDX_BLOCK } else { 4 })?,
+            index_lists: gpu.buffer(if indexer { r * IDX_TOP * 4 } else { 16 })?,
+            router: gpu.floats(r * config.moe().experts())?,
+            route: gpu.floats(config.layers() * r * config.moe().used() * 2)?,
+            head_rows: gpu.buffer(VERIFY_ROWS * 4)?,
+            head_in: gpu.floats(VERIFY_ROWS * e)?,
+            shared_gate: gpu.floats(r)?,
+            experts: gpu.floats(r * config.moe().used() * config.moe().ffn())?,
+            experts_h: gpu.buffer(r * config.moe().used() * config.moe().ffn() * 2)?,
+            moe: gpu.floats(r * e)?,
+            shared_h: gpu.floats(r * config.moe().shared_ffn())?,
+            shared_u: gpu.floats(r * config.moe().shared_ffn())?,
+            plan: gpu.floats(PLAN_PAIRS + r * config.moe().used())?,
+            group_counts: gpu.floats((r * config.moe().used()).div_ceil(GROUP_SLICE) * config.moe().experts())?,
+            group_base: gpu.floats((r * config.moe().used()).div_ceil(GROUP_SLICE) * config.moe().experts())?,
+            group_ranks: gpu.floats(r * config.moe().used())?,
+            group_tiles: gpu.floats(1 + r * config.moe().used() / TILE_PAIRS + config.moe().experts())?,
+            parts: gpu.floats(r * config.moe().used() * e)?,
+            shared: gpu.floats(r * e)?,
+            emb: gpu.floats(r * e)?,
+            ple_key: gpu.floats(r * width)?,
+            ple_value: gpu.floats(r * e)?,
+            logits: gpu.floats(VERIFY_ROWS * config.vocab())?,
+            tokens: gpu.floats(VERIFY_ROWS)?,
+            rows: gpu.buffer(r * size_of::<Row>())?,
+            groups: gpu.buffer(r * size_of::<Group>())?,
+            taps: gpu.floats(r * taps_per_row * e)?,
+            none: gpu.buffer(16)?,
+        })
+    }
+
+    /// The rope table of `context` positions: the cosine and sine of each position's angle for each rotated pair.
+    fn rope<A: GpuInfrastructureInterface>(gpu: &GpuService<A>, config: &ModelConfig, context: usize) -> Result<A::Buffer, AppError> {
+        let at = &config.attn();
+        let half = at.rope_dims() / 2;
+        let mut table = Vec::with_capacity(context * half * 2);
+        for pos in 0..context {
+            for i in 0..half {
+                let theta = pos as f64 * at.rope_base().powf(-2.0 * i as f64 / at.rope_dims() as f64);
+                let (sin, cos) = theta.sin_cos();
+                table.extend_from_slice(&[cos as f32, sin as f32]);
+            }
+        }
+        gpu.buffer_from(&table)
     }
 
     /// The tables of the `layers` layers and of the head, from `tensors` and their handles `handles`, in the same order.
