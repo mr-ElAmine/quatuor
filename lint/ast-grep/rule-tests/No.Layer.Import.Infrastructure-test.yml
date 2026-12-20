@@ -3,7 +3,7 @@ valid:
   - |
     use crate::domain::app_error::error_code_types::ErrorCode;
   - |
-    use crate::infrastructure::gguf::binrw::binrw_error_code::BINRW_HEADER_INVALID;
+    use crate::infrastructure::gguf::gguf_error_code;
 invalid:
   - |
     use crate::application::application_error_code::APPLICATION_CODES;
@@ -53,7 +53,7 @@ valid:
   - |
     use crate::domain::interface::infrastructure::gguf_infrastructure_interface::Port;
   - |
-    use crate::infrastructure::gguf::binrw::binrw_error_code::CODE;
+    use crate::infrastructure::gguf::gguf_error_code::GGUF_FORMAT_INVALID;
   - |
     use crate::domain::model::x_types::X;
 invalid:
