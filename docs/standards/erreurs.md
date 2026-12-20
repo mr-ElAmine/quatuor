@@ -141,8 +141,7 @@ Les chemins partent de `src/`. `services/` et `usecases/` sont dans `application
 | `services/model/target_file/target_file_error_code.rs` | `TARGET_FILE_TENSOR_INVALID`, `TARGET_FILE_TENSOR_MISSING`, `TARGET_FILE_VOCABULARY_INVALID` |
 | `services/model/draft_file/draft_file_error_code.rs` | `DRAFT_FILE_CONFIG_INVALID`, `DRAFT_FILE_TENSOR_INVALID` |
 | `services/model/weights/weights_error_code.rs` | `WEIGHTS_TENSOR_MISSING`, `WEIGHTS_TYPE_UNSUPPORTED`, `WEIGHTS_SHAPE_INVALID` |
-| `services/model/linear/linear_error_code.rs` | `LINEAR_FORMAT_UNSUPPORTED` |
-| `services/model/target/target_error_code.rs` | `TARGET_ROWS_INVALID`, `TARGET_SLOT_INVALID`, `TARGET_CONTEXT_EXCEEDED` |
+| `services/model/target/target_error_code.rs` | `TARGET_WEIGHT_MISSING`, `TARGET_ROWS_INVALID`, `TARGET_SLOT_INVALID`, `TARGET_CONTEXT_EXCEEDED` |
 | `services/model/draft/draft_error_code.rs` | `DRAFT_ROWS_INVALID` |
 | `services/model/reference/reference_error_code.rs` | `REFERENCE_INPUT_INVALID` |
 | `services/serving/queue/queue_error_code.rs` | `QUEUE_CLOSED`, `QUEUE_DROPPED` |
@@ -202,11 +201,12 @@ Un prompt trop long n'est pas une `AppError`. Le scheduler envoie le texte de V1
 
 ## Les écarts acceptés
 
-Ces écarts avec V1 viennent de S7, les outils de fichiers et les services de modèle. Seul un fichier de modèle malformé, ou un modèle à plusieurs défauts, les atteint. Aucune référence ne les couvre.
+Ces écarts avec V1 viennent de S7 (les outils de fichiers et les services de modèle) et de S10 (les tables de poids de la cible). Seul un fichier de modèle malformé, ou un modèle à plusieurs défauts, les atteint. Aucune référence ne les couvre.
 
 - Un fichier safetensors malformé donne `invalid safetensors header`, avec le message du crate comme cause. V1 écrivait `file too short`, `header runs past the end of the file`, `tensor {name} runs past the end of the file` ou `tensor {name} has a wrong byte count`. Raison : le crate valide le fichier avant toute lecture, et l'adaptateur convertit son échec par `or_fail` ([outils.md](outils.md)). Sur un fichier valide, les textes restent ceux de V1.
 - Le `config.json` du brouillon se lit par serde (`DraftConfigSchema`). Un JSON invalide donne `invalid draft config {path}`, avec le texte de serde comme cause ; V1 écrivait le texte de serde seul. Une clé d'un mauvais type JSON échoue dans serde, et non plus par `no {key} in the draft config`. Un numéro de couche cible non entier échoue, au lieu d'être sauté.
 - L'ordre des erreurs change sur un modèle à plusieurs défauts. La cible lit sa configuration et son vocabulaire à l'ouverture : `inspect` et `tokenize` échouent sur une configuration `qwen4exp` ou un vocabulaire cassés, là où V1 affichait. `run` vérifie la configuration avant le modèle et le prédécoupage du tokenizer, et avant le prompt. Le fichier safetensors du brouillon se projette avec sa configuration, avant le chargement des poids de la cible.
+- Un tenseur de la cible que V1 charge, et que le fichier n'a pas, échoue au chargement par `TARGET_WEIGHT_MISSING`, avec le texte de V1 : `no matrix {name} on the GPU` ou `no vector {name} on the GPU`. V1 échouait au premier dispatch qui le lisait, après le chargement. Raison : `TargetLoaderService` construit les tables typées une seule fois, au chargement ([chemin-chaud.md](chemin-chaud.md#les-poids)). Les tenseurs de l'indexeur QSA gardent le moment et le texte de V1 : ils restent des `Option`, lues seulement quand l'indexeur tourne.
 - Un nouveau texte remplace une panique ou une division par zéro de V1 : `more MTP layers than blocks`, `one PLE table size per head, none empty`, `no data section starts at a multiple of 0`, `tensor {name} lies in no shard`, et les contrôles de taille de `repack`, de `dequantize` et des lignes.
 
 ## La frontière avec `src/legacy/`

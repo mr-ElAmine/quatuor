@@ -20,9 +20,13 @@ use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCo
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
 use crate::application::services::model::linear::linear_service::LinearService;
 use crate::application::services::model::linear::linear_types::LinearMatrix;
-use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
+use crate::application::services::model::target::target_loader_service::TargetLoaderService;
+use crate::application::services::model::target::target_weights_types::{
+    FfnWeights, GdnWeights, HcWeights, MixerWeights, PleWeights, QsaWeights, TargetMatrix, TargetVector, TargetWeights,
+};
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightMatrix;
+use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
@@ -31,7 +35,7 @@ use crate::domain::kernel::kernel_abi_types::{
     ATT_CHUNKS, ColumnParams, GROUP_SLICE, Group, IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, PLAN_PAIRS, Row, Step, TILE_PAIRS,
 };
 use crate::domain::kernel::label_types::Label;
-use crate::domain::model::model_types::{ModelConfig, TensorRef};
+use crate::domain::model::model_types::ModelConfig;
 use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::gpu::KernelNames;
@@ -212,7 +216,7 @@ pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> 
     pub config: ModelConfig,
     /// The PLE table rows of each row of a cycle, `config.ple().heads()` per row, reserved at load.
     ple_rows: Vec<usize>,
-    weights: Weights<A>,
+    weights: TargetWeights<A>,
     slots: usize,
     context: usize,
     /// The tokens of each slot's stream so far.
@@ -338,8 +342,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             ensure!(max >= threads, "{kernel} runs {threads} threads per group, the GPU allows {max}");
         }
         let settled = gpu.settle(None).legacy()?;
-        let tensor_names: Vec<&str> = target_file.tensors().iter().map(TensorRef::name).collect();
-        let weights = Weights::load(weights_service, &gpu, &settled, &tensor_names, &WeightsService::target_sources(target_file), &mut progress)?;
+        let weights = TargetLoaderService::new(weights_service).load(&gpu, &settled, target_file, &mut progress).legacy()?;
         let mut kind_index = Vec::with_capacity(config.layers());
         let (mut gdn_layers, mut qsa_layers) = (0, 0);
         for &recurrent in config.recurrent() {
@@ -348,9 +351,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             *counter += 1;
         }
         let mut offsets = Vec::with_capacity(2 * gdn_layers);
-        for il in (0..config.layers()).filter(|&il| config.recurrent()[il]) {
-            for tail in ["ssm_dt.bias", "ssm_a"] {
-                offsets.push(u32::try_from(weights.vector(&TensorName::render_tail(il, tail))? / 4)?);
+        for il in 0..config.layers() {
+            if let MixerWeights::Gdn(gdn) = weights.layer(il).mixer() {
+                for vector in [gdn.dt_bias(), gdn.a()] {
+                    offsets.push(u32::try_from(vector.offset() / 4)?);
+                }
             }
         }
         let gdn_vectors = gpu.buffer_from(&offsets).legacy()?;
@@ -584,13 +589,17 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     pub fn check_indexer(&self, slot: usize, positions: usize, rows: &[usize]) -> Result<IndexerCheck> {
         ensure!(self.indexer, "the indexer runs past {} positions", self.config.attn().indexer_top_k());
         let (dim, heads, layer) = (IDX_DIM, IDX_HEADS, self.qsa_layers - 1);
-        let il = (0..self.config.layers()).filter(|&il| !self.config.recurrent()[il]).last().context("a QSA layer")?;
-        let vectors = self.gpu.borrow().read::<f32>(&self.weights.vectors, &self.settled);
-        let vector = |part: &str| -> Result<&[f32]> {
-            let at = self.weights.vector(&TensorName::render(il, part))? / 4;
+        let qsa = |il| match self.weights.layer(il).mixer() {
+            MixerWeights::Qsa(qsa) => Some(qsa),
+            MixerWeights::Gdn(_) => None,
+        };
+        let indexer = (0..self.config.layers()).filter_map(qsa).last().context("a QSA layer")?.indexer();
+        let vectors = self.gpu.borrow().read::<f32>(self.weights.vectors(), &self.settled);
+        let vector = |found: Result<TargetVector, AppError>| -> Result<&[f32]> {
+            let at = found.legacy()?.offset() / 4;
             Ok(&vectors[at..at + dim])
         };
-        let (q_norm, k_norm) = (vector("indexer.q_norm")?, vector("indexer.k_norm")?);
+        let (q_norm, k_norm) = (vector(indexer.q_norm())?, vector(indexer.k_norm())?);
         let rope = self.gpu.borrow().read::<f32>(&self.rope, &self.settled);
         let bf = |x: f32| half::bf16::from_f32(x).to_bits();
         let widen = |h: u16| half::bf16::from_bits(h).to_f32();
@@ -791,12 +800,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 // The GPU starts on the first layers while the next ones are encoded.
                 self.gpu.get_mut().send(&mut cmd).legacy()?;
             }
-            if il == self.config.ple().layer() {
-                self.ple(&mut cmd, il, n, groups.len(), verify)?;
+            let layer = self.weights.layer(il);
+            if let Some(ple) = layer.ple() {
+                self.ple(&mut cmd, ple, n, groups.len(), verify)?;
             }
-            let p = format!("blk.{il}.");
-            let attn_down = format!("{p}hc_attn_down_inject.weight");
-            self.hc_mix(&mut cmd, &format!("{p}hc_attn_norm.weight"), &attn_down, &format!("{p}hc_attn_up.weight"), n)?;
+            self.hc_mix(&mut cmd, layer.hc_attn(), n)?;
             if let Some(k) = self.captures.iter().position(|&id| id + 1 == il) {
                 let step = Step { width: self.captures.len() as u32, layer: k as u32, ..Step::default() };
                 self.dispatch(
@@ -807,16 +815,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                     Launch::new([self.config.embd() / 256, n, 1], [256, 1, 1], 0),
                 )?;
             }
-            if self.config.recurrent()[il] {
-                self.gdn(&mut cmd, il, n, groups.len(), verify)?;
-            } else {
-                self.qsa(&mut cmd, il, n, blocks)?;
+            match layer.mixer() {
+                MixerWeights::Gdn(gdn) => self.gdn(&mut cmd, il, gdn, n, groups.len(), verify)?,
+                MixerWeights::Qsa(qsa) => self.qsa(&mut cmd, il, qsa, n, blocks)?,
             }
-            self.combine(&mut cmd, &attn_down, false, n)?;
-            let ffn_down = format!("{p}hc_ffn_down_inject.weight");
-            self.hc_mix(&mut cmd, &format!("{p}hc_ffn_norm.weight"), &ffn_down, &format!("{p}hc_ffn_up.weight"), n)?;
-            self.ffn(&mut cmd, il, n)?;
-            self.combine(&mut cmd, &ffn_down, true, n)?;
+            self.combine(&mut cmd, layer.hc_attn(), false, n)?;
+            self.hc_mix(&mut cmd, layer.hc_ffn(), n)?;
+            self.ffn(&mut cmd, il, layer.ffn(), n)?;
+            self.combine(&mut cmd, layer.hc_ffn(), true, n)?;
             if let Some(k) = self.taps.iter().position(|&l| l == il) {
                 let step = Step { width: self.taps.len() as u32, layer: k as u32, ..Step::default() };
                 self.dispatch(
@@ -828,10 +834,10 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 )?;
             }
         }
-        self.hc_mix(&mut cmd, "output_hc_norm.weight", "output_hc_down.weight", "output_hc_up.weight", n)?;
+        self.hc_mix(&mut cmd, self.weights.head().hc(), n)?;
         let headed = match heads {
             Heads::Every => {
-                self.linear(&mut cmd, "output.weight", &self.a.mixed, &self.a.logits, n)?;
+                self.linear(&mut cmd, self.weights.head().output(), &self.a.mixed, &self.a.logits, n)?;
                 n
             }
             Heads::Last => {
@@ -840,7 +846,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 let binds = [(&self.a.mixed).into(), (&self.a.head_in).into(), (&self.a.head_rows).into()];
                 let launch = Launch::new([self.config.embd() / 256, last.len(), 1], [256, 1, 1], 0);
                 self.dispatch(&mut cmd, "gather_rows", &binds, Step::default(), launch)?;
-                self.linear(&mut cmd, "output.weight", &self.a.head_in, &self.a.logits, last.len())?;
+                self.linear(&mut cmd, self.weights.head().output(), &self.a.head_in, &self.a.logits, last.len())?;
                 last.len()
             }
         };
@@ -980,10 +986,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         }
     }
 
-    fn vector(&self, name: &str) -> Result<Bind<'_, A::Buffer>> {
-        Ok(Bind::new(&self.weights.vectors, self.weights.vector(name)?))
-    }
-
     pub(crate) fn gpu(&self) -> &RefCell<GpuService<A>> {
         &self.gpu
     }
@@ -996,24 +998,27 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.weights_service
     }
 
-    fn codes(&self, m: &WeightMatrix) -> (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) {
-        (Bind::new(&self.weights.codes, m.codes_offset()), Bind::new(&self.weights.meta, m.scales_offset()))
-    }
-
     /// The token embedding row of `token`, in f32.
     pub(crate) fn embedding(&self, token: u32, out: &mut [f32]) -> Result<()> {
         self.target_file.embedding_row(token, out).legacy()
     }
 
-    /// `y = x W^T` for the `n` rows of `x`, `W` the trunk's or the head's matrix `name`.
-    fn linear<'b>(&self, cmd: &mut GpuCommands<A>, name: &str, x: impl Into<Bind<'b, A::Buffer>>, y: impl Into<Bind<'b, A::Buffer>>, n: usize) -> Result<()>
+    /// `y = x W^T` for the `n` rows of `x`, `W` a matrix of the trunk's or the head's tables.
+    fn linear<'b>(
+        &self,
+        cmd: &mut GpuCommands<A>,
+        matrix: TargetMatrix,
+        x: impl Into<Bind<'b, A::Buffer>>,
+        y: impl Into<Bind<'b, A::Buffer>>,
+        n: usize,
+    ) -> Result<()>
     where
         A::Buffer: 'b,
     {
-        self.linear_with(cmd, &self.weights, name, x, y, n)
+        self.linear.encode(&mut self.gpu.borrow_mut(), cmd, self.weights.linear(matrix), x.into(), y.into(), n, &self.a.none).legacy()
     }
 
-    /// `y = x W^T` for the `n` rows of `x`, `W` the matrix `name` of `weights`, through the linear service.
+    /// `y = x W^T` for the `n` rows of `x`, `W` the matrix `name` of the draft's `weights`, through the linear service.
     pub(crate) fn linear_with<'b>(
         &self,
         cmd: &mut GpuCommands<A>,
@@ -1031,26 +1036,27 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     }
 
     /// The hyper-connection mixer: the block input `mixed` and, in `lo`, the inject weights.
-    fn hc_mix(&self, cmd: &mut GpuCommands<A>, norm: &str, down: &str, up: &str, n: usize) -> Result<()> {
+    fn hc_mix(&self, cmd: &mut GpuCommands<A>, hc: &HcWeights, n: usize) -> Result<()> {
         let a = &self.a;
         let c = &self.config;
         let step = Step { eps: c.eps(), ..Step::default() };
-        self.dispatch(cmd, "hc_norm", &[(&a.res).into(), self.vector(norm)?, (&a.xn).into()], step, Launch::new([c.streams(), n, 1], [256, 1, 1], 0))?;
-        self.linear(cmd, down, &a.xn, &a.lo, n)?;
-        let d = self.weights.matrix(down)?;
+        let binds = [(&a.res).into(), self.weights.vector(hc.norm()), (&a.xn).into()];
+        self.dispatch(cmd, "hc_norm", &binds, step, Launch::new([c.streams(), n, 1], [256, 1, 1], 0))?;
+        self.linear(cmd, hc.down(), &a.xn, &a.lo, n)?;
+        let d = hc.down().matrix();
         let scale = 1.0 / c.streams() as f32;
         let step = Step { width: d.rows() as u32, rank: c.hc_rank() as u32, scale, ..Step::default() };
         self.dispatch(cmd, "hc_act", &[(&a.lo).into(), (&a.act).into()], step, Launch::linear(n, c.hc_rank()))?;
-        self.linear(cmd, up, &a.act, &a.gate, n)?;
+        self.linear(cmd, hc.up(), &a.act, &a.gate, n)?;
         let binds = [(&a.xn).into(), (&a.gate).into(), (&a.mixed).into(), (&a.mixed_h).into()];
         self.dispatch(cmd, "hc_mix", &binds, step, Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0))
     }
 
-    /// Adds the block output to the streams, with the inject weights of the mixer `down`.
-    fn combine(&self, cmd: &mut GpuCommands<A>, down: &str, ffn: bool, n: usize) -> Result<()> {
+    /// Adds the block output to the streams, with the inject weights of the mixer `hc`.
+    fn combine(&self, cmd: &mut GpuCommands<A>, hc: &HcWeights, ffn: bool, n: usize) -> Result<()> {
         let a = &self.a;
         let c = &self.config;
-        let d = self.weights.matrix(down)?;
+        let d = hc.down().matrix();
         let step = Step { width: d.rows() as u32, rank: c.hc_rank() as u32, scale: 1.0 / c.streams() as f32, ..Step::default() };
         let (kernel, out) = if ffn { ("hc_combine_shared", &a.moe) } else { ("hc_combine", &a.out) };
         let binds = [(&a.res).into(), out.into(), (&a.lo).into(), (&a.shared).into(), (&a.shared_gate).into()];
@@ -1066,28 +1072,27 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         (rows * (g.conv_dim() + g.value_dim()), rows * 2 * g.value_heads(), rows * g.conv_dim())
     }
 
-    fn gdn(&self, cmd: &mut GpuCommands<A>, il: usize, n: usize, groups: usize, verify: u32) -> Result<()> {
+    fn gdn(&self, cmd: &mut GpuCommands<A>, il: usize, gdn: &GdnWeights, n: usize, groups: usize, verify: u32) -> Result<()> {
         let a = &self.a;
-        let p = format!("blk.{il}.");
         let k = self.kind_index[il];
         let (at_qkvz, at_ba, at_co) = self.gdn_rows(k, verify);
         let (qkvz, ba, co) = (Bind::new(&a.qkvz, at_qkvz), Bind::new(&a.ba, at_ba), Bind::new(&a.co, at_co));
-        self.linear(cmd, &format!("{p}attn_qkv_gate.weight"), &a.mixed, qkvz, n)?;
+        self.linear(cmd, gdn.qkv_gate(), &a.mixed, qkvz, n)?;
         cmd.overlap();
-        self.linear(cmd, &format!("{p}ssm_beta_alpha.weight"), &a.mixed, ba, n)?;
+        self.linear(cmd, gdn.beta_alpha(), &a.mixed, ba, n)?;
         let g = &self.config.gdn();
         let step =
             Step { layer: k as u32, layers: self.gdn_layers as u32, eps: self.config.eps(), scale: 1.0 / (g.head() as f32).sqrt(), verify, ..Step::default() };
-        let binds = [qkvz, self.vector(&format!("{p}ssm_conv1d.weight"))?, (&self.state.conv).into(), co, (&a.groups).into()];
+        let binds = [qkvz, self.weights.vector(gdn.conv()), (&self.state.conv).into(), co, (&a.groups).into()];
         self.dispatch(cmd, "gdn_conv", &binds, step, Launch::new([g.conv_dim() / 256, groups, 1], [256, 1, 1], 0))?;
         let (gd, qk) = ((&a.gdn_gd).into(), (&a.gdn_qk).into());
-        let binds = [co, ba, self.vector(&format!("{p}ssm_dt.bias"))?, self.vector(&format!("{p}ssm_a"))?, gd, qk];
+        let binds = [co, ba, self.weights.vector(gdn.dt_bias()), self.weights.vector(gdn.a()), gd, qk];
         self.dispatch(cmd, "gdn_prep", &binds, step, Launch::linear(n, 32 * g.key_heads()))?;
         let binds = [co, gd, qk, (&self.state.ssm).into(), (&a.gdn_y).into(), (&a.groups).into()];
         self.dispatch(cmd, "gdn_step", &binds, step, Launch::new([g.value_heads(), groups, 1], [GDN_THREADS, 1, 1], 0))?;
-        let binds = [qkvz, self.vector(&format!("{p}ssm_norm.weight"))?, (&a.gdn_y).into()];
+        let binds = [qkvz, self.weights.vector(gdn.norm()), (&a.gdn_y).into()];
         self.dispatch(cmd, "gdn_gate", &binds, step, Launch::new([n, g.value_heads(), 1], [32, 1, 1], 0))?;
-        self.linear(cmd, &format!("{p}ssm_out.weight"), &a.gdn_y, &a.out, n)
+        self.linear(cmd, gdn.out(), &a.gdn_y, &a.out, n)
     }
 
     /// Keeps the first `count` rows of each slot `(slot, count)` of the last cycle, which
@@ -1118,7 +1123,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let step = Step { width: VERIFY_ROWS as u32, layers: self.gdn_layers as u32, eps: c.eps(), ..Step::default() };
         let binds = [(&a.qkvz).into(), (&self.state.conv).into(), (&a.groups).into()];
         self.dispatch(&mut cmd, "gdn_conv_commit", &binds, step, Launch::new([g.conv_dim() / 256, groups.len(), self.gdn_layers], [256, 1, 1], 0))?;
-        let binds = [(&a.co).into(), (&a.ba).into(), (&self.weights.vectors).into(), (&self.gdn_vectors).into(), (&self.state.ssm).into(), (&a.groups).into()];
+        let binds = [(&a.co).into(), (&a.ba).into(), self.weights.vectors().into(), (&self.gdn_vectors).into(), (&self.state.ssm).into(), (&a.groups).into()];
         let launch = Launch::new([g.value_heads(), groups.len(), self.gdn_layers], [GDN_THREADS, 1, 1], 0);
         self.dispatch(&mut cmd, "gdn_replay", &binds, step, launch)?;
         let binds = [(&self.state.ple).into(), (&a.ple_stash).into(), (&a.groups).into()];
@@ -1135,19 +1140,18 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     }
 
     /// A QSA layer on `n` rows, whose rows have at most `blocks` complete blocks.
-    fn qsa(&self, cmd: &mut GpuCommands<A>, il: usize, n: usize, blocks: usize) -> Result<()> {
+    fn qsa(&self, cmd: &mut GpuCommands<A>, il: usize, qsa: &QsaWeights, n: usize, blocks: usize) -> Result<()> {
         let a = &self.a;
-        let p = format!("blk.{il}.");
-        self.linear(cmd, &format!("{p}attn_q.weight"), &a.mixed, &a.qg, n)?;
+        self.linear(cmd, qsa.q(), &a.mixed, &a.qg, n)?;
         cmd.overlap();
-        self.linear(cmd, &format!("{p}attn_k.weight"), &a.mixed, &a.kx, n)?;
+        self.linear(cmd, qsa.k(), &a.mixed, &a.kx, n)?;
         cmd.overlap();
-        self.linear(cmd, &format!("{p}attn_v.weight"), &a.mixed, &a.vx, n)?;
+        self.linear(cmd, qsa.v(), &a.mixed, &a.vx, n)?;
         if self.indexer {
             cmd.overlap();
-            self.linear(cmd, &format!("{p}indexer.q_proj.weight"), &a.mixed, &a.index_qraw, n)?;
+            self.linear(cmd, qsa.indexer().q_proj().legacy()?, &a.mixed, &a.index_qraw, n)?;
             cmd.overlap();
-            self.linear(cmd, &format!("{p}indexer.k_proj.weight"), &a.mixed, &a.index_kraw, n)?;
+            self.linear(cmd, qsa.indexer().k_proj().legacy()?, &a.mixed, &a.index_kraw, n)?;
         }
         let at = &self.config.attn();
         let step = Step {
@@ -1162,8 +1166,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             (&a.qg).into(),
             (&a.kx).into(),
             (&a.vx).into(),
-            self.vector(&format!("{p}attn_q_norm.weight"))?,
-            self.vector(&format!("{p}attn_k_norm.weight"))?,
+            self.weights.vector(qsa.q_norm()),
+            self.weights.vector(qsa.k_norm()),
             (&self.rope).into(),
             (&a.queries).into(),
             (&self.state.keys).into(),
@@ -1175,7 +1179,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             let binds = [
                 (&a.index_qraw).into(),
                 (&a.index_kraw).into(),
-                self.vector(&format!("{p}indexer.q_norm.weight"))?,
+                self.weights.vector(qsa.indexer().q_norm().legacy()?),
                 (&self.rope).into(),
                 (&a.index_q).into(),
                 (&self.state.index_keys).into(),
@@ -1184,7 +1188,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             self.dispatch(cmd, "qsa_index_prep", &binds, step, Launch::linear(n, 32 * (IDX_HEADS + 1)))?;
             let binds = [
                 (&self.state.index_keys).into(),
-                self.vector(&format!("{p}indexer.k_norm.weight"))?,
+                self.weights.vector(qsa.indexer().k_norm().legacy()?),
                 (&self.rope).into(),
                 (&self.state.index_blocks).into(),
                 (&a.rows).into(),
@@ -1219,19 +1223,18 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             let binds = [(&a.attn_part).into(), (&a.attn_ml).into(), (&a.qg).into(), (&a.attn).into()];
             self.dispatch(cmd, "qsa_combine", &binds, step, Launch::new([at.heads(), n, 1], [32, 1, 1], 0))?;
         }
-        self.linear(cmd, &format!("{p}attn_output.weight"), &a.attn, &a.out, n)
+        self.linear(cmd, qsa.output(), &a.attn, &a.out, n)
     }
 
-    fn ffn(&self, cmd: &mut GpuCommands<A>, il: usize, n: usize) -> Result<()> {
+    fn ffn(&self, cmd: &mut GpuCommands<A>, il: usize, ffn: &FfnWeights, n: usize) -> Result<()> {
         let a = &self.a;
-        let p = format!("blk.{il}.");
         let used = self.config.moe().used();
-        self.linear(cmd, &format!("{p}ffn_gate_inp.weight"), &a.mixed, &a.router, n)?;
+        self.linear(cmd, ffn.gate_inp(), &a.mixed, &a.router, n)?;
         // The shared expert depends on `mixed` alone: it runs alongside the routed experts.
-        let activate = self.shared_gate_up(cmd, &p, n)?;
+        let activate = self.shared_gate_up(cmd, ffn, n)?;
         // Each layer keeps its routes for the cycle: `routes` reads them afterwards.
         let route = Bind::new(&a.route, il * MAX_ROWS * used * 2 * 4);
-        let binds = [(&a.router).into(), (&a.mixed).into(), self.vector(&format!("{p}ffn_gate_inp_shexp.weight"))?, route, (&a.shared_gate).into()];
+        let binds = [(&a.router).into(), (&a.mixed).into(), self.weights.vector(ffn.gate_inp_shexp()), route, (&a.shared_gate).into()];
         self.dispatch(cmd, "moe_route", &binds, Step::default(), Launch::linear(n, 256))?;
         if let Some(total) = activate {
             cmd.overlap();
@@ -1239,9 +1242,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             self.dispatch(cmd, "silu_mul", &[(&a.shared_h).into(), (&a.shared_u).into()], step, Launch::linear(total.div_ceil(256), 256))?;
         }
 
-        let gate = self.weights.matrix(&format!("{p}ffn_gate_exps.weight"))?;
-        let up = self.weights.matrix(&format!("{p}ffn_up_exps.weight"))?;
-        let down = self.weights.matrix(&format!("{p}ffn_down_exps.weight"))?;
+        let (gate, up, down) = (ffn.gate_exps().matrix(), ffn.up_exps().matrix(), ffn.down_exps().matrix());
         let params = |m: &WeightMatrix| ColumnParams {
             in_dim: m.columns() as u32,
             out_dim: m.rows() as u32,
@@ -1252,11 +1253,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             expert_meta: m.scales() as u32,
             used: used as u32,
         };
-        let ((gc, gm), (uc, um), (dc, dm)) = (self.codes(&gate), self.codes(&up), self.codes(&down));
+        let ((gc, gm), (uc, um), (dc, dm)) = (self.weights.codes(ffn.gate_exps()), self.weights.codes(ffn.up_exps()), self.weights.codes(ffn.down_exps()));
         let (h, x, mid) = if self.half_experts { ("h_", &a.mixed_h, &a.experts_h) } else { ("", &a.mixed, &a.experts) };
         let shared_down = |cmd: &mut GpuCommands<A>| {
             cmd.overlap();
-            self.linear(cmd, &format!("{p}ffn_down_shexp.weight"), &a.shared_h, &a.shared, n)
+            self.linear(cmd, ffn.down_shexp(), &a.shared_h, &a.shared, n)
         };
         if n >= GROUPED_ROWS {
             // Rows that share an expert share the decoding of its weights.
@@ -1327,15 +1328,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// The shared expert's gate and up projections, encoded to run alongside the dispatch
     /// before them. The fused kernel applies silu(gate) * up itself; the tiled path returns
     /// the number of values that `silu_mul` must still combine.
-    fn shared_gate_up(&self, cmd: &mut GpuCommands<A>, p: &str, n: usize) -> Result<Option<usize>> {
+    fn shared_gate_up(&self, cmd: &mut GpuCommands<A>, ffn: &FfnWeights, n: usize) -> Result<Option<usize>> {
         let a = &self.a;
-        let sg = self.weights.matrix(&format!("{p}ffn_gate_shexp.weight"))?;
-        let su = self.weights.matrix(&format!("{p}ffn_up_shexp.weight"))?;
+        let sg = ffn.gate_shexp().matrix();
         if n > 4 && sg.format().frag().is_some() {
             cmd.overlap();
-            self.linear(cmd, &format!("{p}ffn_gate_shexp.weight"), &a.mixed, &a.shared_h, n)?;
+            self.linear(cmd, ffn.gate_shexp(), &a.mixed, &a.shared_h, n)?;
             cmd.overlap();
-            self.linear(cmd, &format!("{p}ffn_up_shexp.weight"), &a.mixed, &a.shared_u, n)?;
+            self.linear(cmd, ffn.up_shexp(), &a.mixed, &a.shared_u, n)?;
             return Ok(Some(n * sg.rows()));
         }
         let r = n.next_power_of_two();
@@ -1352,7 +1352,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             expert_meta: 0,
             used: 1,
         };
-        let ((gc, gm), (uc, um)) = (self.codes(&sg), self.codes(&su));
+        let ((gc, gm), (uc, um)) = (self.weights.codes(ffn.gate_shexp()), self.weights.codes(ffn.up_shexp()));
         let binds = [gc, gm, uc, um, (&a.mixed).into(), (&a.shared_h).into(), (&a.none).into()];
         let launch = Launch::new([sg.padded_rows() / 32, 1, 1], [32 * sgs, 1, 1], sgs * 2 * r * 32 * 4);
         cmd.overlap();
@@ -1360,16 +1360,12 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         Ok(None)
     }
 
-    fn ple(&self, cmd: &mut GpuCommands<A>, il: usize, n: usize, groups: usize, verify: u32) -> Result<()> {
+    fn ple(&self, cmd: &mut GpuCommands<A>, ple: &PleWeights, n: usize, groups: usize, verify: u32) -> Result<()> {
         let a = &self.a;
-        let p = format!("blk.{il}.");
-        self.linear(cmd, &format!("{p}ple_key.weight"), &a.emb, &a.ple_key, n)?;
-        self.linear(cmd, &format!("{p}ple_value.weight"), &a.emb, &a.ple_value, n)?;
-        let (norm_key, norm_query, norm_conv) = (
-            self.vector(&format!("{p}ple_norm_key.weight"))?,
-            self.vector(&format!("{p}ple_norm_query.weight"))?,
-            self.vector(&format!("{p}ple_norm_conv.weight"))?,
-        );
+        self.linear(cmd, ple.key(), &a.emb, &a.ple_key, n)?;
+        self.linear(cmd, ple.value(), &a.emb, &a.ple_value, n)?;
+        let (norm_key, norm_query, norm_conv) =
+            (self.weights.vector(ple.norm_key()), self.weights.vector(ple.norm_query()), self.weights.vector(ple.norm_conv()));
         // Every row at once: the normalized rows first, which the convolution of the later rows
         // reads; then the history moves past the cycle's rows, unless it verifies a draft.
         let step = Step { width: groups as u32, eps: self.config.eps(), ..Step::default() };
@@ -1383,7 +1379,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             norm_key,
             norm_query,
             norm_conv,
-            self.vector(&format!("{p}ple_conv1d.weight"))?,
+            self.weights.vector(ple.conv()),
             (&self.state.ple).into(),
             (&a.groups).into(),
             (&a.ple_stash).into(),

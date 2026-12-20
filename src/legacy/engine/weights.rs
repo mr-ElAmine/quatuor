@@ -1,6 +1,5 @@
-//! The model's weights on the GPU, by name, over the weights service (`src/application/services/model/weights/`).
-//! The QSA indexer and the MTP block are not loaded: dense attention needs no indexer up to its token budget, and
-//! DFlash2 drafts.
+//! The draft's weights on the GPU, by name, over the weights service (`src/application/services/model/weights/`).
+//! The target's are typed tables (`src/application/services/model/target/`).
 
 use std::collections::HashMap;
 

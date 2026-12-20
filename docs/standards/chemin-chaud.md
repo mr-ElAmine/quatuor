@@ -162,7 +162,9 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 - Le brouillon passe par le même service : ses tenseurs sans les codebooks du sélecteur, puis sa tête, les lignes `head_ids` de la matrice de sortie de la cible.
 - Le brouillon trie les noms de ses tenseurs. Il quantifie en Q8_0 là où V1 le fait, et résout une seule fois les octets du codebook prédécesseur.
 
-**Temporaire (migration).** L'étape 6 arrive à S10. D'ici là, le moteur et le brouillon de `src/legacy/` gardent leurs tables par nom, remplies depuis les handles : le chemin de chaque dispatch ne change pas.
+- `TargetLoaderService` (`target_loader_service.rs`) construit les tables de la cible : il rend chaque nom attendu par `TensorName` et prend son handle. Chaque matrice garde sa part d'étiquette, une constante de `target_weights_constants.rs`, égale au `kind(name)` de V1. Les tenseurs de l'indexeur QSA restent des `Option` : V1 les cherche seulement quand l'indexeur tourne.
+
+**Temporaire (migration).** Le brouillon de `src/legacy/` garde sa table par nom jusqu'à S11. Le `linear_with` de la façade cherche la matrice par son nom, puis appelle le même `LinearService`.
 
 ## Le cycle et le commit
 
@@ -185,7 +187,7 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 | lot large (`_b8`) | `n >= WIDE_ROWS` (96) |
 | seuil d'acceptation | 0,6 sous 8 flux, sinon 0,7 |
 
-`LinearService::choose(matrix, n, modes) -> Kernel` contient le choix de noyau de V1. C'est une fonction pure de la forme, du format, du nombre de lignes et du mode. Un test de table couvre chaque branche.
+`LinearService::encode` contient le `linear_with` de V1, instruction pour instruction. Il choisit chaque noyau, une valeur `Kernel`, par la forme et le format typé de la matrice, le nombre de lignes et le mode `half_dense`, son champ. Puis il encode les dispatches par `GpuService`. `linear_service_unit_test.rs` couvre chaque branche par `GpuInfrastructureMock` : noyaux, lancements, barrières et décalages des liaisons.
 
 ## L'allocation
 

@@ -3,6 +3,7 @@ use crate::application::services::infrastructure::gpu::gpu_error_code;
 use crate::application::services::infrastructure::tensor_file::tensor_file_error_code;
 use crate::application::services::model::draft_file::draft_file_error_code;
 use crate::application::services::model::model_config::model_config_error_code;
+use crate::application::services::model::target::target_error_code;
 use crate::application::services::model::target_file::target_file_error_code;
 use crate::application::services::model::weights::weights_error_code;
 use crate::domain::app_error::error_code_types::ErrorCode;
@@ -14,6 +15,7 @@ pub const OWNERS: &[&[ErrorCode]] = &[
     tensor_file_error_code::ALL,
     draft_file_error_code::ALL,
     model_config_error_code::ALL,
+    target_error_code::ALL,
     target_file_error_code::ALL,
     weights_error_code::ALL,
 ];

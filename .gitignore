@@ -8,7 +8,7 @@ build/
 __pycache__/
 .venv/
 local.toml
-target/
+/target/
 *.log
 .idea/
 .vscode/

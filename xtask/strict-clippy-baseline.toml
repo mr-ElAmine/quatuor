@@ -12,4 +12,4 @@
 # file reads left for the model_config, target_file and draft_file services.
 # 113 = 117 - 4 (S8): V1's weights loader (the source list, the scoped threads, the channel and the atomic counter of
 # src/legacy/engine/weights.rs) left for the weights service and the parallel tool.
-legacy_diagnostics = 113
+legacy_diagnostics = 112
