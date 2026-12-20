@@ -41,7 +41,7 @@ impl AppContainer {
         let model_config = ModelConfigService::new(Arc::clone(&gguf));
         let parallel = Arc::new(ParallelService::new(Arc::new(RayonInfrastructure)));
         let weights = WeightsService::new(parallel.clone());
-        Self { console, legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, weights, parallel) }
+        Self { console: console.clone(), legacy: LegacyShim::new(clock, files, gguf, tensor_files, model_config, weights, parallel, console) }
     }
 
     pub fn console(&self) -> &dyn ConsoleServiceInterface {

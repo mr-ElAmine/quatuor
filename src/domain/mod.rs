@@ -9,3 +9,7 @@ pub mod lab;
 pub mod model;
 pub mod quant;
 pub mod trace;
+
+pub mod text;
+
+pub mod settings;

@@ -1,23 +1,28 @@
 //! `quatuor serve`: an OpenAI-style chat completion API on the loopback interface.
 
+use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::{Result, anyhow, ensure};
 
-use super::prompt::EffortArg;
-use super::tools::{LegacyOpener, LegacyTools};
+use crate::entrypoints::cli::prompt::validation::prompt_schema::EffortArg;
+
+use crate::application::services::model::loading::engine_tools_types::EngineTools;
+use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
+
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::model::loading::model_loading_service::ModelLoadingService;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
+use crate::domain::text::chat_types::{Message, Role};
 use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::serve::{Api, Scheduler};
-use crate::legacy::text::chat::{self, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -70,7 +75,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let started = Instant::now();
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
-    let tools = LegacyTools { recorder, target_file: gguf.target_file(), gguf: None, tokenizer: &tokenizer, opener: shim };
+    let tools = EngineTools::new(recorder, gguf.target_file(), None, &tokenizer, shim);
     serve(args, shim, tools, |scheduler| {
         let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|e| anyhow!("cannot listen on 127.0.0.1:{}: {e}", args.port))?;
         eprintln!(
@@ -91,21 +96,27 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
 
 /// The serving of `serve` with the tools its caller built: the engine, the draft and the scheduler, warmed up, then
 /// `listen`, which runs the scheduler on the requests' jobs. The weights service comes from `shim`.
-pub fn serve<O: LegacyOpener>(
+pub fn serve<O: ModelOpenerServiceInterface>(
     args: &Args,
     shim: &LegacyShim,
-    tools: LegacyTools<'_, O>,
+    mut tools: EngineTools<'_, O>,
     listen: impl FnOnce(Scheduler<'_, '_, O::Adapter>) -> Result<()>,
-) -> Result<()> {
-    let LegacyTools { recorder, target_file, tokenizer, opener, .. } = tools;
-    let draft_file = opener.open_draft(&args.draft, !args.draft_bf16)?;
+) -> Result<()>
+where
+    O::Adapter: GpuInfrastructureInterface,
+{
+    let recorder = tools.recorder();
+    let target_file = tools.target();
+    let tokenizer = tools.tokenizer();
+    let opener = tools.opener();
+    let draft_file = opener.open_draft(&args.draft, !args.draft_bf16).legacy()?;
     let captures = draft_file.config().targets().to_vec();
     let loader = ModelLoadingService::new(shim.weights(), target_file, shim.clock(), args.slots, args.context);
-    let mut engine = loader.load(GpuService::new(opener.adapter()?, recorder), Vec::new(), captures, |line| eprint!("{line}")).legacy()?;
+    let mut engine = loader.load(GpuService::new(opener.adapter().legacy()?, recorder), Vec::new(), captures, |line| eprint!("{line}")).legacy()?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
     loader.draft(&mut engine, draft_file.as_ref(), args.draft_vocab).legacy()?;
     let mut scheduler = Scheduler::new(&mut engine, tokenizer, args.slots, args.context, args.threshold)?;
-    scheduler.warm(chat::prompt(tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort())?)?;
+    scheduler.warm(ChatTemplateService::prompt(tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort()).legacy()?)?;
     listen(scheduler)
 }

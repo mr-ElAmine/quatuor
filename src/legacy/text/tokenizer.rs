@@ -206,8 +206,3 @@ impl TokenizerServiceInterface for Tokenizer {
         self.eos
     }
 }
-
-/// The id of a token given by its exact string, such as `<|im_start|>`.
-pub fn token(tokenizer: &dyn TokenizerServiceInterface, text: &str) -> Result<u32> {
-    tokenizer.token_id(text).with_context(|| format!("no token {text:?}"))
-}

@@ -5,6 +5,8 @@
 //! Decoding is greedy (speculative verification keeps the target's greedy tokens):
 //! `temperature`, `top_p` and the other sampling fields are read and ignored.
 
+use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::legacy::legacy_shim::LegacyResult;
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Sender};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -15,7 +17,7 @@ use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use super::scheduler::{Event, Finish, Job, Summary};
-use crate::legacy::text::chat::{self, Effort, Message, Role};
+use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
 /// Largest request body read, in bytes.
@@ -130,8 +132,8 @@ impl Api<'_> {
             Some("xhigh") => Effort::XHigh,
             Some(other) => return Err(anyhow!("unknown reasoning_effort {other:?}")),
         };
-        let prompt = chat::prompt(self.tokenizer, &messages, effort)?;
-        let head = chat::head(self.tokenizer, &messages, effort)?;
+        let prompt = ChatTemplateService::prompt(self.tokenizer, &messages, effort).legacy()?;
+        let head = ChatTemplateService::head(self.tokenizer, &messages, effort).legacy()?;
         let max_tokens = chat.max_completion_tokens.or(chat.max_tokens).unwrap_or(self.default_tokens).max(1);
         let (events, receiver) = mpsc::channel();
         Ok((Job { prompt, head, max_tokens, events, received: Instant::now() }, chat.stream, receiver))

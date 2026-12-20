@@ -3,6 +3,7 @@
 mod application;
 mod configuration;
 mod domain;
+mod entrypoints;
 mod infrastructure;
 mod legacy;
 #[cfg(test)]

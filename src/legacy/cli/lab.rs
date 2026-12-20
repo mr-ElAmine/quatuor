@@ -1,5 +1,6 @@
 //! `quatuor lab`: run the micro-benchmarks of the kernel laboratory.
 
+use crate::application::services::journal::validation::journal_schema::JournalSchema;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -11,7 +12,7 @@ use crate::domain::decoding::decoding_constants::VERIFY_ROWS;
 use crate::domain::decoding::decoding_types::Heads;
 use crate::domain::interface::services::decoder_service_interface::DecoderServiceInterface;
 use crate::legacy::gpu::metal;
-use crate::legacy::lab::{column, journal, linear, machine, snapshot};
+use crate::legacy::lab::{column, linear, machine, snapshot};
 use crate::legacy::legacy_shim::LegacyResult;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
@@ -181,24 +182,24 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
                     p.timing.median * 1e3
                 );
             }
-            journal::record(shim, &args.journal, "bandwidth", &points)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("bandwidth", &points)).legacy()?;
         }
         Experiment::Dispatch { count } => {
             let cost = machine::dispatch_cost(&gpu, *count, args.repeats)?;
             println!("{cost:#?}");
-            journal::record(shim, &args.journal, "dispatch", &cost)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("dispatch", &cost)).legacy()?;
         }
         Experiment::Fluidity { seconds, interval } => {
             let result = machine::fluidity(&gpu, *seconds, std::time::Duration::from_secs_f64(interval / 1e3))?;
             println!("{result:#?}");
-            journal::record(shim, &args.journal, "fluidity", &result)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("fluidity", &result)).legacy()?;
         }
         Experiment::Peak => {
             let peaks = machine::arithmetic_peak(&gpu, args.repeats)?;
             for p in &peaks {
                 println!("{:<14} {:.3e} multiply-adds/s  (best {:.2} ms)", p.kernel, p.multiply_adds_per_second, p.timing.best * 1e3);
             }
-            journal::record(shim, &args.journal, "peak", &peaks)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("peak", &peaks)).legacy()?;
         }
         Experiment::Snapshot { target, text, head, tail } => {
             let gguf = Gguf::open_dir(shim, target)?;
@@ -211,7 +212,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             engine.set_half_dense(true);
             let point = snapshot::snapshot(&mut engine, &tokens[..*head], &tokens[*head..head + tail])?;
             println!("{point:#?}");
-            journal::record(shim, &args.journal, "snapshot", &point)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("snapshot", &point)).legacy()?;
         }
         Experiment::Indexer { target, text, tokens, rows } => {
             let gguf = Gguf::open_dir(shim, target)?;
@@ -230,7 +231,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
             }
             let check = engine.check_indexer(0, *tokens, &(0..last).collect::<Vec<_>>()).legacy()?;
             println!("{check:#?}");
-            journal::record(shim, &args.journal, "indexer", &check)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("indexer", &check)).legacy()?;
         }
         Experiment::Top { target, text, rows, count, dump, float_dense } => {
             let gguf = Gguf::open_dir(shim, target)?;
@@ -273,7 +274,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
                     p.kernel, p.rows, p.microseconds, p.weight_gigabytes_per_second, p.giga_multiply_adds_per_second, p.relative_error
                 );
             }
-            journal::record(shim, &args.journal, "linear", &points)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("linear", &points)).legacy()?;
         }
         Experiment::Column { target, tensor, rows, expert_rows, simd_groups, variant, family, tiles } => {
             let gguf = Gguf::open_dir(shim, target)?;
@@ -288,7 +289,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
                     p.kernel, p.weight_megabytes, p.rows, p.microseconds, p.weight_gigabytes_per_second, p.giga_multiply_adds_per_second, p.relative_error
                 );
             }
-            journal::record(shim, &args.journal, "column", &points)?;
+            shim.journal().record(&args.journal, JournalSchema::entry("column", &points)).legacy()?;
         }
     }
     Ok(())

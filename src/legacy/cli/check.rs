@@ -1,15 +1,16 @@
 //! `quatuor check`: compare the tokenizer, the chat format and the CPU reference with the
 //! outputs of another engine (tools/splash_reference.py).
 
+use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::application::services::model::reference::reference_model_service::ReferenceModelService;
+use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -64,7 +65,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
                 Message::new(role, m["content"].as_str().unwrap_or_default())
             })
             .collect();
-        let ours = chat::prompt(&tokenizer, &messages, effort)?;
+        let ours = ChatTemplateService::prompt(&tokenizer, &messages, effort).legacy()?;
         let expected = tokenizer.encode(rendered, true)?;
         if ours != expected {
             template_failures += 1;

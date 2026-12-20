@@ -5,7 +5,6 @@ mod bench;
 mod check;
 mod inspect;
 mod lab;
-mod prompt;
 mod reference;
 mod run;
 mod serve;
@@ -14,6 +13,8 @@ mod test;
 mod tokenize;
 mod tools;
 
+use crate::entrypoints::cli::bench::bench_entrypoint::BenchEntrypoint;
+use crate::entrypoints::cli::run::run_entrypoint::RunEntrypoint;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
@@ -39,9 +40,9 @@ enum Command {
     /// Compare the tokenizer, chat format and reference with another engine's outputs.
     Check(check::Args),
     /// Generate greedily with the GPU engine.
-    Run(run::Args),
+    Run(RunEntrypoint),
     /// Measure the decode throughput of the GPU engine with several streams.
-    Bench(bench::Args),
+    Bench(BenchEntrypoint),
     /// Measure how much a lossy option changes the predictions on a text.
     Agree(agree::Args),
     /// Serve an OpenAI-style chat completion API on the loopback interface.
@@ -53,10 +54,10 @@ pub fn run(shim: &LegacyShim) -> Result<()> {
         Command::Inspect(args) => inspect::run(&args, shim),
         Command::Lab(args) => lab::run(&args, shim),
         Command::Tokenize(args) => tokenize::run(&args, shim),
-        Command::Reference(args) => reference::run(&args, shim),
+        Command::Reference(args) => reference::run(args, shim),
         Command::Check(args) => check::run(&args, shim),
-        Command::Run(args) => run::run(&args, shim),
-        Command::Bench(args) => bench::run(&args, shim),
+        Command::Run(args) => run::run(args, shim),
+        Command::Bench(args) => bench::run(args, shim),
         Command::Agree(args) => agree::run(&args, shim),
         Command::Serve(args) => serve::run(&args, shim),
     }

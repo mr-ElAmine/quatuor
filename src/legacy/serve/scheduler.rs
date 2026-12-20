@@ -14,6 +14,7 @@
 //!   the same system prompt, copied into any slot. The first stream that reads a head stops
 //!   its cycle there for the snapshot; the streams with the same head wait for it.
 
+use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::Instant;
 
@@ -31,15 +32,13 @@ use crate::domain::interface::services::tokenizer_service_interface::TokenizerSe
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::legacy_shim::LegacyResult;
 
-use crate::legacy::text::tokenizer::token;
-
 /// Head snapshots kept, the least recently used dropped first.
 const HEADS: usize = 4;
 
 /// A request for the GPU thread: a tokenized prompt, and where its output goes.
 pub struct Job {
     pub prompt: Vec<u32>,
-    /// The prompt's first tokens that other requests may share (`chat::head`); 0 for none.
+    /// The prompt's first tokens that other requests may share (`ChatTemplateService::head`); 0 for none.
     pub head: usize,
     pub max_tokens: usize,
     pub events: Sender<Event>,
@@ -136,7 +135,11 @@ impl<'s, 'g, A: GpuInfrastructureInterface> Scheduler<'s, 'g, A> {
         context: usize,
         threshold: Option<f32>,
     ) -> Result<Self> {
-        let stops = vec![tokenizer.eos(), token(tokenizer, "<|endoftext|>")?, token(tokenizer, "<|im_end|>")?];
+        let stops = vec![
+            tokenizer.eos(),
+            ChatTemplateService::token(tokenizer, "<|endoftext|>").legacy()?,
+            ChatTemplateService::token(tokenizer, "<|im_end|>").legacy()?,
+        ];
         Ok(Self {
             engine,
             tokenizer,

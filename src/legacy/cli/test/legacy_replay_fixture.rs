@@ -1,7 +1,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result;
+use crate::application::services::model::loading::engine_tools_types::EngineTools;
+use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
+
 use clap::Parser;
 use mockall::predicate::eq;
 
@@ -16,7 +19,7 @@ use crate::application::services::model::target_file::test::target_file_manifest
 use crate::domain::clock::clock_types::Instant;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::infrastructure::parallel::rayon::rayon_infrastructure::RayonInfrastructure;
-use crate::legacy::cli::tools::{LegacyOpener, LegacyTools};
+
 use crate::legacy::cli::{Cli, Command};
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::test::legacy_shim_fixture::shim;
@@ -29,14 +32,14 @@ pub struct ReplayOpener {
     draws: Vec<Vec<Vec<u32>>>,
 }
 
-impl LegacyOpener for ReplayOpener {
+impl ModelOpenerServiceInterface for ReplayOpener {
     type Adapter = GpuReplayMock;
 
-    fn open_draft(&self, _dir: &Path, quantize: bool) -> Result<Box<dyn DraftFileServiceInterface>> {
+    fn open_draft(&self, _dir: &Path, quantize: bool) -> Result<Box<dyn DraftFileServiceInterface>, AppError> {
         Ok(Box::new(DraftFileManifestMock::read(quantize)))
     }
 
-    fn adapter(&self) -> Result<GpuReplayMock> {
+    fn adapter(&self) -> Result<GpuReplayMock, AppError> {
         Ok(GpuReplayMock::new(self.cycle_ends.clone(), self.draws.clone()))
     }
 }
@@ -79,9 +82,9 @@ impl LegacyReplay {
     }
 
     /// The tools of the command body: a recorder into memory, the target's manifest, `tokenizer`, the late tools.
-    pub fn tools<'a>(&'a self, tokenizer: &'a TokenizerPromptsMock) -> LegacyTools<'a, ReplayOpener> {
+    pub fn tools<'a>(&'a self, tokenizer: &'a TokenizerPromptsMock) -> EngineTools<'a, ReplayOpener> {
         let recorder = GpuRecorderService::new(Box::new(FileWriterMock::new(Arc::clone(&self.calls))));
-        LegacyTools { recorder: Some(recorder), target_file: &self.target, gguf: None, tokenizer, opener: &self.opener }
+        EngineTools::new(Some(recorder), &self.target, None, tokenizer, &self.opener)
     }
 
     /// Fails unless the recorder wrote V1's lines (`ReplayScenario::check`).

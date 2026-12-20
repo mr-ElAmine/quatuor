@@ -1,3 +1,4 @@
+use crate::application::services::infrastructure::console::test::console_mock::MockConsoleService;
 use std::sync::Arc;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
@@ -19,5 +20,14 @@ pub fn shim(clock: MockClockService, files: MockFilesService, parallel: Arc<dyn 
         ModelConfigService::new(Arc::new(MockGgufService::new())),
         WeightsService::new(Arc::clone(&parallel)),
         parallel,
+        {
+            let mut console = MockConsoleService::new();
+            console.expect_out().returning(|_| Ok(()));
+            console.expect_out_line().returning(|_| Ok(()));
+            console.expect_err().returning(|_| Ok(()));
+            console.expect_err_line().returning(|_| Ok(()));
+            console.expect_flush_out().returning(|| Ok(()));
+            Arc::new(console)
+        },
     )
 }

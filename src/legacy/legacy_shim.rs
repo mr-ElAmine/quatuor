@@ -1,3 +1,5 @@
+use crate::application::services::journal::journal_service::JournalService;
+use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
 
 use std::error::Error;
@@ -29,6 +31,7 @@ pub struct LegacyShim {
     model_config: ModelConfigService,
     weights: WeightsService,
     parallel: Arc<dyn ParallelServiceInterface>,
+    console: Arc<dyn ConsoleServiceInterface>,
 }
 
 /// An `AppError` carried through V1 code inside an `anyhow::Error`; it reads as `report_inline`.
@@ -52,8 +55,9 @@ impl LegacyShim {
         model_config: ModelConfigService,
         weights: WeightsService,
         parallel: Arc<dyn ParallelServiceInterface>,
+        console: Arc<dyn ConsoleServiceInterface>,
     ) -> Self {
-        Self { clock, files, gguf, tensor_files, model_config, weights, parallel }
+        Self { clock, files, gguf, tensor_files, model_config, weights, parallel, console }
     }
 
     /// Runs the V1 command line.
@@ -79,14 +83,12 @@ impl LegacyShim {
         }
     }
 
-    pub fn unix_seconds(&self) -> u64 {
-        self.clock.unix_seconds()
+    pub fn journal(&self) -> JournalService<'_> {
+        JournalService::new(&*self.clock, &*self.files)
     }
-
-    pub fn append_line(&self, path: &Path, line: &str) -> anyhow::Result<()> {
-        self.files.append_line(&FilePath::new(path.to_path_buf()), line).map_err(Self::into_anyhow)
+    pub fn console(&self) -> &dyn ConsoleServiceInterface {
+        &*self.console
     }
-
     /// The clock, for the engine's profile.
     pub fn clock(&self) -> Arc<dyn ClockServiceInterface> {
         Arc::clone(&self.clock)

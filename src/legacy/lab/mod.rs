@@ -4,7 +4,6 @@
 //! can cite the measurement it rests on.
 
 pub mod column;
-pub mod journal;
 pub mod linear;
 pub mod machine;
 pub mod snapshot;

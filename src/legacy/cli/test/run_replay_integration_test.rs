@@ -2,8 +2,9 @@ use rstest::rstest;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
+use crate::application::usecases::run::run_use_case::RunUseCase;
 use crate::legacy::cli::Command;
-use crate::legacy::cli::run::generate;
+
 use crate::legacy::cli::test::legacy_replay_fixture::LegacyReplay;
 
 /// Replays scenario `name` through the body of `run`, with a clock that expects `now` and `seconds_since` so many
@@ -16,7 +17,7 @@ fn replay_run(name: &str, now: impl FnOnce(usize) -> usize, seconds: impl FnOnce
     let shim = LegacyReplay::shim(now(verify) + cycles, seconds(verify) + 3 * cycles, MockClockService::new(), MockFilesService::new());
     let prompt = replay.scenario.arguments().pop().unwrap();
     let tokenizer = replay.tokenizer([(prompt, replay.scenario.prompts().remove(0))]);
-    generate(&args, &shim, replay.tools(&tokenizer)).unwrap();
+    RunUseCase::new(args.into_settings(), shim.weights(), shim.clock(), shim.console(), shim.parallel()).execute(replay.tools(&tokenizer)).unwrap();
     replay.check();
 }
 

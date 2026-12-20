@@ -1,3 +1,4 @@
+use crate::application::services::journal::validation::journal_schema::JournalSchema;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -53,11 +54,13 @@ fn an_app_error_crosses_v1_code_and_comes_back_unchanged() {
     let mut files = MockFilesService::new();
     files
         .expect_append_line()
-        .with(eq(FilePath::new(PathBuf::from("mesures/journal.jsonl"))), eq("{}"))
+        .with(eq(FilePath::new(PathBuf::from("mesures/journal.jsonl"))), eq(r#"{"unix_time":42,"experiment":"test","result":0}"#))
         .times(1)
         .returning(|_, _| Err(AppError::new(TEST_FAILED, "cannot open mesures/journal.jsonl")));
-    let shim = shim(MockClockService::new(), files);
-    let error = shim.append_line(Path::new("mesures/journal.jsonl"), "{}").unwrap_err();
+    let mut clock = MockClockService::new();
+    clock.expect_unix_seconds().times(1).return_const(42u64);
+    let shim = shim(clock, files);
+    let error = shim.journal().record(Path::new("mesures/journal.jsonl"), JournalSchema::entry("test", &0)).map_err(LegacyShim::into_anyhow).unwrap_err();
     assert_eq!(format!("{error:#}"), "cannot open mesures/journal.jsonl");
     assert_eq!(LegacyShim::convert::<()>(Err(error)), Err(AppError::new(TEST_FAILED, "cannot open mesures/journal.jsonl")));
 }
@@ -66,5 +69,5 @@ fn an_app_error_crosses_v1_code_and_comes_back_unchanged() {
 fn unix_seconds_reads_the_clock_service_once() {
     let mut clock = MockClockService::new();
     clock.expect_unix_seconds().times(1).return_const(1_766_102_400_u64);
-    assert_eq!(shim(clock, MockFilesService::new()).unix_seconds(), 1_766_102_400);
+    assert_eq!(shim(clock, MockFilesService::new()).clock().unix_seconds(), 1_766_102_400);
 }

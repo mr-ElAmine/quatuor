@@ -1,12 +1,14 @@
 //! `quatuor tokenize`: the tokens of a text, or of a one-message conversation.
 
+use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::legacy::legacy_shim::LegacyResult;
 use std::path::PathBuf;
 
 use anyhow::Result;
 
+use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
-use crate::legacy::text::chat::{self, Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
 #[derive(clap::Args)]
@@ -27,7 +29,7 @@ pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
     let tokens = if args.chat {
-        chat::prompt(&tokenizer, &[Message::new(Role::User, args.text.clone())], Effort::default())?
+        ChatTemplateService::prompt(&tokenizer, &[Message::new(Role::User, args.text.clone())], Effort::default()).legacy()?
     } else {
         tokenizer.encode(&args.text, args.special)?
     };

@@ -5,9 +5,11 @@ use rstest::rstest;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
+use crate::application::usecases::bench::bench_use_case::BenchUseCase;
+use crate::application::usecases::bench::bench_use_case::TASKS;
 use crate::domain::files::files_types::FilePath;
 use crate::legacy::cli::Command;
-use crate::legacy::cli::bench::{TASKS, measure};
+
 use crate::legacy::cli::test::legacy_replay_fixture::LegacyReplay;
 use crate::test::replay_fixture::ReplayScenario;
 
@@ -31,6 +33,6 @@ fn a_bench_scenario_dispatches_v1s_gpu_work_and_writes_v1s_token_events(#[case] 
     let prompts = replay.scenario.prompts();
     assert_eq!(prompts[..], tasks[..prompts.len()], "{name}: the prompts of the first tasks are e's");
     let tokenizer = replay.tokenizer(TASKS.iter().map(|task| (*task).to_owned()).zip(tasks));
-    measure(&args, &shim, replay.tools(&tokenizer)).unwrap();
+    BenchUseCase::new(args.into_settings(), shim.weights(), shim.clock(), shim.console(), shim.journal()).execute(replay.tools(&tokenizer)).unwrap();
     replay.check();
 }
