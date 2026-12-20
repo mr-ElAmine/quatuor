@@ -15,8 +15,7 @@ use crate::configuration::container::test::command_replay_fixture::CommandReplay
 fn scenario_g_serves_v1s_requests_through_the_scheduler() {
     let replay = CommandReplay::read("g-serve-4-slots");
     let Command::Serve(args) = replay.command() else { panic!("g runs `serve`") };
-    // The scheduler times the requests with V1's own clock; only each cycle of the target reads the container's, once, and
-    // measures three spans.
+    // The scheduler times admission, first token and completion for the warm-up and all client requests.
     let cycles = replay.scenario.cycle_ends().len();
     let container =
         CommandReplay::container(cycles + 1, 3 * cycles + 3 * (1 + replay.scenario.requests().len()), MockClockService::new(), MockFilesService::new());
@@ -25,7 +24,7 @@ fn scenario_g_serves_v1s_requests_through_the_scheduler() {
     let settings = args.into_settings().unwrap();
     ServeUseCase::new(&settings, container.weights(), container.clock(), container.console())
         .execute(replay.tools(&tokenizer), |jobs, receiver, scheduler| {
-            // The requests in V1's order, each sent after the end of the previous one, as tools/record.py sends them.
+            // The requests in V1's order, each sent after the end of the previous one, as tools/parity/record.py sends them.
             with_client(
                 move || {
                     for request in requests {

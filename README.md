@@ -17,7 +17,7 @@ Le but : servir 8 à 16 agents en même temps sur des microtâches de code, et g
 ## Prérequis
 
 - Un Mac à puce Apple. Les mesures viennent d'un M2 Pro (GPU 19 cœurs, 32 Go), la seule machine mesurée. Le serveur à 16 agents (`--slots 16 --context 5120`) occupe environ 15 Go.
-- Rust 1.91 ou plus récent.
+- Rust 1.100.1, avec les versions de Cargo, Clippy et rustfmt fixées dans [xtask/tools.toml](xtask/tools.toml).
 - Xcode et son composant Metal Toolchain (`xcodebuild -downloadComponent metaltoolchain`) : `build.rs` compile les noyaux de `kernels/` en Metal 4. Testé avec macOS 27.2 et Xcode 27.3.
 - Les poids, absents du dépôt :
   - la cible : Qwen4-35B-A3B en GGUF, les deux fichiers UD-IQ1_M (21 Go) du dépôt Hugging Face `unsloth/Qwen4-35B-A3B-GGUF`, dans un même dossier ;
@@ -74,7 +74,7 @@ Autres commandes :
 - Le moteur sert un seul modèle : Qwen4-35B-A3B avec son brouillon DFlash2.
 - C'est un code de recherche. Une V2 est prévue : refonte de l'architecture, appels d'outils, échantillonnage et modes de raisonnement.
 
-## Mesures
+## Mesures de référence de V1
 
 Mac M2 Pro, GPU 19 cœurs, 32 Go ; poids UD-IQ1_M ; brouillon en Q8_0. Détails et méthode : [docs/experiences.md](docs/experiences.md).
 

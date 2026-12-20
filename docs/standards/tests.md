@@ -22,22 +22,24 @@ Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle 
 - Hors des dossiers `test/`, la règle `Test.Location` refuse `#[test]`, `#[rstest]`, `proptest!`, `mock!` et `automock`. La lint clippy `tests_outside_test_module` le refuse aussi.
 - Un dossier dont les tests partagent une préparation a un seul `<sujet>_fixture.rs`.
 - `src/test/` contient le support commun :
-  - `seed_fixture.rs` : la seule graine aléatoire des factories et de `proptest` ;
+  - `fixed_clock_mock.rs` donne une horloge fixe pour les tests du décodeur et du serveur
+  - `digest_fixture.rs` rend les empreintes des données de référence en hexadécimal
   - `recordings_fixture.rs` : charge les données de `tests/recordings/v1/` ;
   - `live_models_fixture.rs` : lit `local.toml` et rend les chemins des modèles. Il échoue en nommant le fichier quand celui-ci manque.
 - `tests/` contient des données seulement, sans code Rust. Raison : une cible de `tests/` d'un crate binaire peut seulement lancer le binaire.
 
 ```rust
-// src/domain/serving/test/serving_pending_text_types_unit_test.rs
+// src/domain/serving/test/serving_types_unit_test.rs
 use rstest::rstest;
 
-use crate::domain::serving::serving_pending_text_types::PendingText;
+use crate::domain::serving::serving_types::Event;
 
 #[rstest]
 #[case(b"caf\xc3\xa9", "café")]
-fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
-    let mut text = PendingText::default();
-    assert_eq!(text.push(bytes), expected);
+fn a_prefix_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
+    let mut pending = bytes.to_vec();
+    assert_eq!(Event::utf8_prefix(&mut pending), expected);
+    assert_eq!(pending, [] as [u8; 0]);
 }
 ```
 
@@ -48,11 +50,11 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 - Bibliothèques :
   - `rstest` pour les cas et les fixtures ;
   - `mockall` pour les doubles des ports de la zone C ;
-  - `proptest` pour les propriétés ;
   - `tempfile` pour les fichiers de sortie ;
   - `allocation-counter` pour G9 ;
   - `sha2` pour les hachages du rejeu ;
   - `toml` pour `local.toml`.
+- Les tests des limites du modèle parcourent toutes les tailles de lots prévues, sans tirage aléatoire.
 - Aucune bibliothèque de snapshot. Raison : les références sont les sorties de V1, suivies par git et comparées octet pour octet. Un snapshot serait une deuxième source de vérité.
 - Le code de test est hors des zones B et C. Il peut lire les données suivies avec `std::fs` et appeler `unwrap`, `expect` et `panic!`.
 
@@ -95,8 +97,8 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Le bloc ffn de la cible | `TARGET_KERNEL_MISSING` avec le texte de V1 : un noyau d'expert demi d'un format par blocs, à 1, 8 et 96 lignes, et le noyau `glu` de l'expert partagé au-delà de 8 lignes (`TargetFileManifestMock::retyped`) |
 | L'état et les vues de la cible | Un snapshot restauré dans un autre slot porte les états, les lignes KV et l'historique ; un reset remet les états du slot à zéro et vide son historique sur place ; les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot` et `restore` ; les vues n'attendent pas et lisent les lignes du dernier cycle |
 | `check_indexer`, `IndexerCheck` | Le texte de V1 quand le contexte garde l'indexeur éteint ; chaque requête, clé de bloc et valeur d'attention comparée ; les comptes, et le texte `{:#?}` dans l'ordre des champs de V1 |
-| `Threshold`, `Proposal::budget` | Les valeurs de V1 |
-| `PendingText` | Les deux tests de V1, plus une propriété : la concaténation des morceaux émis égale le décodage avec pertes de tous les octets |
+| `Proposal::default_threshold`, `Proposal::budget` | Le passage de 0,6 à 0,7 à huit flux, les produits égaux au seuil et le seuil nul |
+| `Event::utf8_prefix` | Les deux tests de V1 pour les séquences incomplètes et invalides, et toutes les découpes en trois morceaux d’un texte avec des caractères de 1 à 4 octets |
 | L'admission du scheduler | La règle d'entrée, la réutilisation d'un préfixe strict, le plus ancien slot libre, le meilleur entre Live, Mark, Head et Fresh |
 | `TensorName`, `Ple::rows`, `GgmlType` | Les tests de quantification de V1, et les allers-retours de la grammaire des noms |
 | `abi!` | Taille et décalages des structures égaux à ceux de l'en-tête C (`abi_layout.json`) |
@@ -152,7 +154,7 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 | `run` sans brouillon (c) | 3 + n | 4 + 3 n | — |
 | `run` avec brouillon (a, b, f) | 4 + 3 v + n | 4 + 3 v + 3 n | — |
 | `bench` avec brouillon (d, e) | 1 + 3 v + n | 1 + 3 v + 3 n | `unix_seconds` 1 fois et `append_line` 1 fois sur `/dev/null` : la ligne du journal |
-| `serve` (g) | n | 3 n | — : le scheduler date les requêtes avec l'horloge de V1 ; seuls les cycles de la cible lisent celle du shim |
+| `serve` (g) | n + 1 | 3 n + 3 (1 + r) | La chauffe prend une date de départ. Le scheduler mesure l’admission, le premier jeton et la fin pour la chauffe et les r requêtes. Le client fournit la date de départ de ces requêtes. |
 
 - La commande vient de `summary.trimmed.json`. clap l'analyse comme la ligne de commande. La commande de g s'arrête avant le `;`. Le shell donne à `$(cat inputs/<fichier>)` le texte de `tests/recordings/v1/inputs/<fichier>`, sans ses derniers sauts de ligne.
 - `bench` rend ses 16 tâches quel que soit le nombre de flux, et le contexte dépend de la plus longue. Le tokenizer reçoit donc les 16 prompts de e. Le test de d vérifie que ses 8 prompts sont les 8 premiers de e.

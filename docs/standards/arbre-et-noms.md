@@ -7,24 +7,23 @@ Ce standard décrit l'arbre de `src/`, les rôles de fichier, les noms, `mod.rs`
 ```
 src/
 ├── main.rs                 fn main() -> ExitCode
-├── test/                   le support de test commun (graine, enregistrements, modèles live)
+├── test/                   le support de test commun (horloge, enregistrements, modèles live)
 ├── domain/
 │   ├── app_error/          AppError, ErrorCode, error_codes!, Execution
 │   ├── interface/
 │   │   ├── infrastructure/ les ports d'adaptateur, un fichier par outil
-│   │   ├── services/       les ports de service
-│   │   └── entrypoints/    ApiRouteInterface
-│   ├── gpu/  kernel/  quant/  model/  decoding/  serving/  chat/  trace/
-│   ├── files/  http/  console/  clock/  settings/  lab/
+│   │   └── services/       les ports de service et ApiRouteInterface
+│   ├── gpu/  kernel/  quant/  model/  decoding/  serving/  text/  trace/
+│   └── files/  http/  clock/  settings/  lab/
 ├── application/
 │   ├── application_error_code.rs
 │   ├── services/
 │   │   ├── infrastructure/ un service par outil
-│   │   ├── journal/  model/  decoding/  serving/  text/
+│   │   └── journal/  model/  decoding/  serving/  text/  lab/  profile/
 │   └── usecases/
-│       ├── generation/     run, bench, serve
-│       ├── diagnostics/    inspect, tokenize, check, agree, reference
-│       └── lab/            une expérience par dossier
+│       ├── run/  bench/  serve/
+│       ├── inspect/  tokenize/  check/  agree/  reference/  validation/
+│       └── lab/            expériences de la machine, produits linéaires et en colonnes
 ├── infrastructure/
 │   ├── infrastructure_error_code.rs
 │   └── <outil>/<lib>/      un dossier par outil, un sous-dossier par bibliothèque
@@ -34,7 +33,6 @@ src/
 │   └── api/                api_root, puis routes/<groupe>/<route>/
 └── configuration/
     ├── app_error_code.rs   le registre unique des codes d'erreur
-    ├── configuration_error_code.rs
     └── container/          la racine de composition
 ```
 

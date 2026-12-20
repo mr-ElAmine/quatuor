@@ -6,6 +6,7 @@ use crate::test::error_code_fixture::TEST_FAILED;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Call {
+    Prefetch(std::ops::Range<usize>),
     Cycle(Vec<(usize, u32)>, bool, Heads),
     Draft(Vec<(usize, u32)>),
     Accept(usize, Vec<u32>),
@@ -17,10 +18,15 @@ pub struct DecoderScriptedMock {
     pub calls: Vec<Call>,
     pub proposals: Vec<Proposal>,
     pub verdict: Vec<u32>,
+    pub histories: Vec<Vec<u32>>,
+    pub cycle_error: Option<AppError>,
 }
 impl DecoderServiceInterface for DecoderScriptedMock {
     fn cycle(&mut self, rows: &[(usize, u32)], verify: bool, heads: Heads) -> Result<(CycleTime, &[u32]), AppError> {
         self.calls.push(Call::Cycle(rows.to_vec(), verify, heads));
+        if let Some(error) = self.cycle_error.take() {
+            return Err(error);
+        }
         Ok((CycleTime::default(), &self.verdict))
     }
     fn commit(&mut self, accepted: &[(usize, usize)]) -> Result<(), AppError> {
@@ -44,11 +50,12 @@ impl DecoderServiceInterface for DecoderScriptedMock {
     fn restore(&mut self, _: usize, _: &DecoderSnapshot) -> Result<(), AppError> {
         Err(AppError::new(TEST_FAILED, "unexpected restore"))
     }
-    fn history(&self, _: usize) -> &[u32] {
-        panic!("unexpected history")
+    fn history(&self, slot: usize) -> &[u32] {
+        &self.histories[slot]
     }
-    fn prefetch(&mut self, _: &[u32], _: std::ops::Range<usize>) -> Result<(), AppError> {
-        Err(AppError::new(TEST_FAILED, "unexpected prefetch"))
+    fn prefetch(&mut self, _: &[u32], range: std::ops::Range<usize>) -> Result<(), AppError> {
+        self.calls.push(Call::Prefetch(range));
+        Ok(())
     }
     fn record_accept(&mut self, s: usize, tokens: &[u32]) {
         self.calls.push(Call::Accept(s, tokens.to_vec()));
