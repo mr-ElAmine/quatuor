@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ use crate::domain::app_error::error_code_types::ErrorCode;
 use crate::domain::files::files_types::FilePath;
 use crate::domain::files::files_types::MapAdvice;
 use crate::domain::interface::services::gguf_service_interface::GgufServiceInterface;
+use crate::domain::interface::services::mmap_service_interface::MappedRegionServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
 use crate::domain::model::model_gguf_types::GgufLayout;
 use crate::domain::model::model_gguf_types::GgufTensorRecord;
@@ -28,6 +30,7 @@ use crate::domain::model::model_types::RowSelection;
 use crate::domain::model::model_types::TensorRef;
 use crate::domain::quant::quant_column_types::ColumnMatrix;
 use crate::domain::quant::quant_types::GgmlType;
+use crate::test::error_code_fixture::TEST_FAILED;
 
 const F32: u32 = 0;
 const Q8_0: u32 = 8;
@@ -76,8 +79,12 @@ fn strings(items: &[&str]) -> GgufValue {
     GgufValue::Array(items.iter().map(|item| GgufValue::Str((*item).to_owned())).collect())
 }
 
-/// The target file of the manifest's metadata, a 3-token vocabulary and `tensors`, with the advice its shard receives.
-fn open(tensors: (Vec<GgufTensorRecord>, Vec<u8>), extra: &[(&str, GgufValue)]) -> (Result<TargetFileService, AppError>, MappedRegionAdvice) {
+/// The target file of the manifest's metadata, a 3-token vocabulary and the tensor `records`, its one shard mapped as `region`.
+fn open_over(
+    records: Vec<GgufTensorRecord>,
+    extra: &[(&str, GgufValue)],
+    region: Box<dyn MappedRegionServiceInterface>,
+) -> Result<TargetFileService, AppError> {
     let mut metadata = TargetFileManifestMock::metadata();
     let vocabulary = [
         ("tokenizer.ggml.tokens", strings(&["a", "b", "c"])),
@@ -87,18 +94,36 @@ fn open(tensors: (Vec<GgufTensorRecord>, Vec<u8>), extra: &[(&str, GgufValue)]) 
     for (key, value) in vocabulary.into_iter().chain(extra.iter().cloned()) {
         metadata.insert(key.to_owned(), value);
     }
-    let (records, bytes) = tensors;
     let layout = GgufLayout::new(metadata, records, 0);
-    let region = MappedRegionMock::new(bytes);
-    let advice = region.advice();
     let mut files = MockFilesService::new();
     files.expect_list_sorted().with(eq(folder())).times(1).return_once(|_| Ok(vec![shard()]));
     let mut mmap = MockMmapService::new();
-    mmap.expect_open().with(eq(shard())).times(1).return_once(move |_| Ok(Box::new(region)));
+    mmap.expect_open().with(eq(shard())).times(1).return_once(move |_| Ok(region));
     let mut adapter = MockGgufInfrastructure::new();
     adapter.expect_read().times(1).return_once(move |_| Ok(layout));
     let gguf: Arc<dyn GgufServiceInterface> = Arc::new(GgufService::new(Arc::new(adapter), Arc::new(files), Arc::new(mmap)));
-    (TargetFileService::open(gguf.as_ref(), &ModelConfigService::new(Arc::clone(&gguf)), &folder()), advice)
+    TargetFileService::open(gguf.as_ref(), &ModelConfigService::new(Arc::clone(&gguf)), &folder())
+}
+
+/// The target file over `tensors`, with the advice its shard receives.
+fn open(tensors: (Vec<GgufTensorRecord>, Vec<u8>), extra: &[(&str, GgufValue)]) -> (Result<TargetFileService, AppError>, MappedRegionAdvice) {
+    let (records, bytes) = tensors;
+    let region = MappedRegionMock::new(bytes);
+    let advice = region.advice();
+    (open_over(records, extra, Box::new(region)), advice)
+}
+
+/// A mapped shard whose system refuses every advice.
+struct RefusingRegion(Vec<u8>);
+
+impl MappedRegionServiceInterface for RefusingRegion {
+    fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    fn will_need(&self, range: Range<usize>) -> Result<(), AppError> {
+        Err(AppError::new(TEST_FAILED, format!("advice refused on {range:?}")))
+    }
 }
 
 fn target() -> TargetFileService {
@@ -187,6 +212,13 @@ fn prefetch_advises_the_embedding_row_and_the_ple_rows() {
     // token_embd holds rows of 16 bytes from 0, per_layer_token_embd rows of 8 bytes from 48.
     let expected = [(16..32, MapAdvice::WillNeed), (48..56, MapAdvice::WillNeed), (72..80, MapAdvice::WillNeed)];
     assert_eq!(*advice.lock().unwrap(), expected);
+}
+
+#[test]
+fn a_refused_advice_fails_instead_of_v1_s_silence() {
+    let (records, bytes) = tensors(&[]);
+    let target = open_over(records, &[], Box::new(RefusingRegion(bytes))).unwrap();
+    assert_eq!(target.prefetch(1, &[0]), Err(AppError::new(TEST_FAILED, "advice refused on 16..32")));
 }
 
 #[test]

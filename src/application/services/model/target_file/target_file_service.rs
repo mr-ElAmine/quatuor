@@ -215,10 +215,9 @@ impl TargetFileServiceInterface for TargetFileService {
         for (tensor, row) in [(&self.embedding, token as usize)].into_iter().chain(rows.iter().map(|&row| (&self.ple_table, row))) {
             let size = tensor.range().len() / tensor.rows().max(1);
             let start = tensor.range().start.saturating_add(row.saturating_mul(size));
-            if let Some(shard) = shards.get(tensor.shard()) {
-                // A refused advice only loses the overlap, as in V1.
-                drop(shard.will_need(start..start.saturating_add(size)));
-            }
+            let shard = shards.get(tensor.shard()).or_fail(TARGET_FILE_TENSOR_INVALID, || format!("tensor {} lies in no shard", tensor.name()))?;
+            // V1 dropped a refused advice (departure 6): it now fails with the mmap tool's code.
+            shard.will_need(start..start.saturating_add(size))?;
         }
         Ok(())
     }
