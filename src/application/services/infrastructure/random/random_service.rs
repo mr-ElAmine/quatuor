@@ -12,8 +12,10 @@ impl RandomService {
 }
 
 impl RandomServiceInterface for RandomService {
-    fn fill_uniform(&self, seed: u64, out: &mut [f32]) {
-        self.adapter.fill_uniform(seed, out);
+    fn noise(&self, seed: u64, count: usize) -> Vec<f32> {
+        let mut out = vec![0.0; count];
+        self.adapter.fill_uniform(seed, &mut out);
+        out
     }
 
     fn fill_words(&self, seed: u64, out: &mut [u64]) {

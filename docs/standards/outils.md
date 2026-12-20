@@ -143,7 +143,7 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 
 ### `random`
 
-- `fill_uniform(seed, out)` remplit une tranche de valeurs dans `[-1, 1)`, avec `StdRng::seed_from_u64`.
+- Le service alloue les valeurs demandées par `noise(seed, count)`. Seul l’adaptateur expose `fill_uniform(seed, out)` et remplit cette tranche dans `[-1, 1)` avec `StdRng::seed_from_u64`.
 - `fill_words` écrit chaque mot du tampon du test de bande passante. `sample` tire des experts distincts pour une ligne.
 - Seul le labo utilise ces valeurs. À graine fixée, les entrées sont reproductibles. Les essais synthétiques avec `StdRng` peuvent donc afficher une erreur relative différente de celle des entrées de V1. Le chargement du modèle, la génération et `lab top` ne consomment aucun tirage.
 

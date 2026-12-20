@@ -20,7 +20,7 @@ fn dropping_a_job_ends_its_stream_after_pending_events() {
     let job = inbox.next_blocking().unwrap();
     assert!(job.send(Event::Text(String::from("a"))));
     drop(job);
-    assert!(matches!(stream.next(),Some(Event::Text(text)) if text=="a"));
+    assert!(matches!(stream.next(), Some(Event::Text(text)) if text == "a"));
     assert!(stream.next().is_none());
     assert_eq!(EventStream::dropped().code(), QUEUE_DROPPED);
 }
