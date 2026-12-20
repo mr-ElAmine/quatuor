@@ -20,12 +20,14 @@ use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCo
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
 use crate::application::services::model::linear::linear_service::LinearService;
 use crate::application::services::model::linear::linear_types::LinearMatrix;
+use crate::application::services::model::target::target_error_code::TARGET_KERNEL_MISSING;
 use crate::application::services::model::target::target_loader_service::TargetLoaderService;
 use crate::application::services::model::target::target_weights_types::{
     FfnWeights, GdnWeights, HcWeights, MixerWeights, PleWeights, QsaWeights, TargetMatrix, TargetVector, TargetWeights,
 };
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightMatrix;
+use crate::domain::app_error::app_error_extension::Execution;
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
@@ -34,6 +36,8 @@ use crate::domain::interface::services::target_file_service_interface::TargetFil
 use crate::domain::kernel::kernel_abi_types::{
     ATT_CHUNKS, ColumnParams, GROUP_SLICE, Group, IDX_BLOCK, IDX_DIM, IDX_HEADS, IDX_TOP, PLAN_PAIRS, Row, Step, TILE_PAIRS,
 };
+use crate::domain::kernel::kernel_format_types::{ColumnRows, ExpertBatch, ExpertPart};
+use crate::domain::kernel::kernel_types::{ColumnKernel, Kernel, ModelKernel};
 use crate::domain::kernel::label_types::Label;
 use crate::domain::model::model_types::ModelConfig;
 use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
@@ -204,7 +208,7 @@ pub struct CycleTime {
 
 pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
     gpu: RefCell<GpuService<A>>,
-    /// The kernels by their Metal names.
+    /// The kernels by their Metal names, for the draft, which names its kernels by text until it leaves `src/legacy/`.
     names: KernelNames,
     /// The proof of the last wait: the host reads and writes the buffers under it between cycles.
     settled: GpuSettled,
@@ -337,8 +341,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             ensure!(context.is_multiple_of(IDX_BLOCK), "a context past {} positions is a multiple of {IDX_BLOCK}", at.indexer_top_k());
         }
         let names = KernelNames::default();
-        for (kernel, threads) in [("gdn_step", GDN_THREADS), ("qsa_prep", 576), ("argmax", 1024)] {
-            let max = gpu.max_threads(names.kernel(kernel)?).legacy()? as usize;
+        for (kernel, threads) in [(ModelKernel::GdnStep, GDN_THREADS), (ModelKernel::QsaPrep, 576), (ModelKernel::Argmax, 1024)] {
+            let max = gpu.max_threads(Kernel::Model(kernel)).legacy()? as usize;
             ensure!(max >= threads, "{kernel} runs {threads} threads per group, the GPU allows {max}");
         }
         let settled = gpu.settle(None).legacy()?;
@@ -807,9 +811,10 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             self.hc_mix(&mut cmd, layer.hc_attn(), n)?;
             if let Some(k) = self.captures.iter().position(|&id| id + 1 == il) {
                 let step = Step { width: self.captures.len() as u32, layer: k as u32, ..Step::default() };
-                self.dispatch(
+                self.labelled(
                     &mut cmd,
-                    "capture",
+                    "",
+                    Kernel::Model(ModelKernel::Capture),
                     &[(&self.a.mixed).into(), (&self.a.captures).into()],
                     step,
                     Launch::new([self.config.embd() / 256, n, 1], [256, 1, 1], 0),
@@ -825,9 +830,10 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             self.combine(&mut cmd, layer.hc_ffn(), true, n)?;
             if let Some(k) = self.taps.iter().position(|&l| l == il) {
                 let step = Step { width: self.taps.len() as u32, layer: k as u32, ..Step::default() };
-                self.dispatch(
+                self.labelled(
                     &mut cmd,
-                    "hc_tap",
+                    "",
+                    Kernel::Model(ModelKernel::HcTap),
                     &[(&self.a.res).into(), (&self.a.taps).into()],
                     step,
                     Launch::new([self.config.embd() / 256, n, 1], [256, 1, 1], 0),
@@ -845,13 +851,20 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 self.gpu.borrow().write::<u32>(&mut self.a.head_rows, &self.settled)[..last.len()].copy_from_slice(&last);
                 let binds = [(&self.a.mixed).into(), (&self.a.head_in).into(), (&self.a.head_rows).into()];
                 let launch = Launch::new([self.config.embd() / 256, last.len(), 1], [256, 1, 1], 0);
-                self.dispatch(&mut cmd, "gather_rows", &binds, Step::default(), launch)?;
+                self.labelled(&mut cmd, "", Kernel::Model(ModelKernel::GatherRows), &binds, Step::default(), launch)?;
                 self.linear(&mut cmd, self.weights.head().output(), &self.a.head_in, &self.a.logits, last.len())?;
                 last.len()
             }
         };
         let step = Step { width: self.config.vocab() as u32, ..Step::default() };
-        self.dispatch(&mut cmd, "argmax", &[(&self.a.logits).into(), (&self.a.tokens).into()], step, Launch::linear(headed, 1024))?;
+        self.labelled(
+            &mut cmd,
+            "",
+            Kernel::Model(ModelKernel::Argmax),
+            &[(&self.a.logits).into(), (&self.a.tokens).into()],
+            step,
+            Launch::linear(headed, 1024),
+        )?;
         let encode = begun.elapsed().as_secs_f64() - inputs;
         let (settled, timing) = self.finish(cmd)?;
         self.settled = settled;
@@ -911,8 +924,9 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         Ok(())
     }
 
+    /// One dispatch of the draft, which names its kernel by text, named in the profile and the skip filter by it.
     pub(crate) fn dispatch<P: Pod>(&self, cmd: &mut GpuCommands<A>, kernel: &str, binds: &[Bind<'_, A::Buffer>], params: P, launch: Launch) -> Result<()> {
-        self.labelled(cmd, "", kernel, binds, params, launch)
+        self.labelled(cmd, "", self.names.kernel(kernel)?, binds, params, launch)
     }
 
     /// Runs the expert kernels in half precision (inputs and products, sums in float): faster,
@@ -946,13 +960,19 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.gpu.get_mut().skip((!labels.is_empty()).then(|| GpuSkipService::new(labels)));
     }
 
-    /// One dispatch, named in the profile and the skip filter by `part` and its kernel.
-    fn labelled<P: Pod>(&self, cmd: &mut GpuCommands<A>, part: &str, kernel: &str, binds: &[Bind<'_, A::Buffer>], params: P, launch: Launch) -> Result<()> {
-        let kernel = self.names.kernel(kernel)?;
+    /// One dispatch, named in the profile and the skip filter by `part` and its kernel, or by its kernel alone when
+    /// `part` is empty.
+    fn labelled<P: Pod>(&self, cmd: &mut GpuCommands<A>, part: &str, kernel: Kernel, binds: &[Bind<'_, A::Buffer>], params: P, launch: Launch) -> Result<()> {
         self.gpu.borrow_mut().dispatch(cmd, GpuStep::new(Label::new(part, kernel), binds, &params, launch)).legacy()
     }
 
-    /// The most threads a threadgroup of `kernel` may have.
+    /// `value`, or V1's failure on a kernel that the library does not hold, which V1 looked up by the name `name`
+    /// renders: a half expert kernel of a format that is not an iq format, or a glu kernel of more than 8 rows.
+    fn held<T>(value: Option<T>, name: impl FnOnce() -> String) -> Result<T> {
+        value.or_fail(TARGET_KERNEL_MISSING, || format!("no kernel named {}", name())).legacy()
+    }
+
+    /// The most threads a threadgroup of the draft's kernel `kernel` may have.
     pub(crate) fn max_threads(&self, kernel: &str) -> Result<usize> {
         let kernel = self.names.kernel(kernel)?;
         Ok(self.gpu.borrow_mut().max_threads(kernel).legacy()? as usize)
@@ -1041,15 +1061,15 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let c = &self.config;
         let step = Step { eps: c.eps(), ..Step::default() };
         let binds = [(&a.res).into(), self.weights.vector(hc.norm()), (&a.xn).into()];
-        self.dispatch(cmd, "hc_norm", &binds, step, Launch::new([c.streams(), n, 1], [256, 1, 1], 0))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::HcNorm), &binds, step, Launch::new([c.streams(), n, 1], [256, 1, 1], 0))?;
         self.linear(cmd, hc.down(), &a.xn, &a.lo, n)?;
         let d = hc.down().matrix();
         let scale = 1.0 / c.streams() as f32;
         let step = Step { width: d.rows() as u32, rank: c.hc_rank() as u32, scale, ..Step::default() };
-        self.dispatch(cmd, "hc_act", &[(&a.lo).into(), (&a.act).into()], step, Launch::linear(n, c.hc_rank()))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::HcAct), &[(&a.lo).into(), (&a.act).into()], step, Launch::linear(n, c.hc_rank()))?;
         self.linear(cmd, hc.up(), &a.act, &a.gate, n)?;
         let binds = [(&a.xn).into(), (&a.gate).into(), (&a.mixed).into(), (&a.mixed_h).into()];
-        self.dispatch(cmd, "hc_mix", &binds, step, Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0))
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::HcMix), &binds, step, Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0))
     }
 
     /// Adds the block output to the streams, with the inject weights of the mixer `hc`.
@@ -1058,9 +1078,9 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let c = &self.config;
         let d = hc.down().matrix();
         let step = Step { width: d.rows() as u32, rank: c.hc_rank() as u32, scale: 1.0 / c.streams() as f32, ..Step::default() };
-        let (kernel, out) = if ffn { ("hc_combine_shared", &a.moe) } else { ("hc_combine", &a.out) };
+        let (kernel, out) = if ffn { (ModelKernel::HcCombineShared, &a.moe) } else { (ModelKernel::HcCombine, &a.out) };
         let binds = [(&a.res).into(), out.into(), (&a.lo).into(), (&a.shared).into(), (&a.shared_gate).into()];
-        self.dispatch(cmd, kernel, &binds, step, Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0))
+        self.labelled(cmd, "", Kernel::Model(kernel), &binds, step, Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0))
     }
 
     /// The byte offsets of GDN layer `k`'s rows in `qkvz`, `ba` and `co`.
@@ -1084,14 +1104,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let step =
             Step { layer: k as u32, layers: self.gdn_layers as u32, eps: self.config.eps(), scale: 1.0 / (g.head() as f32).sqrt(), verify, ..Step::default() };
         let binds = [qkvz, self.weights.vector(gdn.conv()), (&self.state.conv).into(), co, (&a.groups).into()];
-        self.dispatch(cmd, "gdn_conv", &binds, step, Launch::new([g.conv_dim() / 256, groups, 1], [256, 1, 1], 0))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::GdnConv), &binds, step, Launch::new([g.conv_dim() / 256, groups, 1], [256, 1, 1], 0))?;
         let (gd, qk) = ((&a.gdn_gd).into(), (&a.gdn_qk).into());
         let binds = [co, ba, self.weights.vector(gdn.dt_bias()), self.weights.vector(gdn.a()), gd, qk];
-        self.dispatch(cmd, "gdn_prep", &binds, step, Launch::linear(n, 32 * g.key_heads()))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::GdnPrep), &binds, step, Launch::linear(n, 32 * g.key_heads()))?;
         let binds = [co, gd, qk, (&self.state.ssm).into(), (&a.gdn_y).into(), (&a.groups).into()];
-        self.dispatch(cmd, "gdn_step", &binds, step, Launch::new([g.value_heads(), groups, 1], [GDN_THREADS, 1, 1], 0))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::GdnStep), &binds, step, Launch::new([g.value_heads(), groups, 1], [GDN_THREADS, 1, 1], 0))?;
         let binds = [qkvz, self.weights.vector(gdn.norm()), (&a.gdn_y).into()];
-        self.dispatch(cmd, "gdn_gate", &binds, step, Launch::new([n, g.value_heads(), 1], [32, 1, 1], 0))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::GdnGate), &binds, step, Launch::new([n, g.value_heads(), 1], [32, 1, 1], 0))?;
         self.linear(cmd, gdn.out(), &a.gdn_y, &a.out, n)
     }
 
@@ -1122,13 +1142,27 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let mut cmd = if side { self.gpu.borrow_mut().commands(GpuQueue::Side).legacy()? } else { self.commands()? };
         let step = Step { width: VERIFY_ROWS as u32, layers: self.gdn_layers as u32, eps: c.eps(), ..Step::default() };
         let binds = [(&a.qkvz).into(), (&self.state.conv).into(), (&a.groups).into()];
-        self.dispatch(&mut cmd, "gdn_conv_commit", &binds, step, Launch::new([g.conv_dim() / 256, groups.len(), self.gdn_layers], [256, 1, 1], 0))?;
+        self.labelled(
+            &mut cmd,
+            "",
+            Kernel::Model(ModelKernel::GdnConvCommit),
+            &binds,
+            step,
+            Launch::new([g.conv_dim() / 256, groups.len(), self.gdn_layers], [256, 1, 1], 0),
+        )?;
         let binds = [(&a.co).into(), (&a.ba).into(), self.weights.vectors().into(), (&self.gdn_vectors).into(), (&self.state.ssm).into(), (&a.groups).into()];
         let launch = Launch::new([g.value_heads(), groups.len(), self.gdn_layers], [GDN_THREADS, 1, 1], 0);
-        self.dispatch(&mut cmd, "gdn_replay", &binds, step, launch)?;
+        self.labelled(&mut cmd, "", Kernel::Model(ModelKernel::GdnReplay), &binds, step, launch)?;
         let binds = [(&self.state.ple).into(), (&a.ple_stash).into(), (&a.groups).into()];
         let width = c.streams() * c.embd();
-        self.dispatch(&mut cmd, "ple_commit", &binds, Step::default(), Launch::new([width / 256, groups.len(), 1], [256, 1, 1], 0))?;
+        self.labelled(
+            &mut cmd,
+            "",
+            Kernel::Model(ModelKernel::PleCommit),
+            &binds,
+            Step::default(),
+            Launch::new([width / 256, groups.len(), 1], [256, 1, 1], 0),
+        )?;
         // The next use of the state waits for the replay: on the side queue, the GPU runs it
         // while the draft ingests the rows and proposes the next blocks. A profile waits.
         if self.gpu.borrow().profiling() {
@@ -1174,7 +1208,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             (&self.state.values).into(),
             (&a.rows).into(),
         ];
-        self.dispatch(cmd, "qsa_prep", &binds, step, Launch::linear(n, 32 * (at.heads() + at.kv_heads())))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaPrep), &binds, step, Launch::linear(n, 32 * (at.heads() + at.kv_heads())))?;
         if self.indexer {
             let binds = [
                 (&a.index_qraw).into(),
@@ -1185,7 +1219,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 (&self.state.index_keys).into(),
                 (&a.rows).into(),
             ];
-            self.dispatch(cmd, "qsa_index_prep", &binds, step, Launch::linear(n, 32 * (IDX_HEADS + 1)))?;
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaIndexPrep), &binds, step, Launch::linear(n, 32 * (IDX_HEADS + 1)))?;
             let binds = [
                 (&self.state.index_keys).into(),
                 self.weights.vector(qsa.indexer().k_norm().legacy()?),
@@ -1193,13 +1227,13 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 (&self.state.index_blocks).into(),
                 (&a.rows).into(),
             ];
-            self.dispatch(cmd, "qsa_index_pool", &binds, step, Launch::linear(n, 32))?;
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaIndexPool), &binds, step, Launch::linear(n, 32))?;
             if blocks > IDX_TOP {
                 let binds = [(&a.index_q).into(), (&self.state.index_blocks).into(), (&a.index_scores).into(), (&a.rows).into()];
                 let launch = Launch::new([blocks.div_ceil(128), n, 1], [128, 1, 1], 0);
-                self.dispatch(cmd, "qsa_index_score", &binds, step, launch)?;
+                self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaIndexScore), &binds, step, launch)?;
                 let binds = [(&a.index_scores).into(), (&a.index_lists).into(), (&a.rows).into()];
-                self.dispatch(cmd, "qsa_index_select", &binds, step, Launch::linear(n, 256))?;
+                self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaIndexSelect), &binds, step, Launch::linear(n, 256))?;
             }
         }
         // The positions of the longest row, in chunks of whole steps: no more chunks than it
@@ -1218,10 +1252,10 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             (&a.qg).into(),
             (&a.attn).into(),
         ];
-        self.dispatch(cmd, "qsa_attend", &binds, step, Launch::new([at.kv_heads(), n, chunks], [32, 1, 1], 0))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaAttend), &binds, step, Launch::new([at.kv_heads(), n, chunks], [32, 1, 1], 0))?;
         if chunks > 1 {
             let binds = [(&a.attn_part).into(), (&a.attn_ml).into(), (&a.qg).into(), (&a.attn).into()];
-            self.dispatch(cmd, "qsa_combine", &binds, step, Launch::new([at.heads(), n, 1], [32, 1, 1], 0))?;
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::QsaCombine), &binds, step, Launch::new([at.heads(), n, 1], [32, 1, 1], 0))?;
         }
         self.linear(cmd, qsa.output(), &a.attn, &a.out, n)
     }
@@ -1235,11 +1269,18 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         // Each layer keeps its routes for the cycle: `routes` reads them afterwards.
         let route = Bind::new(&a.route, il * MAX_ROWS * used * 2 * 4);
         let binds = [(&a.router).into(), (&a.mixed).into(), self.weights.vector(ffn.gate_inp_shexp()), route, (&a.shared_gate).into()];
-        self.dispatch(cmd, "moe_route", &binds, Step::default(), Launch::linear(n, 256))?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::MoeRoute), &binds, Step::default(), Launch::linear(n, 256))?;
         if let Some(total) = activate {
             cmd.overlap();
             let step = Step { width: total as u32, ..Step::default() };
-            self.dispatch(cmd, "silu_mul", &[(&a.shared_h).into(), (&a.shared_u).into()], step, Launch::linear(total.div_ceil(256), 256))?;
+            self.labelled(
+                cmd,
+                "",
+                Kernel::Model(ModelKernel::SiluMul),
+                &[(&a.shared_h).into(), (&a.shared_u).into()],
+                step,
+                Launch::linear(total.div_ceil(256), 256),
+            )?;
         }
 
         let (gate, up, down) = (ffn.gate_exps().matrix(), ffn.up_exps().matrix(), ffn.down_exps().matrix());
@@ -1254,7 +1295,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             used: used as u32,
         };
         let ((gc, gm), (uc, um), (dc, dm)) = (self.weights.codes(ffn.gate_exps()), self.weights.codes(ffn.up_exps()), self.weights.codes(ffn.down_exps()));
-        let (h, x, mid) = if self.half_experts { ("h_", &a.mixed_h, &a.experts_h) } else { ("", &a.mixed, &a.experts) };
+        let (x, mid) = if self.half_experts { (&a.mixed_h, &a.experts_h) } else { (&a.mixed, &a.experts) };
         let shared_down = |cmd: &mut GpuCommands<A>| {
             cmd.overlap();
             self.linear(cmd, ffn.down_shexp(), &a.shared_h, &a.shared, n)
@@ -1265,10 +1306,17 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             let step = Step { width: pairs as u32, ..Step::default() };
             let slices = Launch::new([pairs.div_ceil(GROUP_SLICE), 1, 1], [GROUP_SLICE, 1, 1], 0);
             let (counts, base, ranks) = ((&a.group_counts).into(), (&a.group_base).into(), (&a.group_ranks).into());
-            self.dispatch(cmd, "moe_count", &[route, counts, ranks], step, slices)?;
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::MoeCount), &[route, counts, ranks], step, slices)?;
             let tiles = (&a.group_tiles).into();
-            self.dispatch(cmd, "moe_scan", &[counts, base, (&a.plan).into(), tiles], step, Launch::linear(1, self.config.moe().experts()))?;
-            self.dispatch(cmd, "moe_place", &[route, base, ranks, (&a.plan).into()], step, slices)?;
+            self.labelled(
+                cmd,
+                "",
+                Kernel::Model(ModelKernel::MoeScan),
+                &[counts, base, (&a.plan).into(), tiles],
+                step,
+                Launch::linear(1, self.config.moe().experts()),
+            )?;
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::MoePlace), &[route, base, ranks, (&a.plan).into()], step, slices)?;
             shared_down(cmd)?;
             let most = pairs.min(self.config.moe().experts());
             // Several pairs per expert: tiles of pairs of one expert multiply them.
@@ -1278,50 +1326,76 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             let stage = |cmd: &mut GpuCommands<A>,
                          m: &WeightMatrix,
                          (codes, meta): (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>),
-                         mode: &str,
+                         part: ExpertPart,
                          x: Bind<'_, A::Buffer>,
                          out: Bind<'_, A::Buffer>| {
                 let launch = Launch::new([m.padded_rows() / 128, pairs / TILE_PAIRS + most, 1], [128, 1, 1], 0);
                 let binds = [codes, meta, x, out, (&a.plan).into(), route, (&a.experts).into(), tiles];
-                let kernel = format!("expert_stage_{mode}_{}", m.format());
-                self.labelled(cmd, &format!("experts {mode}"), &kernel, &binds, params(m), launch)?;
+                let format = Self::held(m.format().expert_half(), || format!("expert_stage_{part}_{}", m.format()))?;
+                let label = match part {
+                    ExpertPart::Gate => "experts gate",
+                    ExpertPart::Up => "experts up",
+                    ExpertPart::Down => "experts down",
+                };
+                self.labelled(cmd, label, Kernel::Column(ColumnKernel::ExpertStage(part, format)), &binds, params(m), launch)?;
                 cmd.overlap();
-                let kernel = format!("expert_thin_{mode}_{}", m.format());
-                self.labelled(cmd, &format!("experts {mode}"), &kernel, &binds, params(m), launch)
+                self.labelled(cmd, label, Kernel::Column(ColumnKernel::ExpertThin(part, format)), &binds, params(m), launch)
             };
-            let (batch, wide) = if n >= WIDE_ROWS { (8, "_b8") } else { (4, "") };
+            let (batch, wide) = if n >= WIDE_ROWS { (8, ExpertBatch::B8) } else { (4, ExpertBatch::B4) };
             if staged(&gate) {
-                stage(cmd, &gate, (gc, gm), "gate", x.into(), (&a.experts).into())?;
-                stage(cmd, &up, (uc, um), "up", x.into(), (&a.experts_h).into())?;
+                stage(cmd, &gate, (gc, gm), ExpertPart::Gate, x.into(), (&a.experts).into())?;
+                stage(cmd, &up, (uc, um), ExpertPart::Up, x.into(), (&a.experts_h).into())?;
             } else {
                 let sgs = (gate.columns() / 256).min(4);
                 let binds = [gc, gm, uc, um, x.into(), mid.into(), (&a.plan).into()];
                 let launch = Launch::new([gate.padded_rows() / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 2 * 32 * 4);
-                let kernel = format!("expert_glu_grouped_{h}{}{wide}", gate.format());
-                self.labelled(cmd, "experts gate+up", &kernel, &binds, params(&gate), launch)?;
+                let kernel = if self.half_experts {
+                    ColumnKernel::ExpertGluGroupedHalf(
+                        Self::held(gate.format().expert_half(), || format!("expert_glu_grouped_h_{}{wide}", gate.format()))?,
+                        wide,
+                    )
+                } else {
+                    ColumnKernel::ExpertGluGrouped(gate.format(), wide)
+                };
+                self.labelled(cmd, "experts gate+up", Kernel::Column(kernel), &binds, params(&gate), launch)?;
             }
             if staged(&down) {
-                stage(cmd, &down, (dc, dm), "down", mid.into(), (&a.parts).into())?;
+                stage(cmd, &down, (dc, dm), ExpertPart::Down, mid.into(), (&a.parts).into())?;
             } else {
                 let sgs = (down.columns() / 256).min(4);
                 let binds = [dc, dm, mid.into(), (&a.parts).into(), route, (&a.plan).into()];
                 let launch = Launch::new([down.padded_rows() / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 32 * 4);
-                let kernel = format!("expert_down_grouped_{h}{}{wide}", down.format());
-                self.labelled(cmd, "experts down", &kernel, &binds, params(&down), launch)?;
+                let kernel = if self.half_experts {
+                    ColumnKernel::ExpertDownGroupedHalf(
+                        Self::held(down.format().expert_half(), || format!("expert_down_grouped_h_{}{wide}", down.format()))?,
+                        wide,
+                    )
+                } else {
+                    ColumnKernel::ExpertDownGrouped(down.format(), wide)
+                };
+                self.labelled(cmd, "experts down", Kernel::Column(kernel), &binds, params(&down), launch)?;
             }
             let launch = Launch::new([self.config.embd() / 256, n, 1], [256, 1, 1], 0);
-            self.dispatch(cmd, "moe_sum", &[(&a.parts).into(), (&a.moe).into()], Step::default(), launch)
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::MoeSum), &[(&a.parts).into(), (&a.moe).into()], Step::default(), launch)
         } else {
             let sgs = (gate.columns() / 256).min(4);
             let binds = [gc, gm, uc, um, x.into(), mid.into(), route];
             let launch = Launch::new([gate.padded_rows() / 32, n * used, 1], [32 * sgs, 1, 1], sgs * 2 * 32 * 4);
-            let kernel = format!("expert_glu_{h}{}", gate.format());
-            self.labelled(cmd, "experts gate+up", &kernel, &binds, params(&gate), launch)?;
+            let kernel = if self.half_experts {
+                ColumnKernel::ExpertGluHalf(Self::held(gate.format().expert_half(), || format!("expert_glu_h_{}", gate.format()))?)
+            } else {
+                ColumnKernel::ExpertGlu(gate.format())
+            };
+            self.labelled(cmd, "experts gate+up", Kernel::Column(kernel), &binds, params(&gate), launch)?;
             shared_down(cmd)?;
             let binds = [dc, dm, mid.into(), (&a.moe).into(), route];
             let launch = Launch::new([down.padded_rows() / 32, n, 1], [32 * used, 1, 1], used * 32 * 4);
-            let kernel = format!("expert_down_{h}{}", down.format());
-            self.labelled(cmd, "experts down", &kernel, &binds, params(&down), launch)
+            let kernel = if self.half_experts {
+                ColumnKernel::ExpertDownHalf(Self::held(down.format().expert_half(), || format!("expert_down_h_{}", down.format()))?)
+            } else {
+                ColumnKernel::ExpertDown(down.format())
+            };
+            self.labelled(cmd, "experts down", Kernel::Column(kernel), &binds, params(&down), launch)
         }
     }
 
@@ -1339,8 +1413,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             return Ok(Some(n * sg.rows()));
         }
         let r = n.next_power_of_two();
-        let kernel = format!("glu_{}_r{r}", sg.format());
-        let most = self.max_threads(&kernel)? / 32;
+        let kernel = Kernel::Column(ColumnKernel::Glu(sg.format(), Self::held(ColumnRows::from_count(r), || format!("glu_{}_r{r}", sg.format()))?));
+        let most = self.gpu.borrow_mut().max_threads(kernel).legacy()? as usize / 32;
         let sgs = (sg.columns() / 256).min(8).min(16384 / (2 * r * 128)).min(most);
         let params = ColumnParams {
             in_dim: sg.columns() as u32,
@@ -1356,7 +1430,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let binds = [gc, gm, uc, um, (&a.mixed).into(), (&a.shared_h).into(), (&a.none).into()];
         let launch = Launch::new([sg.padded_rows() / 32, 1, 1], [32 * sgs, 1, 1], sgs * 2 * r * 32 * 4);
         cmd.overlap();
-        self.labelled(cmd, "shared gate+up", &kernel, &binds, params, launch)?;
+        self.labelled(cmd, "shared gate+up", kernel, &binds, params, launch)?;
         Ok(None)
     }
 
@@ -1371,7 +1445,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let step = Step { width: groups as u32, eps: self.config.eps(), ..Step::default() };
         let launch = Launch::new([self.config.streams(), n, 1], [256, 1, 1], 0);
         let binds = [(&a.ple_key).into(), (&a.ple_value).into(), (&a.res).into(), norm_key, norm_query, norm_conv, (&a.ple_stash).into()];
-        self.dispatch(cmd, "ple_norm", &binds, step, launch).context("PLE")?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::PleNorm), &binds, step, launch).context("PLE")?;
         let binds = [
             (&a.ple_key).into(),
             (&a.ple_value).into(),
@@ -1384,11 +1458,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             (&a.groups).into(),
             (&a.ple_stash).into(),
         ];
-        self.dispatch(cmd, "ple_apply", &binds, step, launch).context("PLE")?;
+        self.labelled(cmd, "", Kernel::Model(ModelKernel::PleApply), &binds, step, launch).context("PLE")?;
         if verify == 0 {
             let binds = [(&self.state.ple).into(), (&a.ple_stash).into(), (&a.groups).into()];
             let width = self.config.streams() * self.config.embd();
-            self.dispatch(cmd, "ple_commit", &binds, Step::default(), Launch::new([width / 256, groups, 1], [256, 1, 1], 0))?;
+            self.labelled(cmd, "", Kernel::Model(ModelKernel::PleCommit), &binds, Step::default(), Launch::new([width / 256, groups, 1], [256, 1, 1], 0))?;
         }
         Ok(())
     }

@@ -109,6 +109,7 @@ gpu.dispatch(&mut commands, GpuStep::new(Label::new("attn_q", kernel), &binds, &
 - Le chargement de la cible vérifie trois noyaux à l'avance, comme V1 : `gdn_step` (512 threads), `qsa_prep` (576) et `argmax` (1024).
 - Le nombre de threads de `top_k` du brouillon se calcule une fois au chargement : `(max_threads(TopK).min(1024) / 32) * 32`.
 - Aucun travail de texte par dispatch : la table s'indexe par `kernel.index()`. Le nom d'un noyau se rend une seule fois, à la première construction.
+  - **Temporaire (migration).** La cible nomme chaque noyau par une valeur `Kernel` : `Kernel::Model(ModelKernel::…)` et les familles de `ColumnKernel` avec leurs formats typés. Le brouillon de `src/legacy/` nomme encore ses noyaux par des chaînes jusqu'à S11 : le `dispatch` de la façade les traduit par `KernelNames`, un hachage par dispatch.
 
 ## Les limites de threads
 

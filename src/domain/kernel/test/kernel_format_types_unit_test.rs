@@ -46,3 +46,12 @@ fn the_rows_of_a_column_kernel_are_v1s_next_power_of_two() {
         assert_eq!(covering.to_string(), format!("r{}", rows.next_power_of_two()));
     }
 }
+
+#[test]
+fn a_column_or_glu_kernel_reads_exactly_1_2_4_or_8_rows() {
+    for count in 0..=1024_usize {
+        let held = [1, 2, 4, 8].contains(&count);
+        let rows = ColumnRows::from_count(count).map(|rows| (rows.count(), rows.to_string()));
+        assert_eq!(rows, held.then(|| (count, format!("r{count}"))), "{count}");
+    }
+}

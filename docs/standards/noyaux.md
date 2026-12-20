@@ -39,7 +39,7 @@ kernels/
 - La règle `No.Lab.Kernel` refuse `LabKernel` et `dispatch_lab` hors de `usecases/lab/**`, `domain/kernel/**` et `services/infrastructure/gpu/**`.
 - Le code n'a aucune variante de diagnostic de noyau (`MODE`, `*_nodecode`, `*_nox`, `*_noweights`, `*_hx`, `*_hg`). Une mesure de diagnostic est une expérience de labo.
 
-Le code de V1 atteint les noyaux de labo par `Gpu::lab_pipeline` (`src/legacy/gpu/mod.rs`). **Temporaire (migration).** Ce chemin disparaît avec `src/legacy/`.
+**Temporaire (migration).** Les expériences de `src/legacy/lab/` nomment leurs noyaux de labo par des chaînes, que `KernelNames::lab_kernel` (`src/legacy/gpu/mod.rs`) traduit en `LabKernel` pour `GpuService::dispatch_lab`. Ce chemin disparaît avec `src/legacy/`.
 
 ## La compilation
 
@@ -126,6 +126,7 @@ impl Display for Kernel { /* writes the Metal function name, no allocation */ }
 | `lab_kernel_types.rs` | `LabKernel` : `Machine` (`lab.metal`, 10 noyaux), `Linear` (`linear.metal`, 10 formats × 8 tuiles), `ColumnMma` (`column_mma.metal`, 5 formats × 2 tuiles) |
 
 - Un noyau qui n'existe pas ne peut pas se nommer. Le type de chaque champ d'une famille contient exactement les valeurs que la bibliothèque instancie. Exemple : `ColumnKernel::FragHalf(FragHalfFormat, FragHalfTile)` ne peut pas nommer `column_frag_bf16_rb1_h`. Un noyau absent est une erreur de compilation, pas un `Result`.
+- Deux choix de la cible demandent un noyau absent, seulement avec un autre modèle que celui de V1 : un noyau d'expert en demi-précision pour un format qui n'est pas iq (`expert_glu_h_q4_k`), et le noyau glu de l'expert partagé au-delà de 8 lignes (`glu_iq2_xxs_r16`). La conversion typée (`ColumnFormat::expert_half`, `ColumnRows::from_count`) rend alors `None`, et la cible échoue au même dispatch que V1, avec son texte `no kernel named {name}` (`TARGET_KERNEL_MISSING`).
 - `index()` donne l'indice dense de la table des pipelines : une bijection sur `0..COUNT`. Chaque famille occupe un bloc d'indices, le premier champ en poids fort.
 - `from_index` est l'inverse de `index`. La façade de V1 l'utilise pour construire sa table des noms.
 - `Display` écrit le nom de la fonction Metal sans allouer.
@@ -133,7 +134,7 @@ impl Display for Kernel { /* writes the Metal function name, no allocation */ }
 - `LabKernel` est une énumération séparée, avec sa propre table de 100 pipelines.
 - `Label<'a>` (`label_types.rs`) est `Copy` : une partie (`&'a str`) et un noyau. Son `Display` écrit le label de V1 : le noyau seul quand la partie est vide, sinon la partie, une espace et le noyau. Il rend le texte seulement quand le profil ou le filtre le demande. **Temporaire (migration).** `Label` arrive avec la partie B2 de S5. Les labels restent jusque-là des chaînes de V1.
 
-**Temporaire (migration).** La façade de V1 (`src/legacy/gpu/mod.rs`) range ses pipelines dans deux tables indexées par `Kernel::index` et `LabKernel::index`. Ses appelants nomment encore les noyaux par des chaînes. Deux tables nom → noyau, construites une fois dans `Gpu::new` par `from_index`, traduisent ces chaînes. Ces tables disparaissent avec `src/legacy/`.
+**Temporaire (migration).** La cible nomme chaque noyau par une valeur `Kernel` depuis S10a. Le brouillon de `src/legacy/` (jusqu'à S11) et les expériences de `src/legacy/lab/` nomment encore leurs noyaux par des chaînes. `KernelNames` (`src/legacy/gpu/mod.rs`) les traduit par deux tables nom → noyau, construites une fois par `from_index`. Ces tables disparaissent avec `src/legacy/`.
 
 ### Les listes de noyaux
 

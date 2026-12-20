@@ -155,6 +155,18 @@ impl ColumnRows {
         }
     }
 
+    /// The column or glu kernel that reads exactly `count` rows at once, the inverse of `count`: none past 8 rows or
+    /// for a count that is not a power of two.
+    pub const fn from_count(count: usize) -> Option<Self> {
+        match count {
+            1 => Some(Self::R1),
+            2 => Some(Self::R2),
+            4 => Some(Self::R4),
+            8 => Some(Self::R8),
+            _ => None,
+        }
+    }
+
     /// The rows the kernel reads at once: 1, 2, 4 or 8.
     pub const fn count(self) -> usize {
         match self {
