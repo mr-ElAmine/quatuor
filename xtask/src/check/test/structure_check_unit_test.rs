@@ -38,14 +38,41 @@ fn an_interface_file_holds_traits_only() {
     assert!(found[0].contains("traits only"), "{found:?}");
 }
 
+const TARGET: (&str, &str) = ("src/application/services/model/target/target_model_service.rs", "pub struct TargetModelService { rows: u32 }");
+
 #[test]
-fn an_impl_outside_its_type_folder_is_refused_except_from_blocks() {
-    let owner = ("src/application/services/model/target/target_model_service.rs", "pub struct TargetModelService { rows: u32 }");
-    let block = ("src/application/services/model/target/blocks/target_ffn_types.rs", "impl TargetModelService { fn ffn(&self) {} }");
-    assert_eq!(findings(&[owner, block]), Vec::<String>::new());
+fn an_impl_outside_its_type_folder_is_refused_except_from_a_block() {
+    let block = ("src/application/services/model/target/blocks/target_ffn_block.rs", "use std::fmt;\nimpl TargetModelService { fn ffn(&self) {} }");
+    assert_eq!(findings(&[TARGET, block]), Vec::<String>::new());
     let stray = ("src/application/services/model/draft/draft_types.rs", "impl TargetModelService { fn ffn(&self) {} }");
-    let found = findings(&[owner, stray]);
+    let found = findings(&[TARGET, stray]);
     assert!(found[0].contains("outside its own folder"), "{found:?}");
+    let types = ("src/application/services/model/target/blocks/target_ffn_types.rs", "impl TargetModelService { fn ffn(&self) {} }");
+    let found = findings(&[TARGET, types]);
+    assert!(found[0].contains("outside its own folder"), "{found:?}");
+}
+
+#[test]
+fn a_block_file_sits_under_blocks() {
+    let found = findings(&[TARGET, ("src/application/services/model/target/target_ffn_block.rs", "impl TargetModelService { fn ffn(&self) {} }")]);
+    assert!(found[0].contains("belongs under `/blocks/`"), "{found:?}");
+}
+
+#[test]
+fn a_block_file_holds_only_uses_and_inherent_impls() {
+    for text in ["pub struct Ffn { rows: u32 }", "const ROWS: u32 = 8;", "impl Default for TargetModelService { fn default() -> Self { Self { rows: 0 } } }"] {
+        let found = findings(&[TARGET, ("src/application/services/model/target/blocks/target_ffn_block.rs", text)]);
+        assert!(found.iter().any(|finding| finding.contains("holds only `use` items and inherent `impl` blocks")), "{text}: {found:?}");
+    }
+}
+
+#[test]
+fn a_block_file_implements_only_the_type_of_the_folder_above_blocks() {
+    let draft = ("src/application/services/model/draft/draft_model_service.rs", "pub struct DraftModelService { rows: u32 }");
+    let block = ("src/application/services/model/target/blocks/target_ffn_block.rs", "impl DraftModelService { fn ffn(&self) {} }");
+    let found = findings(&[TARGET, draft, block]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`impl` of `DraftModelService`, which the folder above `blocks/` does not declare"), "{found:?}");
 }
 
 #[test]

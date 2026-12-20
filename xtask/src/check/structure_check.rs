@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use syn::Fields;
 use syn::Ident;
 use syn::Item;
+use syn::ItemImpl;
 use syn::Type;
 use syn::visit::Visit;
 
@@ -31,7 +32,7 @@ impl<'ast> Visit<'ast> for IdentCollector {
 
 impl StructureCheck {
     /// The closed list of roles: the file-name suffix, and the folder the file must sit in (`None`: any layer).
-    const ROLES: [(&str, Option<&str>); 19] = [
+    const ROLES: [(&str, Option<&str>); 20] = [
         ("_types", None),
         ("_constants", None),
         ("_error_code", None),
@@ -44,6 +45,7 @@ impl StructureCheck {
         ("_schema", Some("/validation/")),
         ("_entrypoint", Some("/src/entrypoints/")),
         ("_route", Some("/src/entrypoints/api/routes/")),
+        ("_block", Some("/blocks/")),
         ("_container", Some("/src/configuration/container/")),
         ("_unit_test", Some("/test/")),
         ("_integration_test", Some("/test/")),
@@ -61,8 +63,10 @@ impl StructureCheck {
     /// The one registry of error codes; it lists the layer aggregators.
     const REGISTRY: &str = "src/configuration/app_error_code.rs";
 
-    /// A folder split over `blocks/` implements the type of its parent folder.
+    /// A type split over `blocks/`: its `_block.rs` files implement the type of the folder above.
     const BLOCKS: &str = "blocks";
+
+    const BLOCK_ROLE: &str = "_block";
 
     const TEST: &str = "test";
 
@@ -106,7 +110,9 @@ impl StructureCheck {
                 Self::check_role(source, &mut findings);
             }
         }
-        Self::check_impls(sources, &mut findings);
+        let declared = Self::declared(sources);
+        Self::check_impls(sources, &declared, &mut findings);
+        Self::check_blocks(sources, &declared, &mut findings);
         Self::check_error_codes(sources, &mut findings);
         Self::check_test_folders(sources, &mut findings);
         findings
@@ -137,15 +143,25 @@ impl StructureCheck {
         }
     }
 
-    /// `impl` blocks outside their type's folder, and unit structs with no trait impl.
-    fn check_impls(sources: &[&RustSource], findings: &mut Vec<String>) {
+    /// The folders where each struct, enum or union is declared.
+    fn declared<'s>(sources: &[&'s RustSource]) -> BTreeMap<String, BTreeSet<&'s Path>> {
         let mut declared: BTreeMap<String, BTreeSet<&Path>> = BTreeMap::new();
-        let mut implemented = BTreeSet::new();
         for source in sources {
             for item in &source.file().items {
                 if let Some(name) = Self::declared_name(item) {
                     declared.entry(name).or_default().insert(source.folder());
                 }
+            }
+        }
+        declared
+    }
+
+    /// `impl` blocks outside their type's folder, and unit structs with no trait impl. A `_block.rs` file is
+    /// `check_blocks`'s.
+    fn check_impls(sources: &[&RustSource], declared: &BTreeMap<String, BTreeSet<&Path>>, findings: &mut Vec<String>) {
+        let mut implemented = BTreeSet::new();
+        for source in sources {
+            for item in &source.file().items {
                 if let Item::Impl(item) = item
                     && item.trait_.is_some()
                     && let Some(name) = Self::type_name(&item.self_ty)
@@ -154,15 +170,13 @@ impl StructureCheck {
                 }
             }
         }
-        for source in sources {
+        for source in sources.iter().filter(|source| !source.stem().ends_with(Self::BLOCK_ROLE)) {
             let folder = source.folder();
-            let parent = folder.parent().filter(|_| folder.ends_with(Self::BLOCKS));
             for item in &source.file().items {
                 if let Item::Impl(item) = item
                     && let Some(name) = Self::type_name(&item.self_ty)
                     && let Some(folders) = declared.get(&name)
                     && !folders.contains(folder)
-                    && parent.is_none_or(|parent| !folders.contains(parent))
                 {
                     findings.push(format!("{}: `impl` of `{name}` outside its own folder", source.path().display()));
                 }
@@ -171,6 +185,28 @@ impl StructureCheck {
                     && !implemented.contains(&item.ident.to_string())
                 {
                     findings.push(format!("{}: unit struct `{}` implements no trait", source.path().display(), item.ident));
+                }
+            }
+        }
+    }
+
+    /// A `_block.rs` file holds only `use` items and inherent `impl` blocks of a type declared in the folder above its
+    /// `blocks/`.
+    fn check_blocks(sources: &[&RustSource], declared: &BTreeMap<String, BTreeSet<&Path>>, findings: &mut Vec<String>) {
+        for source in sources.iter().filter(|source| source.stem().ends_with(Self::BLOCK_ROLE)) {
+            let place = source.path().display();
+            let owner = source.folder().parent().filter(|_| source.folder().ends_with(Self::BLOCKS));
+            for item in &source.file().items {
+                if matches!(item, Item::Use(_)) {
+                    continue;
+                }
+                let Item::Impl(item @ ItemImpl { trait_: None, .. }) = item else {
+                    findings.push(format!("{place}: a block file holds only `use` items and inherent `impl` blocks"));
+                    continue;
+                };
+                let name = Self::type_name(&item.self_ty).unwrap_or_default();
+                if !declared.get(&name).is_some_and(|folders| owner.is_some_and(|owner| folders.contains(owner))) {
+                    findings.push(format!("{place}: `impl` of `{name}`, which the folder above `blocks/` does not declare"));
                 }
             }
         }

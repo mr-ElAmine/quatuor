@@ -46,7 +46,7 @@ src/
 - Trois dossiers portent un rôle, pas un sujet :
   - `test/` : les tests du sujet voisin ([tests.md](tests.md)) ;
   - `validation/` : les schémas serde ou clap, et la grammaire des noms de tenseurs (`TensorName`) ;
-  - `blocks/` : les parties d'un type réparti sur plusieurs fichiers (la cible et le brouillon).
+  - `blocks/` : les parties d'un type réparti sur plusieurs fichiers (la cible et le brouillon), une par fichier `_block.rs`.
 - Chaque dossier a un `mod.rs`. La lint clippy `self_named_module_files` refuse la forme `x.rs` à côté de `x/`.
 
 ## Les noms de fichier
@@ -67,10 +67,12 @@ Un fichier s'appelle `<sujet>[_<partie>]_<rôle>.rs`. Le rôle vient d'une liste
 | `_schema.rs` | Des types de schéma serde ou clap, ou une grammaire de noms (`TensorName`) | dossiers `validation/` |
 | `_entrypoint.rs` | Une commande CLI, ou la racine de l'API | `entrypoints/**` |
 | `_route.rs` | Une route HTTP | `entrypoints/api/routes/**` |
+| `_block.rs` | Des `use` et des `impl` inhérents du type déclaré dans le dossier au-dessus de `blocks/` : une partie de la cible ou du brouillon | dossiers `blocks/` |
 | `_container.rs` | La racine de composition | `configuration/container/` |
 | `_unit_test.rs`, `_integration_test.rs`, `_live_test.rs` | Des tests | dossiers `test/` |
 | `_mock.rs`, `_fixture.rs`, `_factory.rs` | Des doubles, des préparations, des générateurs | dossiers `test/` |
 
+- Un bloc s'appelle `<type>_<partie>_block.rs` : `target_ffn_block.rs`. Ce n'est pas un `_service.rs`, car ce rôle nommé exige un type principal du nom du fichier, et un bloc tient une partie d'un autre type. Un `_types.rs` cacherait le rôle.
 - Le sujet est dans le nom du fichier : `gpu_service.rs`, jamais `service.rs`. Raison : un nom seul dit le sujet et le rôle, et la lint `module_inception` ne se déclenche pas.
 - Le rôle reste un suffixe, pas un dossier. Raison : chaque dossier Rust coûte un `mod.rs`, et le suffixe garde le rôle visible et vérifiable.
 - Exemples : `gpu_service_types.rs`, `scheduler_admission_service.rs`, `chat_completion_request_schema.rs`, `kernel_types_unit_test.rs`.
@@ -111,7 +113,7 @@ mod test;
 - Une `macro_rules!` s'importe par chemin d'une seule façon : `pub(crate) use <macro>;` juste après sa définition, dans son `_macro.rs` (`pub(crate) use error_codes;`). Ce n'est pas une réexportation : la macro n'a pas d'autre chemin.
 - Les champs de structure sont privés. Exception : les structures de `abi!` ont des champs `pub`, car ce sont des octets de paramètres partagés avec les noyaux ([noyaux.md](noyaux.md)).
 - Un type réparti sur plusieurs fichiers d'un même dossier déclare ses champs `pub(super)`. Cela vaut seulement pour les `blocks/` de la cible et du brouillon.
-- Le contrôle `structure` refuse un `impl` d'un type hors de son propre dossier, sauf dans `blocks/`.
+- Le contrôle `structure` refuse un `impl` d'un type hors de son propre dossier. Seul un fichier `_block.rs` implémente le type du dossier au-dessus de son `blocks/`, par des `impl` inhérents. Il ne contient rien d'autre que des `use`.
 - `GpuPending` et `GpuSettled` ont des constructeurs privés. Seul `services/infrastructure/gpu/` peut les créer ([chemin-chaud.md](chemin-chaud.md)).
 
 ## Les imports
