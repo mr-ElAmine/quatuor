@@ -18,8 +18,11 @@ use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuP
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuPending, GpuSettled};
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
+use crate::application::services::model::linear::linear_service::LinearService;
+use crate::application::services::model::linear::linear_types::LinearMatrix;
 use crate::application::services::model::target_file::validation::tensor_name_schema::TensorName;
 use crate::application::services::model::weights::weights_service::WeightsService;
+use crate::application::services::model::weights::weights_types::WeightMatrix;
 use crate::domain::gpu::gpu_types::{Bind, GpuQueue, GpuStep, GpuTiming, Launch};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
@@ -33,7 +36,7 @@ use crate::domain::trace::trace_types::{TraceCycle, TraceHeads, TraceSlot};
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::gpu::KernelNames;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
-use weights::{Matrix, Weights};
+use weights::Weights;
 
 /// Rows of one cycle: the column kernels take at most 8.
 pub const MAX_ROWS: usize = 1024;
@@ -59,9 +62,6 @@ const PROFILED_DISPATCHES: usize = 2048;
 /// streams (about 18 rows a cycle, some under 16), -1 % at 2, the same at 1.
 const GROUPED_ROWS: usize = 8;
 
-/// The weight formats with a matrix-tile kernel (`column_frag_*`).
-const TILE_FORMATS: [&str; 5] = ["f32", "bf16", "q8_0", "q4_k", "q5_k"];
-
 /// The positions a row attends split into at most `ATT_CHUNKS` chunks, in whole steps of 32.
 const ATT_STEP: usize = 32;
 /// The SIMD groups `qsa_attend` aims at, one per chunk of a row and a key head: a cycle of
@@ -80,31 +80,12 @@ const WIDE_ROWS: usize = 96;
 /// 1.5 ms per cycle.
 const SIDE_COMMIT_SLOTS: usize = 8;
 
-/// Rows from which the half-precision experts of the formats of `STAGE_EXPERT_FORMATS` run on
+/// Rows from which the half-precision experts of the iq formats (`ColumnFormat::expert_half`) run on
 /// tiles of `TILE_PAIRS` pairs of one expert (`expert_stage_*`), each weight decoded once per
 /// tile, and the tiles of a few pairs pair by pair (`expert_thin_*`). Before `expert_thin`,
 /// cycle time against the grouped kernels, measured: +4 % at 20 rows, -2 % at 24, -5 % at 32,
 /// -19 % at 64, -21 % at 96; with it, the tiles pay from `GROUPED_ROWS` on.
 const STAGE_ROWS_EXPERTS: usize = GROUPED_ROWS;
-
-/// The expert formats with a matrix-tile kernel.
-const STAGE_EXPERT_FORMATS: [&str; 4] = ["iq2_xxs", "iq2_xs", "iq2_s", "iq1_m"];
-
-/// Formats with a matrix-tile kernel that decodes the weights in half (`column_frag_*_h`).
-const HALF_TILE_FORMATS: [&str; 3] = ["q8_0", "q4_k", "q5_k"];
-
-/// Whether `n` rows of a matrix of `out_dim` outputs, of a format of `HALF_TILE_FORMATS`, run
-/// on tiles of 64 rows by 64 columns (`column_stage_*`, each weight decoded once per tile)
-/// rather than on `column_frag_*_h` (each weight decoded once per 16 rows). Against the
-/// latter, with the SIMD groups the engine gives it (`lab column`): from 128 rows, the wide
-/// matrices (`attn_qkv_gate`, `attn_q`, the output head) take 9 to 15 % less time, but at 96
-/// rows 5 to 7 % more; the matrices of 2 048 outputs or fewer (`ssm_out`, `attn_output`,
-/// `ffn_*_shexp`, `attn_k`) gain only from 512 rows (4 to 12 %), and take 10 to 40 % more
-/// below 256. The output head, a tile of 64 rows against four groups of 16 rows of the
-/// other kernel: 14.1 against 16.6 ms from 49 to 64 rows.
-fn stage_rows(n: usize, out_dim: usize) -> bool {
-    n >= 512 || (n >= 128 && out_dim >= 4096) || ((49..=64).contains(&n) && out_dim >= 65_536)
-}
 
 /// Threads of `gdn_step`: one SIMD group per 8 state columns of a 128-column head.
 const GDN_THREADS: usize = 512;
@@ -260,9 +241,9 @@ pub struct Engine<'a, A: GpuInfrastructureInterface = Objc2MetalInfrastructure> 
     committing: RefCell<Option<GpuPending<A>>>,
     /// The expert kernels take their inputs in half precision and multiply in it.
     half_experts: bool,
-    /// The dense matrix-tile kernels decode their weights in half.
-    half_dense: bool,
-    /// Rows from which the half expert kernels of `STAGE_EXPERT_FORMATS` run on matrix
+    /// The products with the weight matrices, and their linear mode (`half_dense`).
+    linear: LinearService,
+    /// Rows from which the half expert kernels of the iq formats run on matrix
     /// tiles: `STAGE_ROWS_EXPERTS`, changed only to compare them on other cycles.
     tile_rows: usize,
 }
@@ -483,7 +464,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             verified: None,
             committing: RefCell::new(None),
             half_experts: false,
-            half_dense: false,
+            linear: LinearService::new(false),
             tile_rows: STAGE_ROWS_EXPERTS,
         })
     }
@@ -946,11 +927,11 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     /// Decodes the weights of the dense matrix-tile kernels in half where a kernel exists
     /// (scales rounded to half: relative errors near 1e-3 on the outputs). Off by default.
     pub fn set_half_dense(&mut self, on: bool) {
-        self.half_dense = on;
+        self.linear.set_half_dense(on);
     }
 
     pub fn half_dense(&self) -> bool {
-        self.half_dense
+        self.linear.half_dense()
     }
 
     /// Leaves out the dispatches whose label contains one of `labels`: a measure of their
@@ -1015,8 +996,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.weights_service
     }
 
-    fn codes(&self, m: &Matrix) -> (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) {
-        (Bind::new(&self.weights.codes, m.codes), Bind::new(&self.weights.meta, m.meta))
+    fn codes(&self, m: &WeightMatrix) -> (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) {
+        (Bind::new(&self.weights.codes, m.codes_offset()), Bind::new(&self.weights.meta, m.scales_offset()))
     }
 
     /// The token embedding row of `token`, in f32.
@@ -1032,8 +1013,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.linear_with(cmd, &self.weights, name, x, y, n)
     }
 
-    /// `y = x W^T` for the `n` rows of `x`, `W` the matrix `name` of `weights`: above 4
-    /// rows, on matrix tiles when the format has them, else by column kernels of up to 8 rows.
+    /// `y = x W^T` for the `n` rows of `x`, `W` the matrix `name` of `weights`, through the linear service.
     pub(crate) fn linear_with<'b>(
         &self,
         cmd: &mut GpuCommands<A>,
@@ -1046,72 +1026,8 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
     where
         A::Buffer: 'b,
     {
-        let (x, y): (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>) = (x.into(), y.into());
-        let m = weights.matrix(name)?;
-        let groups = m.out_pad / 32;
-        let blocks = m.in_dim / 256;
-        let (codes, meta) = (Bind::new(&weights.codes, m.codes), Bind::new(&weights.meta, m.meta));
-        let params = |rows: usize| ColumnParams {
-            in_dim: m.in_dim as u32,
-            out_dim: m.out_dim as u32,
-            rows: rows as u32,
-            in_stride: m.in_dim as u32,
-            out_stride: m.out_dim as u32,
-            expert_words: 0,
-            expert_meta: 0,
-            used: 1,
-        };
-        // Rows `first..first + count`, by groups of up to 8 rows of the column kernel.
-        let columns = |cmd: &mut GpuCommands<A>, first: usize, count: usize| -> Result<()> {
-            let mut done = 0;
-            while done < count {
-                let part = (count - done).min(8);
-                let r = part.next_power_of_two();
-                let kernel = format!("column_{}_r{r}", m.kernel);
-                let most = self.max_threads(&kernel)? / 32;
-                let sgs = (512 / groups).clamp(4, 32).min(blocks).min(16384 / (r * 128)).min(most).max(1);
-                let launch = Launch::new([groups, 1, 1], [32 * sgs, 1, 1], sgs * r * 32 * 4);
-                let at = first + done;
-                let (xs, ys) = (x.at(at * m.in_dim * 4), y.at(at * m.out_dim * 4));
-                self.labelled(cmd, kind(name), &kernel, &[codes, meta, xs, ys, (&self.a.none).into()], params(part), launch)?;
-                done += part;
-            }
-            Ok(())
-        };
-        // Rows `first..first + count` with the matrix-tile kernel: tiles of 8 rows, 1 or 2 per
-        // threadgroup (3 or 4 spill registers and run 3 times slower).
-        let half = self.half_dense && HALF_TILE_FORMATS.contains(&m.kernel);
-        // Many rows: tiles of 64 rows by 64 columns. Narrow outputs or long inputs leave too few
-        // tiles to fill the GPU (`hc_*_down_inject`: 260 outputs of 8192 inputs;
-        // `ssm_beta_alpha`: 64 outputs), and they keep the register tiles.
-        if half && stage_rows(n, m.out_dim) && m.out_dim >= 256 && m.in_dim <= 4096 {
-            let kernel = format!("column_stage_{}", m.kernel);
-            let launch = Launch::new([n.div_ceil(64), groups.div_ceil(2), 1], [128, 1, 1], 0);
-            return self.labelled(cmd, kind(name), &kernel, &[codes, meta, x, y, (&self.a.none).into()], params(n), launch);
-        }
-        let tiles = |cmd: &mut GpuCommands<A>, first: usize, count: usize| -> Result<()> {
-            let tiles = if count <= 8 { 1 } else { 2 };
-            let sgs = if groups < 128 { 8 } else { 4 }.min(blocks);
-            let shared = if sgs > 1 { sgs * tiles * 4 * 64 * 4 } else { 0 };
-            let launch = Launch::new([count.div_ceil(8 * tiles), groups, 1], [32 * sgs, 1, 1], shared);
-            let kernel = format!("column_frag_{}_rb{tiles}{}", m.kernel, if half { "_h" } else { "" });
-            let (xs, ys) = (x.at(first * m.in_dim * 4), y.at(first * m.out_dim * 4));
-            self.labelled(cmd, kind(name), &kernel, &[codes, meta, xs, ys, (&self.a.none).into()], params(count), launch)
-        };
-        // The half kernel beats the column kernel from 3 rows, the float one from 5.
-        if n > if half { 2 } else { 4 } && TILE_FORMATS.contains(&m.kernel) {
-            // A tile costs the same for 1 row as for 8, a group of two tiles the same for 9
-            // rows as for 16: beyond 16 rows, a remainder of 8 rows or fewer runs in its own
-            // dispatch beside the groups (one tile, or the column kernel up to 4 rows).
-            let rest = if n > 16 && n % 16 <= 8 { n % 16 } else { 0 };
-            tiles(cmd, 0, n - rest)?;
-            if rest > 0 {
-                cmd.overlap();
-                if rest > 4 { tiles(cmd, n - rest, rest)? } else { columns(cmd, n - rest, rest)? }
-            }
-            return Ok(());
-        }
-        columns(cmd, 0, n)
+        let matrix = LinearMatrix::new(weights.matrix(name)?, &weights.codes, &weights.meta, kind(name));
+        self.linear.encode(&mut self.gpu.borrow_mut(), cmd, matrix, x.into(), y.into(), n, &self.a.none).legacy()
     }
 
     /// The hyper-connection mixer: the block input `mixed` and, in `lo`, the inject weights.
@@ -1123,7 +1039,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.linear(cmd, down, &a.xn, &a.lo, n)?;
         let d = self.weights.matrix(down)?;
         let scale = 1.0 / c.streams() as f32;
-        let step = Step { width: d.out_dim as u32, rank: c.hc_rank() as u32, scale, ..Step::default() };
+        let step = Step { width: d.rows() as u32, rank: c.hc_rank() as u32, scale, ..Step::default() };
         self.dispatch(cmd, "hc_act", &[(&a.lo).into(), (&a.act).into()], step, Launch::linear(n, c.hc_rank()))?;
         self.linear(cmd, up, &a.act, &a.gate, n)?;
         let binds = [(&a.xn).into(), (&a.gate).into(), (&a.mixed).into(), (&a.mixed_h).into()];
@@ -1135,7 +1051,7 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let a = &self.a;
         let c = &self.config;
         let d = self.weights.matrix(down)?;
-        let step = Step { width: d.out_dim as u32, rank: c.hc_rank() as u32, scale: 1.0 / c.streams() as f32, ..Step::default() };
+        let step = Step { width: d.rows() as u32, rank: c.hc_rank() as u32, scale: 1.0 / c.streams() as f32, ..Step::default() };
         let (kernel, out) = if ffn { ("hc_combine_shared", &a.moe) } else { ("hc_combine", &a.out) };
         let binds = [(&a.res).into(), out.into(), (&a.lo).into(), (&a.shared).into(), (&a.shared_gate).into()];
         self.dispatch(cmd, kernel, &binds, step, Launch::new([c.embd() / 256, n, 1], [256, 1, 1], 0))
@@ -1326,14 +1242,14 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let gate = self.weights.matrix(&format!("{p}ffn_gate_exps.weight"))?;
         let up = self.weights.matrix(&format!("{p}ffn_up_exps.weight"))?;
         let down = self.weights.matrix(&format!("{p}ffn_down_exps.weight"))?;
-        let params = |m: &Matrix| ColumnParams {
-            in_dim: m.in_dim as u32,
-            out_dim: m.out_dim as u32,
+        let params = |m: &WeightMatrix| ColumnParams {
+            in_dim: m.columns() as u32,
+            out_dim: m.rows() as u32,
             rows: 1,
-            in_stride: m.in_dim as u32,
-            out_stride: m.out_dim as u32,
-            expert_words: m.words as u32,
-            expert_meta: m.scales as u32,
+            in_stride: m.columns() as u32,
+            out_stride: m.rows() as u32,
+            expert_words: m.words() as u32,
+            expert_meta: m.scales() as u32,
             used: used as u32,
         };
         let ((gc, gm), (uc, um), (dc, dm)) = (self.codes(&gate), self.codes(&up), self.codes(&down));
@@ -1355,20 +1271,21 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
             shared_down(cmd)?;
             let most = pairs.min(self.config.moe().experts());
             // Several pairs per expert: tiles of pairs of one expert multiply them.
-            let staged = |m: &Matrix| self.half_experts && n >= self.tile_rows && STAGE_EXPERT_FORMATS.contains(&m.kernel) && m.out_pad.is_multiple_of(128);
+            let staged =
+                |m: &WeightMatrix| self.half_experts && n >= self.tile_rows && m.format().expert_half().is_some() && m.padded_rows().is_multiple_of(128);
             // The tiles of a few pairs multiply them one by one (`expert_thin_*`), alongside.
             let stage = |cmd: &mut GpuCommands<A>,
-                         m: &Matrix,
+                         m: &WeightMatrix,
                          (codes, meta): (Bind<'_, A::Buffer>, Bind<'_, A::Buffer>),
                          mode: &str,
                          x: Bind<'_, A::Buffer>,
                          out: Bind<'_, A::Buffer>| {
-                let launch = Launch::new([m.out_pad / 128, pairs / TILE_PAIRS + most, 1], [128, 1, 1], 0);
+                let launch = Launch::new([m.padded_rows() / 128, pairs / TILE_PAIRS + most, 1], [128, 1, 1], 0);
                 let binds = [codes, meta, x, out, (&a.plan).into(), route, (&a.experts).into(), tiles];
-                let kernel = format!("expert_stage_{mode}_{}", m.kernel);
+                let kernel = format!("expert_stage_{mode}_{}", m.format());
                 self.labelled(cmd, &format!("experts {mode}"), &kernel, &binds, params(m), launch)?;
                 cmd.overlap();
-                let kernel = format!("expert_thin_{mode}_{}", m.kernel);
+                let kernel = format!("expert_thin_{mode}_{}", m.format());
                 self.labelled(cmd, &format!("experts {mode}"), &kernel, &binds, params(m), launch)
             };
             let (batch, wide) = if n >= WIDE_ROWS { (8, "_b8") } else { (4, "") };
@@ -1376,33 +1293,33 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
                 stage(cmd, &gate, (gc, gm), "gate", x.into(), (&a.experts).into())?;
                 stage(cmd, &up, (uc, um), "up", x.into(), (&a.experts_h).into())?;
             } else {
-                let sgs = (gate.in_dim / 256).min(4);
+                let sgs = (gate.columns() / 256).min(4);
                 let binds = [gc, gm, uc, um, x.into(), mid.into(), (&a.plan).into()];
-                let launch = Launch::new([gate.out_pad / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 2 * 32 * 4);
-                let kernel = format!("expert_glu_grouped_{h}{}{wide}", gate.kernel);
+                let launch = Launch::new([gate.padded_rows() / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 2 * 32 * 4);
+                let kernel = format!("expert_glu_grouped_{h}{}{wide}", gate.format());
                 self.labelled(cmd, "experts gate+up", &kernel, &binds, params(&gate), launch)?;
             }
             if staged(&down) {
                 stage(cmd, &down, (dc, dm), "down", mid.into(), (&a.parts).into())?;
             } else {
-                let sgs = (down.in_dim / 256).min(4);
+                let sgs = (down.columns() / 256).min(4);
                 let binds = [dc, dm, mid.into(), (&a.parts).into(), route, (&a.plan).into()];
-                let launch = Launch::new([down.out_pad / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 32 * 4);
-                let kernel = format!("expert_down_grouped_{h}{}{wide}", down.kernel);
+                let launch = Launch::new([down.padded_rows() / 32, most, 1], [32 * sgs, 1, 1], sgs * batch * 32 * 4);
+                let kernel = format!("expert_down_grouped_{h}{}{wide}", down.format());
                 self.labelled(cmd, "experts down", &kernel, &binds, params(&down), launch)?;
             }
             let launch = Launch::new([self.config.embd() / 256, n, 1], [256, 1, 1], 0);
             self.dispatch(cmd, "moe_sum", &[(&a.parts).into(), (&a.moe).into()], Step::default(), launch)
         } else {
-            let sgs = (gate.in_dim / 256).min(4);
+            let sgs = (gate.columns() / 256).min(4);
             let binds = [gc, gm, uc, um, x.into(), mid.into(), route];
-            let launch = Launch::new([gate.out_pad / 32, n * used, 1], [32 * sgs, 1, 1], sgs * 2 * 32 * 4);
-            let kernel = format!("expert_glu_{h}{}", gate.kernel);
+            let launch = Launch::new([gate.padded_rows() / 32, n * used, 1], [32 * sgs, 1, 1], sgs * 2 * 32 * 4);
+            let kernel = format!("expert_glu_{h}{}", gate.format());
             self.labelled(cmd, "experts gate+up", &kernel, &binds, params(&gate), launch)?;
             shared_down(cmd)?;
             let binds = [dc, dm, mid.into(), (&a.moe).into(), route];
-            let launch = Launch::new([down.out_pad / 32, n, 1], [32 * used, 1, 1], used * 32 * 4);
-            let kernel = format!("expert_down_{h}{}", down.kernel);
+            let launch = Launch::new([down.padded_rows() / 32, n, 1], [32 * used, 1, 1], used * 32 * 4);
+            let kernel = format!("expert_down_{h}{}", down.format());
             self.labelled(cmd, "experts down", &kernel, &binds, params(&down), launch)
         }
     }
@@ -1414,30 +1331,30 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         let a = &self.a;
         let sg = self.weights.matrix(&format!("{p}ffn_gate_shexp.weight"))?;
         let su = self.weights.matrix(&format!("{p}ffn_up_shexp.weight"))?;
-        if n > 4 && TILE_FORMATS.contains(&sg.kernel) {
+        if n > 4 && sg.format().frag().is_some() {
             cmd.overlap();
             self.linear(cmd, &format!("{p}ffn_gate_shexp.weight"), &a.mixed, &a.shared_h, n)?;
             cmd.overlap();
             self.linear(cmd, &format!("{p}ffn_up_shexp.weight"), &a.mixed, &a.shared_u, n)?;
-            return Ok(Some(n * sg.out_dim));
+            return Ok(Some(n * sg.rows()));
         }
         let r = n.next_power_of_two();
-        let kernel = format!("glu_{}_r{r}", sg.kernel);
+        let kernel = format!("glu_{}_r{r}", sg.format());
         let most = self.max_threads(&kernel)? / 32;
-        let sgs = (sg.in_dim / 256).min(8).min(16384 / (2 * r * 128)).min(most);
+        let sgs = (sg.columns() / 256).min(8).min(16384 / (2 * r * 128)).min(most);
         let params = ColumnParams {
-            in_dim: sg.in_dim as u32,
-            out_dim: sg.out_dim as u32,
+            in_dim: sg.columns() as u32,
+            out_dim: sg.rows() as u32,
             rows: n as u32,
-            in_stride: sg.in_dim as u32,
-            out_stride: sg.out_dim as u32,
+            in_stride: sg.columns() as u32,
+            out_stride: sg.rows() as u32,
             expert_words: 0,
             expert_meta: 0,
             used: 1,
         };
         let ((gc, gm), (uc, um)) = (self.codes(&sg), self.codes(&su));
         let binds = [gc, gm, uc, um, (&a.mixed).into(), (&a.shared_h).into(), (&a.none).into()];
-        let launch = Launch::new([sg.out_pad / 32, 1, 1], [32 * sgs, 1, 1], sgs * 2 * r * 32 * 4);
+        let launch = Launch::new([sg.padded_rows() / 32, 1, 1], [32 * sgs, 1, 1], sgs * 2 * r * 32 * 4);
         cmd.overlap();
         self.labelled(cmd, "shared gate+up", &kernel, &binds, params, launch)?;
         Ok(None)

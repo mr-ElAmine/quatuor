@@ -9,35 +9,16 @@ use anyhow::{Context, Result};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::application::services::model::weights::weights_service::WeightsService;
-use crate::application::services::model::weights::weights_types::{WeightHandle, WeightSource};
+use crate::application::services::model::weights::weights_types::{WeightHandle, WeightMatrix, WeightSource};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::infrastructure::gpu::objc2_metal::objc2_metal_infrastructure::Objc2MetalInfrastructure;
 use crate::legacy::legacy_shim::LegacyResult;
-
-/// A matrix of the codes arena: one matrix, or `experts` matrices of `out_dim` rows each.
-#[derive(Clone, Copy, Debug)]
-pub struct Matrix {
-    /// The format's name in the kernel names.
-    pub kernel: &'static str,
-    pub in_dim: usize,
-    pub out_dim: usize,
-    /// `out_dim` padded to a multiple of 32.
-    pub out_pad: usize,
-    /// Byte offset of the code words in the codes arena.
-    pub codes: usize,
-    /// Byte offset of the scale plane in the meta arena; 0 for a format without one.
-    pub meta: usize,
-    /// Code words of one expert (of the whole matrix when it has no experts).
-    pub words: usize,
-    /// 16-bit scales of one expert.
-    pub scales: usize,
-}
 
 pub struct Weights<A: GpuInfrastructureInterface = Objc2MetalInfrastructure> {
     pub codes: A::Buffer,
     pub meta: A::Buffer,
     pub vectors: A::Buffer,
-    matrices: HashMap<String, Matrix>,
+    matrices: HashMap<String, WeightMatrix>,
     /// Byte offset and length in floats of each vector.
     vectors_at: HashMap<String, (usize, usize)>,
 }
@@ -57,17 +38,7 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
         let mut vectors_at = HashMap::new();
         for (&name, handle) in names.iter().zip(handles) {
             match handle {
-                WeightHandle::Matrix(m) => {
-                    let matrix = Matrix {
-                        kernel: m.kernel(),
-                        in_dim: m.columns(),
-                        out_dim: m.rows(),
-                        out_pad: m.padded_rows(),
-                        codes: m.codes_offset(),
-                        meta: m.scales_offset(),
-                        words: m.words(),
-                        scales: m.scales(),
-                    };
+                WeightHandle::Matrix(matrix) => {
                     matrices.insert(name.to_owned(), matrix);
                 }
                 WeightHandle::Vector { offset, count } => {
@@ -78,7 +49,7 @@ impl<A: GpuInfrastructureInterface> Weights<A> {
         Ok(Self { codes, meta, vectors, matrices, vectors_at })
     }
 
-    pub fn matrix(&self, name: &str) -> Result<Matrix> {
+    pub fn matrix(&self, name: &str) -> Result<WeightMatrix> {
         self.matrices.get(name).copied().with_context(|| format!("no matrix {name} on the GPU"))
     }
 

@@ -70,11 +70,10 @@ impl WeightsService {
             }
             let format = source.tensor().format();
             let column = ColumnMatrix::of(format).or_fail(WEIGHTS_TYPE_UNSUPPORTED, || format!("no column layout for {}", format.name()))?;
-            let kernel = format.kernel_name().or_fail(WEIGHTS_TYPE_UNSUPPORTED, || "a column format has a kernel name".to_owned())?;
             let (columns, rows, experts) = source.shape()?;
             let (words, plane) = column.planes(rows, columns);
             let scales_offset = if column.scaled() { scales } else { 0 };
-            handles.push(WeightHandle::Matrix(WeightMatrix::new(kernel, columns, rows, experts, codes, scales_offset, words, plane)));
+            handles.push(WeightHandle::Matrix(WeightMatrix::new(column.kernel(), columns, rows, experts, codes, scales_offset, words, plane)));
             codes += (words * experts * 4).next_multiple_of(Self::ALIGN);
             scales += (plane * experts * 2).next_multiple_of(Self::ALIGN);
         }

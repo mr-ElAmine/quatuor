@@ -1,5 +1,5 @@
 /// The weight formats of the column, glu and expert kernels: the strings of V1's `Matrix::kernel`.
-#[derive(Clone, Copy, PartialEq, Eq, strum::EnumCount, strum::FromRepr, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumCount, strum::FromRepr, strum::Display)]
 #[strum(serialize_all = "snake_case")]
 pub enum ColumnFormat {
     Bf16,
@@ -94,4 +94,74 @@ pub enum ExpertPart {
     Gate,
     Up,
     Down,
+}
+
+impl ColumnFormat {
+    /// The format of the fragment and stage kernels: the float and block formats (V1 `TILE_FORMATS`).
+    pub const fn frag(self) -> Option<FragFormat> {
+        match self {
+            Self::Bf16 => Some(FragFormat::Bf16),
+            Self::F32 => Some(FragFormat::F32),
+            Self::Q4K => Some(FragFormat::Q4K),
+            Self::Q5K => Some(FragFormat::Q5K),
+            Self::Q8_0 => Some(FragFormat::Q8_0),
+            Self::Iq1M | Self::Iq2S | Self::Iq2Xs | Self::Iq2Xxs => None,
+        }
+    }
+
+    /// The format of the fragment kernels that decode their weights in half precision: the block formats (V1
+    /// `HALF_TILE_FORMATS`).
+    pub const fn frag_half(self) -> Option<FragHalfFormat> {
+        match self {
+            Self::Q4K => Some(FragHalfFormat::Q4K),
+            Self::Q5K => Some(FragHalfFormat::Q5K),
+            Self::Q8_0 => Some(FragHalfFormat::Q8_0),
+            Self::Bf16 | Self::F32 | Self::Iq1M | Self::Iq2S | Self::Iq2Xs | Self::Iq2Xxs => None,
+        }
+    }
+
+    /// The format of the half-precision, stage and thin expert kernels: the iq formats (V1 `STAGE_EXPERT_FORMATS`).
+    pub const fn expert_half(self) -> Option<ExpertHalfFormat> {
+        match self {
+            Self::Iq1M => Some(ExpertHalfFormat::Iq1M),
+            Self::Iq2S => Some(ExpertHalfFormat::Iq2S),
+            Self::Iq2Xs => Some(ExpertHalfFormat::Iq2Xs),
+            Self::Iq2Xxs => Some(ExpertHalfFormat::Iq2Xxs),
+            Self::Bf16 | Self::F32 | Self::Q4K | Self::Q5K | Self::Q8_0 => None,
+        }
+    }
+}
+
+impl FragHalfFormat {
+    /// The same format among the formats of the fragment and stage kernels.
+    pub const fn frag(self) -> FragFormat {
+        match self {
+            Self::Q4K => FragFormat::Q4K,
+            Self::Q5K => FragFormat::Q5K,
+            Self::Q8_0 => FragFormat::Q8_0,
+        }
+    }
+}
+
+impl ColumnRows {
+    /// The fewest rows a column kernel reads at once that hold `rows` rows, `rows` being 1 to 8: V1's
+    /// `rows.next_power_of_two()`.
+    pub const fn covering(rows: usize) -> Self {
+        match rows {
+            0 | 1 => Self::R1,
+            2 => Self::R2,
+            3 | 4 => Self::R4,
+            _ => Self::R8,
+        }
+    }
+
+    /// The rows the kernel reads at once: 1, 2, 4 or 8.
+    pub const fn count(self) -> usize {
+        match self {
+            Self::R1 => 1,
+            Self::R2 => 2,
+            Self::R4 => 4,
+            Self::R8 => 8,
+        }
+    }
 }

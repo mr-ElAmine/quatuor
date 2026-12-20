@@ -6,6 +6,7 @@
 //! read 128 contiguous bytes per load. A 16-bit scale that would break the 4-byte
 //! alignment of the codes goes to a separate plane.
 
+use crate::domain::kernel::kernel_format_types::ColumnFormat;
 use crate::domain::quant::quant_types::GgmlType;
 
 /// The column layout of a format: how one of its 256-weight super-blocks splits into a leading 16-bit scale and
@@ -15,24 +16,31 @@ pub struct ColumnMatrix {
     format: GgmlType,
     words: usize,
     leading_scale: bool,
+    /// The format's name in the column, glu and expert kernels.
+    kernel: ColumnFormat,
 }
 
 impl ColumnMatrix {
     /// The layout of `format`; `None` for a format the column kernels do not read.
     pub fn of(format: GgmlType) -> Option<Self> {
-        let (words, leading_scale) = match format {
-            GgmlType::Q4K => (36, false),
-            GgmlType::Q5K => (44, false),
-            GgmlType::Iq1M => (14, false),
-            GgmlType::Iq2Xxs => (16, true),
-            GgmlType::Iq2Xs => (18, true),
-            GgmlType::Iq2S => (20, true),
-            GgmlType::Q8_0 => (68, false),
-            GgmlType::Bf16 => (128, false),
-            GgmlType::F32 => (256, false),
+        let (words, leading_scale, kernel) = match format {
+            GgmlType::Q4K => (36, false, ColumnFormat::Q4K),
+            GgmlType::Q5K => (44, false, ColumnFormat::Q5K),
+            GgmlType::Iq1M => (14, false, ColumnFormat::Iq1M),
+            GgmlType::Iq2Xxs => (16, true, ColumnFormat::Iq2Xxs),
+            GgmlType::Iq2Xs => (18, true, ColumnFormat::Iq2Xs),
+            GgmlType::Iq2S => (20, true, ColumnFormat::Iq2S),
+            GgmlType::Q8_0 => (68, false, ColumnFormat::Q8_0),
+            GgmlType::Bf16 => (128, false, ColumnFormat::Bf16),
+            GgmlType::F32 => (256, false, ColumnFormat::F32),
             GgmlType::F16 | GgmlType::Iq4Nl => return None,
         };
-        Some(Self { format, words, leading_scale })
+        Some(Self { format, words, leading_scale, kernel })
+    }
+
+    /// The format's name in the column, glu and expert kernels: every format with a column layout has those kernels.
+    pub fn kernel(self) -> ColumnFormat {
+        self.kernel
     }
 
     /// Whether each super-block leads with a 16-bit scale, stored in the separate plane.

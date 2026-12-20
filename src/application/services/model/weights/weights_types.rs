@@ -4,6 +4,7 @@ use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
+use crate::domain::kernel::kernel_format_types::ColumnFormat;
 use crate::domain::model::model_types::RowSelection;
 use crate::domain::model::model_types::TensorRef;
 
@@ -22,7 +23,7 @@ pub enum WeightSource<'a> {
 /// rows each (V1 `Matrix`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WeightMatrix {
-    kernel: &'static str,
+    format: ColumnFormat,
     columns: usize,
     rows: usize,
     experts: usize,
@@ -122,7 +123,7 @@ impl WeightMatrix {
     /// of the codes arena and whose scales start at byte `scales_offset` of the scales arena; `words` and `scales` give
     /// the plane sizes of one expert.
     pub fn new(
-        kernel: &'static str,
+        format: ColumnFormat,
         columns: usize,
         rows: usize,
         experts: usize,
@@ -131,12 +132,12 @@ impl WeightMatrix {
         words: usize,
         scales: usize,
     ) -> Self {
-        Self { kernel, columns, rows, experts, codes_offset, scales_offset, words, scales }
+        Self { format, columns, rows, experts, codes_offset, scales_offset, words, scales }
     }
 
-    /// The format's name in the kernel names.
-    pub fn kernel(&self) -> &'static str {
-        self.kernel
+    /// The format's name in the column, glu and expert kernels.
+    pub fn format(&self) -> ColumnFormat {
+        self.format
     }
 
     /// The row length: the weights of one row.

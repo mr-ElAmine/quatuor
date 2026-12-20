@@ -28,3 +28,8 @@ pub fn taken(calls: &GpuCalls) -> Vec<GpuCall> {
 pub fn launch() -> Launch {
     Launch::linear(2, 32)
 }
+
+/// The parameter bytes of a dispatch, read as 32-bit words (the column kernels' parameters are eight of them).
+pub fn words(params: &[u8]) -> Vec<u32> {
+    params.as_chunks::<4>().0.iter().map(|word| bytemuck::cast::<[u8; 4], u32>(*word)).collect()
+}

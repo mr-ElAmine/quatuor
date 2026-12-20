@@ -49,3 +49,16 @@ fn q8_0_puts_the_eight_scales_before_the_codes() {
 fn formats_without_column_kernels_have_no_layout() {
     assert_eq!((ColumnMatrix::of(GgmlType::F16), ColumnMatrix::of(GgmlType::Iq4Nl)), (None, None));
 }
+
+#[test]
+fn every_format_with_a_column_layout_has_its_kernel_name() {
+    let formats: Vec<GgmlType> = (0..64).filter_map(GgmlType::from_id).collect();
+    let mut laid = 0;
+    for format in formats {
+        if let Some(layout) = ColumnMatrix::of(format) {
+            assert_eq!(Some(layout.kernel().to_string().as_str()), format.kernel_name(), "{}", format.name());
+            laid += 1;
+        }
+    }
+    assert_eq!(laid, 9);
+}
