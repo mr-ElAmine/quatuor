@@ -36,6 +36,8 @@ cargo build --release
 
 ## Comparer à V1
 
+Le [bilan de S11a à S17](docs/validation-v1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
+
 Les essais sur les modèles lisent les dossiers `target` et `draft` dans `local.toml`. Lancez une seule commande GPU à la fois.
 
 - `make live` vérifie les modèles, le vocabulaire et le catalogue Metal.
