@@ -49,6 +49,25 @@ src/
   - `blocks/` : les parties d'un type réparti sur plusieurs fichiers (la cible et le brouillon), une par fichier `_block.rs`.
 - Chaque dossier a un `mod.rs`. La lint clippy `self_named_module_files` refuse la forme `x.rs` à côté de `x/`.
 
+La cible montre un type réparti sur plusieurs fichiers ([chemin-chaud.md](chemin-chaud.md)) :
+
+```
+src/application/services/model/target/
+├── target_model_service.rs        TargetModelService : ses champs pub(super), les modes du moteur
+├── target_loader_service.rs       TargetLoaderService : le chargement (zone C)
+├── target_buffers_types.rs        TargetState, TargetActivations, TargetScratch
+├── target_weights_types.rs        les tables typées des poids
+├── target_weights_constants.rs    la part d'étiquette de chaque matrice
+├── target_views_types.rs          TargetViews
+├── target_error_code.rs
+├── blocks/                        un impl inhérent de TargetModelService par fichier
+│   ├── target_cycle_block.rs  target_inputs_block.rs  target_dispatch_block.rs
+│   ├── target_hc_block.rs  target_gdn_block.rs  target_qsa_block.rs  target_ffn_block.rs  target_ple_block.rs
+│   ├── target_commit_block.rs  target_snapshot_block.rs  target_head_block.rs  target_indexer_check_block.rs
+│   └── test/                      un test par bloc qui porte un comportement de V1
+└── test/                          target_loader_service_unit_test.rs, target_model_fixture.rs
+```
+
 ## Les noms de fichier
 
 Un fichier s'appelle `<sujet>[_<partie>]_<rôle>.rs`. Le rôle vient d'une liste fermée. Le contrôle `structure` refuse un rôle inconnu, ou un rôle hors de sa couche.

@@ -108,7 +108,7 @@ Ces types n'ont pas de port, et c'est voulu :
 | Type | Pourquoi aucun trait |
 | --- | --- |
 | `GpuService<A>` | Son double est au niveau de l'adaptateur (`GpuReplayMock`), là où la trace se vérifie. |
-| `TargetModelService<A>`, `DraftModelService<A>`, `LinearService` | Seul `DecoderService<A>` les utilise. Les tests passent par `GpuInfrastructureMock` et le rejeu. |
+| `TargetModelService<A>`, `DraftModelService<A>`, `LinearService` | Seul `DecoderService<A>` utilise la cible et le brouillon, et la cible tient son `LinearService`. Les tests passent par `GpuInfrastructureMock` et le rejeu. Jusqu'à S12, la façade `Engine` de `src/legacy/` tient la cible. |
 | `ReferenceModelService` | Un oracle CPU avec ses propres sorties, pas un décodeur de remplacement. |
 | `SpeculationService`, `PromptReadingService`, les services du scheduler | Ils sont génériques sur `D`. Le rejeu teste leurs use cases. |
 | `JobQueue` et les types de la file | Le propriétaire des canaux. Les tests utilisent la vraie file. |
@@ -172,6 +172,14 @@ Le code qui tourne une fois par dispatch ou une fois par cycle de décodage. Ses
 - l'indexation de tranches est permise.
 
 Raison : à 1 flux, le débit dépend du temps d'encodage sur l'hôte. Un cycle compte environ 1 180 dispatches. Un appel dynamique, une allocation ou un hachage par dispatch coûte du temps d'encodage et n'apporte rien.
+
+La cible est le premier code de la zone B sorti de `src/legacy/`. Elle vit dans `application/services/model/target/` :
+
+- `TargetModelService` porte ses données et l'état de ses cycles, dans `target_model_service.rs` et ses fichiers `_types.rs` ;
+- ses méthodes se répartissent en blocs, un fichier `target_<partie>_block.rs` par partie dans `target/blocks/` : le cycle, les entrées, les couches (hc, gdn, qsa, ffn, ple), les aides de dispatch, le commit, l'état d'un slot, les vues hôte et le diagnostic de l'indexeur ;
+- `TargetLoaderService` la construit, en zone C.
+
+La liste des fichiers et des méthodes est dans [chemin-chaud.md](chemin-chaud.md).
 
 ### Zone C : le chemin froid
 

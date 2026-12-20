@@ -46,18 +46,56 @@ if threads > entry.max_threads {
 ```
 DecoderService<A>                                  application/services/decoding/decoder
 ├── gpu: GpuService<A>                             the only GPU handle; &mut lent per call
-├── target: TargetModelService<A>                  buffers, weight handles, history, committing
+├── target: TargetModelService<'a, A>              application/services/model/target
+│   ├── target_file: &'a dyn TargetFileServiceInterface   embedding and PLE rows, prefetch
+│   ├── config, weights, kind_index, gdn_vectors   configuration and typed tables, built at load
+│   ├── state, a, rope                             TargetState, TargetActivations, the rope table
+│   ├── linear: LinearService                      V1 linear_with, and its mode half_dense
+│   ├── half_experts, tile_rows, taps, captures    engine modes, outputs kept for the draft and the lab
+│   ├── history, verified, uncommitted             the streams, reserved to context and to slots
+│   ├── settled, committing                        GpuSettled, Option<GpuPending<A>>
+│   └── scratch: TargetScratch                     the per-cycle buffers, reserved at load
 ├── draft: Option<DraftModelService<A>>            buffers, handles, head ids, codebook bytes
-├── linear: LinearService                          kernel choice per matrix shape
-├── target_file: Arc<dyn TargetFileServiceInterface>
 ├── clock: Arc<dyn ClockServiceInterface>
 └── scratch: DecoderScratch                        buffers reserved at load
 ```
 
 - `DecoderService<A>` possède `GpuService<A>`. Il le prête à la cible et au brouillon pour chaque appel.
 - Chaque appel passe par `&mut self`, depuis le seul thread GPU. Aucun `Rc`, `RefCell` ni `Mutex` dans le code de production.
-- Les emprunts séparés des champs permettent `target.cycle(&mut self.gpu, &self.linear, …)`.
+- Les emprunts séparés des champs permettent `self.target.cycle(&mut self.gpu, &*self.clock, …)`.
+- La cible tient son `LinearService` et le port de son fichier. Le brouillon passe par le même `LinearService`, au mode de la cible.
 - Les consommateurs du décodeur sont génériques sur `D: DecoderServiceInterface`. Le chemin chaud ne paie aucune vtable.
+- **Temporaire (migration).** Jusqu'à S12, la façade `Engine` de `src/legacy/engine/mod.rs` tient le service GPU, dans un `RefCell` pour le brouillon de `src/legacy/`, et la cible. Chaque méthode de la façade transmet l'appel.
+
+### Où vit la cible
+
+La cible vit dans `src/application/services/model/target/` :
+
+| Fichier | Contenu |
+| --- | --- |
+| `target_model_service.rs` | `TargetModelService<'a, A>` : ses champs `pub(super)`, les accesseurs des modes du moteur |
+| `target_loader_service.rs` | `TargetLoaderService::load`, en zone C : les vérifications de V1 dans son ordre, les poids, les tables, les buffers, la table rope |
+| `target_buffers_types.rs` | `TargetState` (états récurrents, caches KV), `TargetActivations` (buffers d'un cycle), `TargetScratch` (`Vec` hôte réservés au chargement) |
+| `target_weights_types.rs`, `target_weights_constants.rs` | Les tables typées des poids, et la part d'étiquette de chaque matrice |
+| `target_views_types.rs` | `TargetViews`, les vues hôte |
+| `target_error_code.rs` | Les codes de la cible |
+
+Ses méthodes se répartissent en blocs, un fichier `_block.rs` par partie dans `target/blocks/`. Chaque bloc est un `impl` inhérent de `TargetModelService` ([arbre-et-noms.md](arbre-et-noms.md)). Un bloc de couche prend `&mut GpuService<A>` et le command buffer du cycle.
+
+| Bloc | Méthodes |
+| --- | --- |
+| `target_cycle_block.rs` | `cycle` : vérifications, événement `cycle`, points d'envoi, couches, captures, taps, têtes, `argmax` |
+| `target_inputs_block.rs` | `inputs` (lignes d'embedding et de PLE, lignes et groupes), `prefetch` |
+| `target_hc_block.rs` | `hc_mix`, `combine` |
+| `target_gdn_block.rs` | `gdn`, `gdn_rows` |
+| `target_qsa_block.rs` | `qsa` |
+| `target_ffn_block.rs` | `ffn`, `shared_gate_up` |
+| `target_ple_block.rs` | `ple` |
+| `target_dispatch_block.rs` | `labelled`, `held`, `linear`, `linear_draft` : les aides de dispatch de tous les blocs |
+| `target_commit_block.rs` | `commit` (file latérale), `settle` |
+| `target_snapshot_block.rs` | `reset`, `snapshot`, `restore` |
+| `target_head_block.rs` | `settled`, la seule entrée hôte, et les vues de `TargetViews` |
+| `target_indexer_check_block.rs` | `check_indexer`, un diagnostic du lab |
 
 ## `GpuService<A>`
 
@@ -115,7 +153,11 @@ gpu.dispatch(&mut commands, GpuStep::new(Label::new("attn_q", kernel), &binds, &
 
 - La vérification par dispatch reste (étape 3 de `dispatch`).
 - Un test de propriété (`gpu_service_thread_limit_unit_test.rs`) parcourt chaque nombre de lignes `n` de `1..=1024` et chaque mode du moteur. Il vérifie que chaque lancement tient dans la limite enregistrée pour son noyau dans `tests/metal/kernel-limits.m2-pro.json`.
-  - **Temporaire (migration).** Ce test a besoin des calculs de lancement des services linéaire, cible et brouillon. Il arrive avec eux : à S10 pour le service linéaire et les blocs de la cible, à S11 pour le brouillon.
+  - Le test charge la cible du manifeste sur `GpuInfrastructureMock`. Chaque pipeline reçoit la limite de son noyau (`limited`). Raison : les lancements des noyaux de colonne et du `glu` de l'expert partagé relisent cette limite.
+  - Les modes : `half_experts` allumé ou éteint, `half_dense` allumé ou éteint, `tile_rows` par défaut.
+  - Les cycles : un cycle de `n` lignes, avec la tête sur la dernière ligne, pour `n` de 1 à 1024. Puis un cycle de vérification de `n` lignes, avec la tête sur chaque ligne, et son commit, pour `n` de 1 à 128.
+  - Les limites : les threads par groupe, et la mémoire de groupe du lancement. Cette mémoire, arrondie à 16 octets comme l'adaptateur, tient dans 32 768 octets, le `maxThreadgroupMemoryLength` du M2 Pro. Les noyaux qui reçoivent de la mémoire au dispatch n'en déclarent aucune autre. La construction d'un pipeline vérifie la mémoire déclarée des autres noyaux.
+  - **Temporaire (migration).** Le test couvre le service linéaire et les blocs de la cible. Le brouillon le rejoint à S11.
 - `kernel_catalog_live_test.rs` (`make live`) construit les 248 noyaux de production sur le M2 Pro et lit chaque `maxTotalThreadsPerThreadgroup`. Il exige que chaque limite égale celle du fichier.
 - Quand le fichier manque, le test l'écrit, puis échoue. Relisez le fichier, puis ajoutez-le dans un commit. Aucune variable d'environnement ne commande cette écriture : la règle `No.Std.Env` refuse `std::env`.
 
@@ -174,8 +216,12 @@ Les arènes de poids s'écrivent une fois, au chargement, par `GpuService::write
 - Un cycle est un command buffer sur la file principale. Il se découpe avant les couches 1, 4, 10 et 20 : `SEND_BEFORE_LAYERS: [usize; 4] = [1, 4, 10, 20]`. Raison : ce découpage vaut +12 à +19 % à 1 flux.
 - L'ordre des blocs, et l'ordre des dispatches dans chaque couche, sont ceux de V1, instruction pour instruction. Chaque méthode de V1 devient une méthode de bloc du même nom. Les enregistrements vérifient l'ordre (G1, G2).
 - Le commit utilise la file latérale quand `groups.len() >= SIDE_COMMIT_SLOTS` (8) et que le profil est éteint. Le commit va dans `committing`, et le prochain point d'attente l'attend.
+- Les noyaux de modèle passent par `labelled(gpu, cmd, Kernel::Model(..), binds, step, launch)` (`target_dispatch_block.rs`). Leurs paramètres sont un `Step`, et leur étiquette n'a pas de partie.
+- Les noyaux de colonne du bloc ffn passent par `gpu.dispatch(cmd, GpuStep::new(Label::new(part, kernel), …))`, comme ceux du service linéaire. Leurs paramètres sont des `ColumnParams`, et leur étiquette porte la partie de leur matrice.
+- Les vérifications d'arguments de `cycle` et de `commit` gardent les textes de V1, sous des codes de `target_error_code.rs`. Le texte se construit seulement en cas d'échec.
+- `cycle` mesure son temps par le port d'horloge : un `now`, puis trois `seconds_since` (entrées, encodage, attente). Ce sont les 4 appels du port par cycle. `CycleTime` vit dans `domain/decoding/decoding_types.rs`.
 - Les sorties sont réservées au chargement :
-  - `cycle` rend `&[u32]` depuis un `Vec` réservé à `MAX_ROWS` ;
+  - `cycle` rend `(CycleTime, &[u32])`, ses jetons depuis un `Vec` de `TargetScratch` réservé à `MAX_ROWS`. Chaque autre `Vec` d'un cycle de V1 est aussi dans `TargetScratch`, réservé au chargement ;
   - `propose` rend `&[Proposal]` depuis un `Vec` réservé au nombre de slots ;
   - `CycleRows` est un `ArrayVec<(usize, u32), MAX_ROWS>`, possédé par l'appelant et réutilisé ;
   - `send` garde ses buffers envoyés dans un `ArrayVec<_, 8>`.

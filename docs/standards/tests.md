@@ -16,7 +16,7 @@ Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle 
 | factory | `test/<sujet>_factory.rs` | — | Les stratégies `proptest` et les constructeurs à graine |
 | enregistrement | `tests/**` (données seulement) | — | Les sorties et les traces de V1, suivies par git, jamais modifiées à la main |
 | liste de noyaux | `tests/metal/kernels-*.txt` (données seulement) | — | Les fonctions de chaque bibliothèque Metal, triées ; changées avec leur type dans le même commit ([noyaux.md](noyaux.md)) |
-| limites des noyaux | `tests/metal/kernel-limits.m2-pro.json` (données seulement) | — | Le nombre maximal de threads par groupe de chaque noyau de production sur le M2 Pro, clés triées ; écrit par le test du catalogue ([chemin-chaud.md](chemin-chaud.md)) |
+| limites des noyaux | `tests/metal/kernel-limits.m2-pro.json` (données seulement) | — | Le nombre maximal de threads par groupe de chaque noyau de production sur le M2 Pro, clés triées ; écrit par le test du catalogue ([chemin-chaud.md](chemin-chaud.md)), lu par `gpu_service_fixture::m2_pro_limits()` pour le rejeu et le test des limites de threads |
 
 - Chaque dossier `test/` est déclaré `#[cfg(test)] mod test;` dans le `mod.rs` de son parent. Le contrôle `structure` le vérifie.
 - Hors des dossiers `test/`, la règle `Test.Location` refuse `#[test]`, `#[rstest]`, `proptest!`, `mock!` et `automock`. La lint clippy `tests_outside_test_module` le refuse aussi.
@@ -60,7 +60,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 
 | Port | Double | Forme |
 | --- | --- | --- |
-| `GpuInfrastructureInterface` | `GpuInfrastructureMock` : résultats scriptés, journal des appels | à la main |
+| `GpuInfrastructureInterface` | `GpuInfrastructureMock` : résultats scriptés, journal des appels ; avec `limited`, la limite de threads de chaque noyau nommé | à la main |
 | `GpuInfrastructureInterface` | `GpuReplayMock` : buffers à zéro paresseux, une identité par buffer, les limites de threads du M2 Pro, relectures injectées (jetons des cycles de cible, tirages du brouillon) | à la main |
 | `DecoderServiceInterface` | `DecoderScriptedMock` : jetons et propositions scriptés, appels enregistrés | à la main |
 | `TargetFileServiceInterface`, `DraftFileServiceInterface` | `TargetFileManifestMock`, `DraftFileManifestMock` : lus depuis `tests/model/*.manifest.json` ; `repack` et `dequantize` ne font rien, les lignes valent zéro | à la main |
@@ -88,9 +88,13 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Sujet | Ce qui est fixé |
 | --- | --- |
 | `GpuService` | La table de vérité de la barrière (`dispatched`, `wait`, `overlap`) ; le filtre puis le dispatch ; la remise à zéro de `send` ; les lignes de liaison de l'enregistreur ; le texte de la limite de threads ; une seule construction paresseuse par noyau |
-| Les limites de threads | La propriété sur `n` dans `1..=1024` et tous les modes, contre `tests/metal/kernel-limits.m2-pro.json` (à partir de S10) |
+| Les limites de threads | La propriété : chaque lancement de la cible tient dans les limites de son noyau, threads de `tests/metal/kernel-limits.m2-pro.json` et 32 768 octets de mémoire de groupe, pour un cycle de `n` lignes, `n` dans `1..=1024`, et un cycle de vérification puis son commit, `n` dans `1..=128`, dans les quatre modes (`half_experts`, `half_dense`) ; le brouillon la rejoint à S11 ([chemin-chaud.md](chemin-chaud.md)) |
 | `LinearService::encode` | Chaque branche du `linear_with` de V1 : groupes de colonnes jusqu'à 8 lignes, tuiles de 1 ou 2 et la règle du reste de 16 lignes, noyaux demi, `column_stage`, limites de threads et de blocs, labels |
-| `TargetModelService` | Les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot` et `restore` ; les vues n'attendent pas |
+| `TargetLoaderService` | Chaque tenseur chargé dans une entrée des tables, avec le label de V1 ; les couches récurrentes et la couche PLE ; un tenseur manquant que V1 charge échoue au chargement, un tenseur de l'indexeur seulement quand l'indexeur le lit ; le contexte puis les threads de `gdn_step`, vérifiés avant tout buffer, avec les textes de V1 |
+| Le cycle et le commit de la cible | Les refus de `cycle` et de `commit`, avec les textes de V1 ; les buffers hôte réservés au chargement, remplis sur place par les cycles, les commits et les prefetchs ; le commit sur la file latérale dès 8 slots, attendu au point d'attente suivant |
+| Le bloc ffn de la cible | `TARGET_KERNEL_MISSING` avec le texte de V1 : un noyau d'expert demi d'un format par blocs, à 1, 8 et 96 lignes, et le noyau `glu` de l'expert partagé au-delà de 8 lignes (`TargetFileManifestMock::retyped`) |
+| L'état et les vues de la cible | Un snapshot restauré dans un autre slot porte les états, les lignes KV et l'historique ; un reset remet les états du slot à zéro et vide son historique sur place ; les points d'attente : un commit en attente est attendu avant `cycle` (après l'événement `cycle`), `reset`, `snapshot` et `restore` ; les vues n'attendent pas et lisent les lignes du dernier cycle |
+| `check_indexer`, `IndexerCheck` | Le texte de V1 quand le contexte garde l'indexeur éteint ; chaque requête, clé de bloc et valeur d'attention comparée ; les comptes, et le texte `{:#?}` dans l'ordre des champs de V1 |
 | `Threshold`, `Proposal::budget` | Les valeurs de V1 |
 | `PendingText` | Les deux tests de V1, plus une propriété : la concaténation des morceaux émis égale le décodage avec pertes de tous les octets |
 | L'admission du scheduler | La règle d'entrée, la réutilisation d'un préfixe strict, le plus ancien slot libre, le meilleur entre Live, Mark, Head et Fresh |
@@ -101,6 +105,8 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Les schémas JSON | Le test d'octets de l'ordre des clés ; les textes d'erreur d'analyse de V1 ([api.md](api.md)) |
 | Les schémas CLI | Les valeurs par défaut, les plages, les messages de plage de V1, les textes d'aide (`tests/cli/v1/help/<commande>.txt`) |
 | Les types de trace | Une ligne d'exemple suivie par événement ; la fixture d'échange de liaisons |
+
+Les tests de la cible vivent dans `target/test/` (le chargeur) et `target/blocks/test/` (un fichier par bloc). Ils chargent la cible du manifeste sur `GpuInfrastructureMock` par `target_model_fixture.rs` : `target` construit aussi le service GPU, `load` charge la cible sur un service donné. Les buffers à zéro paresseux du mock ne coûtent rien tant qu'aucun test ne les touche.
 
 ## Le rejeu sans GPU (G1)
 
@@ -204,7 +210,9 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 - Raison : un test du domaine importe seulement `crate::domain` et `crate::test` (`No.Layer.Import.Domain`). Il ne peut pas lancer les commandes.
 - Un noyau qui gagne ou perd sa couverture change la liste. Écrivez la nouvelle liste dans `coverage.txt` : le changement se voit à la relecture.
 
-**Temporaire (migration).** Le test des limites de threads arrive avec les calculs de lancement : à S10 pour le service linéaire et la cible, à S11 pour le brouillon ([chemin-chaud.md](chemin-chaud.md)).
+Le test des limites de threads atteint 100 noyaux de production sur les quatre modes, sans le brouillon : il ne remplace pas ce rapport.
+
+**Temporaire (migration).** Le test des limites de threads couvre le service linéaire et la cible. Le brouillon le rejoint à S11 ([chemin-chaud.md](chemin-chaud.md)).
 
 ## Les tests live et les commandes de parité
 
