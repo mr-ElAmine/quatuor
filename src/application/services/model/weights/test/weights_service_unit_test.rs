@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::application::services::infrastructure::gpu::test::gpu_service_fixture;
-use crate::application::services::infrastructure::parallel::test::parallel_mock::MockParallelService;
+use crate::application::services::infrastructure::parallel::test::parallel_fixture::in_order;
 use crate::application::services::model::draft_file::test::draft_file_manifest_mock::DraftFileManifestMock;
 use crate::application::services::model::target_file::test::target_file_manifest_mock::TargetFileManifestMock;
 use crate::application::services::model::weights::test::weights_draft_mock::WeightsDraftMock;
@@ -53,20 +53,6 @@ fn places(layout: &WeightLayout) -> [(usize, BTreeSet<usize>); 3] {
         (scales, matrices(layout).iter().map(WeightMatrix::scales_offset).collect()),
         (vectors, vector_offsets),
     ]
-}
-
-/// A parallel service that runs the jobs in order on the calling thread, then reports them all done.
-fn in_order() -> MockParallelService {
-    let mut parallel = MockParallelService::new();
-    parallel.expect_for_each_disjoint().times(1).returning(|jobs, work, progress| {
-        let total = jobs.len();
-        for (number, (codes, scales)) in jobs.into_iter().enumerate() {
-            work(number, codes, scales)?;
-        }
-        progress(total, total);
-        Ok(())
-    });
-    parallel
 }
 
 /// Two draft matrices, `Q8_0` and bfloat16, and two vectors between them, each stored after the previous one.

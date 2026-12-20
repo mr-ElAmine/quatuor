@@ -42,9 +42,24 @@ impl TargetFileManifestMock {
 
     /// The target of the committed manifest.
     pub fn read() -> Self {
+        Self::retyped(|_, type_id| type_id)
+    }
+
+    /// The target of the committed manifest in other formats: `retype` gives the GGML type of each tensor from its name
+    /// and its type in the manifest.
+    pub fn retyped(retype: impl Fn(&str, u32) -> u32) -> Self {
         let document = Self::document();
         let gguf = Self::gguf();
-        let entries: Vec<(String, u32, Vec<u64>)> = document["tensors"].as_array().expect("a list of tensors").iter().map(Self::entry).collect();
+        let entries: Vec<(String, u32, Vec<u64>)> = document["tensors"]
+            .as_array()
+            .expect("a list of tensors")
+            .iter()
+            .map(|tensor| {
+                let (name, type_id, dims) = Self::entry(tensor);
+                let type_id = retype(&name, type_id);
+                (name, type_id, dims)
+            })
+            .collect();
         let place = |(name, type_id, dims): &(String, u32, Vec<u64>)| {
             (name.clone(), GgufTensorRecord::new(name.clone(), dims.clone(), *type_id, 0).place(0, 0).expect("an offset in range"))
         };
