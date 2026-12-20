@@ -162,7 +162,7 @@ use crate::domain::kernel::kernel_types::Kernel;
 ## `builder/` et `xtask/`
 
 - `builder/` est la racine du script de build : `main.rs`, `abi_header.rs`, `metal_compiler.rs`.
-- `xtask/src/` range une commande par dossier : `check/`, `parity/`, `kernels/`, `bench/`, `tools/`.
+- `xtask/src/` regroupe les commandes par sujet dans `check/`, `parity/`, `kernels/`, `bench/` et `live/`.
   - Une commande s'appelle `<nom>_command.rs` : `logits_command.rs`.
   - Un contrôle de `make check` s'appelle `<nom>_check.rs` : `pins_check.rs`.
 - Ces deux crates sont de l'outillage. rustfmt, clippy, les contrôles `suppression` et `wording` et jscpd s'y appliquent. Les règles de propriétaire et le contrôle `structure` ne s'y appliquent pas.

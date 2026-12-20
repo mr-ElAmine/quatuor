@@ -1,8 +1,8 @@
 # quatuor
 
-Moteur d'inférence local pour Qwen4-35B-A3B et son brouillon DFlash2, sur Mac à puce Apple. Le moteur est écrit en Rust ; les noyaux GPU sont écrits en Metal.
+Moteur d'inférence local pour Qwen4-35B-A3B et son brouillon DFlash2, sur Mac à puce Apple. Le moteur est écrit en Rust et les noyaux GPU en Metal.
 
-Le but : servir 8 à 16 agents en même temps sur des microtâches de code, et garder le Mac utilisable pendant ce temps.
+Le moteur vise à servir 8 à 16 agents en même temps sur des microtâches de code tout en gardant le Mac utilisable.
 
 ## Ce que fait le moteur
 
@@ -18,7 +18,7 @@ Le but : servir 8 à 16 agents en même temps sur des microtâches de code, et g
 
 - Un Mac à puce Apple. Les mesures viennent d'un M2 Pro (GPU 19 cœurs, 32 Go), la seule machine mesurée. Le serveur à 16 agents (`--slots 16 --context 5120`) occupe environ 15 Go.
 - Rust 1.100.1, avec les versions de Cargo, Clippy et rustfmt fixées dans [xtask/tools.toml](xtask/tools.toml).
-- Xcode et son composant Metal Toolchain (`xcodebuild -downloadComponent metaltoolchain`) : `build.rs` compile les noyaux de `kernels/` en Metal 4. Testé avec macOS 27.2 et Xcode 27.3.
+- Xcode et son composant Metal Toolchain (`xcodebuild -downloadComponent metaltoolchain`) : `builder/main.rs` compile les noyaux de `kernels/` en Metal 4. Testé avec macOS 27.2 et Xcode 27.3.
 - Les poids, absents du dépôt :
   - la cible : Qwen4-35B-A3B en GGUF, les deux fichiers UD-IQ1_M (21 Go) du dépôt Hugging Face `unsloth/Qwen4-35B-A3B-GGUF`, dans un même dossier ;
   - le brouillon : le dépôt Hugging Face `incoai/Qwen4-35B-A3B-DFlash2` (safetensors, 754 Mo).
@@ -32,13 +32,13 @@ Les caches et les produits de compilation restent dans le dossier du projet (`.c
 cargo build --release
 ```
 
-`make release` fait la même chose. `make test` lance les tests. `make check` effectue les 17 contrôles locaux, dont les sept rejeux de V1 sans GPU et le test d’allocation. [Les standards](docs/standards/README.md) décrivent les couches et les outils.
+`make release` fait la même chose. `make test` lance les tests. Avant le premier `make check`, [installez les outils de contrôle](docs/standards/espace-de-travail.md#les-outils-épinglés). Les 17 contrôles locaux incluent les sept rejeux de V1 sans GPU et le test d’allocation. [Les standards](docs/standards/README.md) décrivent les couches et les outils.
 
 ## Comparer à V1
 
-Le [bilan de S11a à S17](docs/validation-v1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
+Le tag Git `v1.5.0` identifie cette version du moteur. Pour conserver les sorties de V1 octet pour octet, `quatuor --version` affiche toujours `quatuor 0.1.0`. Le [bilan de S11a à S17](docs/validation-v1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
 
-Les essais sur les modèles lisent les dossiers `target` et `draft` dans `local.toml`. Lancez une seule commande GPU à la fois.
+Les essais sur les modèles lisent les dossiers `target` et `draft` dans `local.toml`. Pour les comparaisons qui demandent le binaire, les sources ou les traces complètes de V1, [préparez les références locales](docs/standards/espace-de-travail.md#préparer-les-références-de-v1). Lancez une seule commande GPU à la fois.
 
 - `make live` vérifie les modèles, le vocabulaire et le catalogue Metal.
 - `make parity-live` compare les sept traces et les réponses aux enregistrements V1. `make logits` compare les sorties de trois textes dans deux modes de précision.

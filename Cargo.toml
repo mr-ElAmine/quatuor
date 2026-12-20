@@ -1,5 +1,7 @@
 [workspace]
-members = [".", "xtask"]
+members = ["xtask"]
+# Build both copies of v0.1.0 with their own manifest and lockfile.
+exclude = [".cache/v1-src", ".cache/v1-trace"]
 resolver = "3"
 
 [workspace.package]

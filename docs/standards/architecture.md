@@ -97,8 +97,8 @@ Un trait existe seulement pour l'une de ces raisons :
 
 Règles :
 
-- Un port vit dans `domain/interface/infrastructure/`, `domain/interface/services/` ou `domain/interface/entrypoints/`.
-- Chaque port a au moins deux implémentations : la vraie et un double. Le contrôle `ports` le vérifie. Un `impl` écrit à la main, un `mock!` et un `automock` comptent.
+- Les ports des adaptateurs vivent dans `domain/interface/infrastructure/`. Les ports de service et `ApiRouteInterface` vivent dans `domain/interface/services/`.
+- Le contrôle `ports` exige au moins deux implémentations par port. Il compte les `impl` écrits à la main, les `mock!` et les `automock`. Les trois routes HTTP implémentent chacune `ApiRouteInterface`.
 - Raison : un trait à une seule implémentation est du poids mort, et sur le chemin chaud un objet trait coûte du temps d'encodage.
 - Un port de la zone C est utilisable comme objet (`Arc<dyn …Interface>`).
 - Un port de la zone B est statique : le consommateur est générique (`GpuService<A: GpuInfrastructureInterface>`, `D: DecoderServiceInterface`). Le chemin chaud ne paie aucune vtable.

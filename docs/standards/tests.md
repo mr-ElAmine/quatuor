@@ -13,7 +13,7 @@ Un test vit dans le dossier `test/` du sujet qu'il teste. Son fichier s'appelle 
 | live | `test/<sujet>_live_test.rs`, chaque test `#[ignore]` | `make live` | Le vrai GPU et les vrais fichiers de modèle |
 | mock | `test/<sujet>_mock.rs` | — | Les doubles |
 | fixture | `test/<sujet>_fixture.rs` | — | Les préparations partagées d'un dossier (fixtures `rstest`) |
-| factory | `test/<sujet>_factory.rs` | — | Les stratégies `proptest` et les constructeurs à graine |
+| factory | `test/<sujet>_factory.rs` | — | Les constructeurs de données de test à partir d’une graine |
 | enregistrement | `tests/**` (données seulement) | — | Les sorties et les traces de V1, suivies par git, jamais modifiées à la main |
 | liste de noyaux | `tests/metal/kernels-*.txt` (données seulement) | — | Les fonctions de chaque bibliothèque Metal, triées ; changées avec leur type dans le même commit ([noyaux.md](noyaux.md)) |
 | limites des noyaux | `tests/metal/kernel-limits.m2-pro.json` | Le nombre maximal de threads et la mémoire statique par groupe de chaque noyau sur M2 Pro. Le test du catalogue écrit les paires par nom. |
@@ -67,23 +67,24 @@ fn a_prefix_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str)
 | `DecoderServiceInterface` | `DecoderScriptedMock` : jetons et propositions scriptés, appels enregistrés | à la main |
 | `TargetFileServiceInterface`, `DraftFileServiceInterface` | `TargetFileManifestMock`, `DraftFileManifestMock` : lus depuis `tests/model/*.manifest.json` ; `repack` et `dequantize` ne font rien, les lignes valent zéro | à la main |
 | Le port d'adaptateur et le port de service d'un autre outil de la zone C | `Mock<Outil>Infrastructure`, `Mock<Outil>Service` (`MockConsoleService`, `MockClockService`, `MockFilesService`) : attentes exactes | `mockall::mock!` |
-| `ApiRouteInterface` | `MockApiRoute` : attentes exactes | `mockall::mock!` |
-| `HttpExchangeInterface` | `HttpExchangeMock` : statut, en-têtes et octets capturés | à la main |
+| `RandomInfrastructureInterface`, `RandomServiceInterface` | `MockRandomInputs` fournit les valeurs attendues pour une graine et une taille données | `mockall::mock!` et implémentations des deux ports |
+| `HttpExchangeInterface` | `MockExchange` fournit la requête et vérifie le statut et les octets de la réponse | `mockall::mock!` |
+| `ServerServiceInterface`, `ServerInfrastructureInterface` | `ServerMock` exécute le travail du serveur et `FailingServerMock` simule un échec d’écoute | à la main |
 | `FileWriterServiceInterface` | `FileWriterMock` : lignes et vidages capturés, dans l'ordre | à la main |
 | `TokenizerServiceInterface` | `TokenizerPromptsMock` : les ids de `prompts.json` pour chaque prompt enregistré, aucun id pour un morceau du modèle de chat, les ids spéciaux | à la main |
 | `MappedRegionInfrastructureInterface`, `MappedRegionServiceInterface` | `MappedRegionMock`, sur un `Vec<u8>`, garde chaque conseil reçu | à la main |
 
-- Un port de la zone C a un double `mockall::mock!`. `mockall` nomme le double `Mock<Nom>`.
+- En zone C, `mockall::mock!` crée les doubles à attentes et les nomme `Mock<Nom>`.
 - Un double s'écrit à la main dans deux cas seulement :
   - un port statique ou générique, comme le GPU (types associés, tranches `Bind` empruntées) ;
-  - un faux qui sert ou capture des données : le rejeu, les manifestes, une région mappée, un échange HTTP, les lignes de l'enregistreur.
+  - un faux qui simule le serveur, fournit les données du rejeu ou des manifestes, imite une région mappée ou capture les lignes de l’enregistreur.
 - Les doubles d'un outil vivent dans le `test/` de son service, dans un seul `<outil>_mock.rs`. Le fichier contient un `mock!` par port d'adaptateur, pour le test du service, et un double par port de service, pour les tests des consommateurs. Exemple : `files_mock.rs` a `MockFilesInfrastructure`, `MockFileWriterInfrastructure`, `MockFilesService`, et le faux `FileWriterMock`.
 - Un test fixe des attentes exactes : `.with(eq(…))` pour chaque argument, `.times(n)` pour chaque appel attendu. Un double sans attente refuse tout appel.
 - Un test échoue donc sur un appel inattendu, un mauvais argument ou un appel manquant. Exemple : `a_failure_prints_its_block_report_and_exits_with_1` échoue quand le rapport imprimé change, ou quand un autre texte s'y ajoute.
 - Un double peut utiliser `RefCell`, `Cell`, `Mutex` et `RwLock` dans un dossier `test/`. La règle `No.Interior.Mutability` les refuse ailleurs. Raison : `mock!` enregistre les appels derrière un `std::sync::Mutex`.
 - Les codes d'erreur des réponses scriptées vivent dans `src/test/error_code_fixture.rs` : `TEST_FAILED`, `TEST_CONTEXT`.
 - Les consommateurs importent le double du service depuis son dossier.
-- Chaque port a au moins deux implémentations : la vraie et un double. Le contrôle `ports` le vérifie.
+- Le contrôle [`ports`](architecture.md#les-ports) compte aussi les implémentations réelles. Les tests de `ApiRootEntrypoint` exercent les routes avec `MockExchange`.
 
 ## Les tests unitaires qui portent le comportement de V1
 

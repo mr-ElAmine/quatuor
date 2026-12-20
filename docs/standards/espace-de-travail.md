@@ -4,7 +4,7 @@ Ce standard décrit le workspace Cargo, `make check` et ses étapes, les outils,
 
 ## Le workspace
 
-- Le dépôt est un workspace Cargo avec deux membres : le crate d'application `quatuor` (la racine, `.`) et le crate `xtask`. `resolver = "3"`.
+- Le dépôt est un workspace Cargo avec deux membres : le crate d'application `quatuor` (la racine, `.`) et le crate `xtask`. `resolver = "3"`. Cargo inclut automatiquement le crate racine. Seul `xtask` figure dans `members` afin que les deux copies locales de V1, `.cache/v1-src` et `.cache/v1-trace`, puissent compiler avec leur propre `Cargo.lock`.
   - Raison : un seul crate porte l'application. Les règles de couche et de propriétaire vivent dans des chemins, pas dans des frontières de crates.
 - `[workspace.package]` fixe `edition = "2024"`, `rust-version = "1.100"`, `license = "MIT"` et `publish = false`. Les deux membres en héritent.
 - `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json`, `sha2` et `toml`. `sha2` sert à `xtask` et aux tests du rejeu.
@@ -27,9 +27,9 @@ Voir [Cargo.toml](../../Cargo.toml).
 | `lint/ast-grep/` | Les règles ast-grep (`rules/`), leurs fixtures (`rule-tests/`) et les motifs partagés (`utils/`) |
 | `tests/` | Des données suivies seulement, sans code Rust : les enregistrements de V1, les manifestes, les listes et les limites des noyaux ([tests.md](tests.md)) |
 | `tools/` | Les scripts Python, dont `tools/parity/` pour les enregistrements |
-| `docs/` | La documentation en français : `experiences.md`, `recherche/` et `standards/` |
+| `docs/` | La documentation en français : `experiences.md`, `validation-v1.5.md`, `recherche/` et `standards/` |
 | `mesures/journal.jsonl` | Le journal des mesures, une ligne JSON par mesure |
-| `xtask/` | Les commandes de projet : `check`, `live`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests`, `tools` |
+| `xtask/` | Les commandes de projet : `check`, `live`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests` |
 
 - `tests/` ne contient aucun fichier `.rs`. Raison : dans un crate binaire, une cible de `tests/` peut seulement lancer le binaire. Chaque test qui touche le code interne vit dans `src/**/test/`.
 - `local.toml`, à la racine, donne les chemins des modèles aux tests live (`target = "…"`, `draft = "…"`). git l'ignore. Un test live lancé sans ce fichier échoue et nomme le fichier.
@@ -62,9 +62,49 @@ Voir [Cargo.toml](../../Cargo.toml).
 | jscpd | 5.4.4 | Les copies de code Rust |
 | clang-format | 21.0.0, celui de Xcode | Le format des sources Metal |
 
-`cargo xtask tools` installe les binaires d'ast-grep, cargo-deny, cargo-shear et jscpd dans `.cache/tools`. Le contrôle `toolchain` vérifie leurs versions.
+Depuis la racine, installez les quatre outils de [xtask/tools.toml](../../xtask/tools.toml) avant le premier `make check`. Le contrôle `toolchain` vérifie leurs versions dans `.cache/tools/bin/`.
+
+```sh
+. tools/env.sh
+cargo install --locked --root .cache/tools --target-dir .cache/tools-build \
+  ast-grep@0.51.4 cargo-deny@0.22.3 cargo-shear@1.14.1 jscpd@5.4.4
+```
 
 clang-format vient de Xcode, par `xcrun clang-format`, comme le compilateur Metal. Sa version est dans la table `[toolchain]` de `xtask/tools.toml`. Raison : Xcode l'installe déjà, et une autre version de clang-format peut changer le format sans qu'aucune source ne change.
+
+## Préparer les références de V1
+
+Les tests de `make check` lisent les données suivies dans `tests/`. Les étapes ci-dessous servent aux comparaisons supplémentaires sur Mac. Lancez-les depuis la racine d’un clone qui contient le tag `v0.1.0`. Gardez les références déjà présentes sur votre machine.
+
+### Sources et binaire
+
+`make kernels-ir` utilise les sources de V1. `make cli-parity`, `make http-parity` et `make bench-ab` utilisent son binaire. Sur un nouveau clone, extrayez le tag dans un dossier vide puis compilez-le.
+
+```sh
+. tools/env.sh
+mkdir -p .cache
+mkdir .cache/v1-src
+git archive v0.1.0 | tar -xf - -C .cache/v1-src
+cargo build --release --locked --manifest-path .cache/v1-src/Cargo.toml \
+  --target-dir .cache/v1-build
+```
+
+### Traces complètes
+
+`make parity-live` compare les appels GPU aux traces de `.cache/recordings/v1/`. Si elles manquent, créez une seconde copie de V1 et appliquez-lui [l’enregistreur](../../tools/parity/recorder.patch). Le binaire de mesure reste intact. Remplacez les deux chemins de modèles par les dossiers de `local.toml` et réservez le GPU pendant l’enregistrement.
+
+```sh
+. tools/env.sh
+mkdir -p .cache/recordings
+mkdir .cache/v1-trace
+git archive v0.1.0 | tar -xf - -C .cache/v1-trace
+git apply --directory=.cache/v1-trace tools/parity/recorder.patch
+cargo build --release --locked --manifest-path .cache/v1-trace/Cargo.toml \
+  --target-dir .cache/v1-trace-build
+python3 -I tools/parity/record.py --binary .cache/v1-trace-build/release/quatuor \
+  --target "/chemin/vers/gguf" --draft "/chemin/vers/dflash2" \
+  --out .cache/recordings/v1 --logs build/recordings-v1 --check-stdout
+```
 
 ## Les versions des dépendances
 
@@ -103,7 +143,6 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make kernels-ir` | G7 : l'IR de chaque noyau comparé à V1 |
 | `make bench-ab` | G6 en A/B contre V1 et charge de 16 clients avec `ARGS=--load` |
 | `make audit` | `cargo deny --workspace check advisories` (réseau requis) |
-| `make tools` | `cargo xtask tools` |
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
