@@ -61,13 +61,14 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | Port | Double | Forme |
 | --- | --- | --- |
 | `GpuInfrastructureInterface` | `GpuInfrastructureMock` : résultats scriptés, journal des appels | à la main |
-| `GpuInfrastructureInterface` | `GpuReplayMock` : mémoire de buffers paresseuse, relectures injectées | à la main |
+| `GpuInfrastructureInterface` | `GpuReplayMock` : buffers à zéro paresseux, une identité par buffer, les limites de threads du M2 Pro, relectures injectées | à la main |
 | `DecoderServiceInterface` | `DecoderScriptedMock` : jetons et propositions scriptés, appels enregistrés | à la main |
 | `TargetFileServiceInterface`, `DraftFileServiceInterface` | `TargetFileManifestMock`, `DraftFileManifestMock` : lus depuis `tests/model/*.manifest.json` ; `repack` et `dequantize` ne font rien, les lignes valent zéro | à la main |
 | Le port d'adaptateur et le port de service d'un autre outil de la zone C | `Mock<Outil>Infrastructure`, `Mock<Outil>Service` (`MockConsoleService`, `MockClockService`, `MockFilesService`) : attentes exactes | `mockall::mock!` |
 | `ApiRouteInterface` | `MockApiRoute` : attentes exactes | `mockall::mock!` |
 | `HttpExchangeInterface` | `HttpExchangeMock` : statut, en-têtes et octets capturés | à la main |
 | `FileWriterServiceInterface` | `FileWriterMock` : lignes et vidages capturés, dans l'ordre | à la main |
+| `TokenizerServiceInterface` | `TokenizerPromptsMock` : les ids de `prompts.json` pour chaque prompt enregistré, aucun id pour un morceau du modèle de chat, les ids spéciaux | à la main |
 | `MappedRegionInfrastructureInterface`, `MappedRegionServiceInterface` | `MappedRegionMock`, sur un `Vec<u8>`, garde chaque conseil reçu | à la main |
 
 - Un port de la zone C a un double `mockall::mock!`. `mockall` nomme le double `Mock<Nom>`.
@@ -105,6 +106,8 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 
 Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c, f), de `bench` (d, e) et de `serve` à travers le scheduler (g), sans GPU.
 
+**Temporaire (migration).** Le rejeu rejoue c depuis S9 : `run` sans brouillon. Il tourne dans `make check` en 0,06 s (0,1 s en profil de développement). a, b, d, e, f, g, l'injection des relectures du brouillon et le rapport de couverture arrivent dans la deuxième partie de S9.
+
 ### Les données suivies
 
 | Fichier de `tests/recordings/v1/` | Contenu |
@@ -129,13 +132,41 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 ### Le mécanisme
 
 - Chaque test de rejeu construit le vrai use case, avec ces doubles : `GpuReplayMock`, les deux mocks de manifeste, un tokenizer qui rend les ids de `prompts.json`, une horloge fixe, et une écriture d'enregistrement en mémoire.
+- **Temporaire (migration).** Avant les use cases de génération, le test construit le corps de la commande de `src/legacy/cli/`. `run` se coupe en deux :
+  - le constructeur `run` ouvre les vrais outils dans l'ordre de V1 : l'enregistreur, le GGUF, le tokenizer ;
+  - le corps `generate<O: LegacyOpener>` reçoit ses outils par `LegacyTools`. Il prend l'horloge et le service de poids du `LegacyShim`, le brouillon et l'adaptateur GPU de `LegacyOpener`.
+- Le test de c (`src/legacy/cli/test/run_replay_integration_test.rs`) passe à `generate` :
+  - `GpuReplayMock`, par un `LegacyOpener` de test qui refuse tout dossier de brouillon ;
+  - `TargetFileManifestMock` ;
+  - `TokenizerPromptsMock` : le texte du prompt de la commande donne les ids de `prompts.json` ;
+  - un enregistreur sur `FileWriterMock` ;
+  - un `LegacyShim` (`src/legacy/test/legacy_shim_fixture.rs`) sur le vrai `ParallelService` et un `MockClockService` aux attentes exactes : `now` 3 fois, `seconds_since` 4 fois, toujours 0. stderr affiche donc des durées nulles. Le rejeu ne le compare pas.
+- La commande vient de `summary.trimmed.json`. clap l'analyse comme la ligne de commande.
+- `src/test/replay_fixture.rs` (`ReplayScenario`) lit les données suivies d'un scénario et fait la comparaison.
 - Pour g, les jobs entrent dans `JobQueue` un par un, chacun après le `End` du précédent, dans l'ordre de V1.
 - La comparaison découpe les lignes produites en segments de cycle. Elle compare le SHA-256 des lignes GPU de chaque segment à `sha256_gpu`. Elle exige que les lignes de jetons égalent `.tokens.jsonl`, ligne pour ligne.
 - `GpuReplayMock` injecte les valeurs que l'hôte relit :
   - après l'attente de chaque cycle de cible, les jetons du `cycle_end` suivant vont dans la sortie du dernier `argmax` du cycle ;
   - après chaque `propose` du brouillon, `chosen` et `chosen_probability` reçoivent les valeurs qui redonnent les nombres de lignes enregistrés.
 - Chaque relecture injectée cite sa ligne de V1.
-- La mémoire des buffers du mock vient de `alloc_zeroed`. Le rejeu ne touche aucune page d'arène, car les mocks de manifeste ne réarrangent rien.
+- `host` prête une vue pour la durée de vie du buffer. Le mock écrit donc chaque relecture dans une copie des mots du buffer, qui vit jusqu'à la fin du processus (`Vec::leak` : 512 octets par cycle de cible, 24 Ko pour c). Raison : `clippy.toml` refuse `OnceCell`, `OnceLock`, `LazyLock` et `Rc` aussi dans les tests, et `No.Unsafe.Code` refuse `unsafe`.
+- Les limites de threads viennent de `tests/metal/kernel-limits.m2-pro.json`. Ce fichier ne liste que les 248 noyaux de production : un noyau de laboratoire reçoit 1024, la limite d'un groupe de threads sur le M2 Pro.
+- La mémoire des buffers du mock vient de `vec![0; n]`, que std sert par `alloc_zeroed` : le système ne fournit une page qu'au premier accès. Le code de test ne peut pas appeler `alloc_zeroed` lui-même, car la fonction est `unsafe`. Le rejeu ne touche aucune page d'arène, car les mocks de manifeste ne réarrangent rien : le rejeu de c alloue 10,06 Go d'arènes et culmine à 56 Mo de mémoire résidente.
+
+### Lire un échec
+
+`ReplayScenario::check` compare dans cet ordre, et s'arrête au premier écart :
+
+1. Les lignes de jetons, une par une. Le message donne le numéro de la ligne dans `<scénario>.tokens.jsonl` et les deux lignes. Un écart ici vient d'une relecture injectée ou de la place d'un événement de jetons : le travail GPU peut être juste.
+2. Le nombre de lignes de jetons, puis l'absence de ligne avant le premier `cycle`, puis le nombre de cycles.
+3. Le SHA-256 des lignes GPU de chaque cycle. Le message donne le numéro du cycle, les nombres de dispatches et de command buffers du rejeu et de V1, et `verify`, `heads` et `slots` de V1.
+   - Des nombres différents : un dispatch manque ou s'ajoute (une couche, un choix de noyau, un nombre de lignes).
+   - Des nombres égaux : l'écart est dans une ligne (une liaison, des octets de paramètres, un lancement). Pour trouver la ligne, il faut le GPU : lancez `make parity-live SCENARIOS=<scénario>`, puis comparez `build/parity-live/recordings/<scénario>.jsonl` à `.cache/recordings/v1/<scénario>.jsonl`.
+
+`GpuReplayMock` échoue aussi avec `TEST_FAILED` :
+
+- `the replay has no kernel <nom>` : le code construit un noyau que les limites de threads ne connaissent pas ;
+- `a target cycle past the last recorded cycle_end` : le rejeu lance plus de cycles de cible que V1.
 
 ### Ce que le rejeu prouve
 

@@ -7,7 +7,7 @@ Ce standard décrit le workspace Cargo, `make check` et ses étapes, les outils,
 - Le dépôt est un workspace Cargo avec deux membres : le crate d'application `quatuor` (la racine, `.`) et le crate `xtask`. `resolver = "3"`.
   - Raison : un seul crate porte l'application. Les règles de couche et de propriétaire vivent dans des chemins, pas dans des frontières de crates.
 - `[workspace.package]` fixe `edition = "2024"`, `rust-version = "1.100"`, `license = "MIT"` et `publish = false`. Les deux membres en héritent.
-- `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json` et `toml`. `sha2` sert seulement à `xtask`, qui l'épingle dans son propre `Cargo.toml`.
+- `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json`, `sha2` et `toml`. `sha2` sert à `xtask` et aux tests du rejeu.
 - `[workspace.lints.rust]` et `[workspace.lints.clippy]` fixent les niveaux de lint. Chaque membre écrit `[lints] workspace = true`. Les niveaux et leurs raisons sont dans [regles.md](regles.md).
 - Les profils restent ceux de V1 :
   - `[profile.release]` : `opt-level = 3`, `lto = "thin"`, `codegen-units = 4`, `debug = "line-tables-only"` ;

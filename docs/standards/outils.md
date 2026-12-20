@@ -92,6 +92,7 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 - L'adaptateur se construit depuis le vocabulaire GGUF (tokens, types, fusions). Il encode et décode avec le crate `tokenizers`.
 - Une gate protège ce choix : mêmes ids pour chaque prompt enregistré et un corpus de contrôle, mêmes octets au décodage. Si la gate échoue, le BPE par octets de V1 devient l'adaptateur `infrastructure/tokenizer/byte_bpe/byte_bpe_infrastructure.rs`, avec `fancy-regex`. Le port ne change pas.
 - Le service ajoute `token_id` (pour les jetons d'arrêt) et `eos`.
+- **Temporaire (migration).** Le port existe depuis S9, pour le rejeu sans GPU. Jusqu'à l'adaptateur `tokenizers`, le `Tokenizer` de `src/legacy/text/tokenizer.rs` l'implémente, et `TokenizerPromptsMock` est son double ([tests.md](tests.md)).
 
 ### `server`
 
