@@ -42,6 +42,9 @@ impl<'a> ModelAccessService<'a> {
     pub fn read(&self, path: &Path) -> Result<Vec<u8>, AppError> {
         self.files.read(&FilePath::new(path.to_path_buf()))
     }
+    pub fn write(&self, path: &Path, data: &[u8]) -> Result<(), AppError> {
+        self.files.write(&FilePath::new(path.to_path_buf()), data)
+    }
     pub fn text(&self, path: &Path) -> Result<String, AppError> {
         String::from_utf8(self.read(path)?).or_fail(MODEL_ACCESS_TEXT, || format!("cannot read {}", path.display()))
     }

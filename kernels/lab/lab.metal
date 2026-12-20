@@ -2,10 +2,7 @@
 // and the lane layout of a simdgroup matrix.
 #include <metal_stdlib>
 using namespace metal;
-
-struct LabStreamParams {
-    uint vectors_per_thread; // 16-byte vectors each thread reads
-};
+#include "abi.h"
 
 // A pure read stream: each thread sums a contiguous span of the source.
 kernel void lab_read_stream(device const uint4 *src [[buffer(0)]],
@@ -25,10 +22,6 @@ kernel void lab_noop(device uint *dst [[buffer(0)]],
                      uint gid [[thread_position_in_grid]]) {
     dst[gid] += 1u;
 }
-
-struct LabFmaParams {
-    uint iterations;
-};
 
 // Arithmetic peak with every operand in registers: 8 independent FMA chains per thread.
 kernel void lab_fma_peak(device float *dst [[buffer(0)]],

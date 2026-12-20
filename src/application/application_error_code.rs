@@ -17,12 +17,14 @@ use crate::application::services::serving::scheduler::scheduler_error_code;
 use crate::application::services::text::chat_template::chat_error_code;
 use crate::application::usecases::agree::agreement_error_code;
 use crate::application::usecases::check::fixtures_error_code;
+use crate::application::usecases::lab::lab_error_code;
 use crate::application::usecases::output_error_code;
 use crate::application::usecases::run::run_error_code;
 use crate::domain::app_error::error_code_types::ErrorCode;
 
 /// The codes of every owner of this layer.
 pub const OWNERS: &[&[ErrorCode]] = &[
+    lab_error_code::ALL,
     agreement_error_code::ALL,
     fixtures_error_code::ALL,
     output_error_code::ALL,

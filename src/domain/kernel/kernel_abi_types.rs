@@ -148,6 +148,22 @@ abi! {
             unused: u32,
         }
 
+        /// Laboratory read stream and arithmetic peak.
+        struct LabStreamParams {
+            vectors_per_thread: u32,
+        }
+        struct LabFmaParams {
+            iterations: u32,
+        }
+        /// Shape of a linear map applied to a batch of activation rows.
+        struct LinearParams {
+            in_dim: u32,
+            out_dim: u32,
+            rows: u32,
+            in_stride: u32,
+            out_stride: u32,
+        }
+
         /// Parameters of the column kernels (kernels/production/column.metal).
         struct ColumnParams {
             in_dim: u32,

@@ -92,6 +92,7 @@ memmap2 = "=0.9.12"
 objc2 = "=0.6.5"
 objc2-foundation = "=0.3.2"
 objc2-metal = "=0.3.2"
+rand = { version = "=0.10.5", default-features = false, features = ["std", "std_rng"] }
 rayon = "=1.12.0"
 safetensors = "=0.8.0"
 serde.workspace = true

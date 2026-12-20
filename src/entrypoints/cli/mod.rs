@@ -15,3 +15,5 @@ pub mod check;
 pub mod agree;
 
 pub mod reference;
+
+pub mod lab;

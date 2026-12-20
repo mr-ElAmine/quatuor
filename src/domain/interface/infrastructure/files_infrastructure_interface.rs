@@ -5,6 +5,7 @@ use crate::domain::files::files_types::FilePath;
 pub trait FilesInfrastructureInterface: Send + Sync {
     /// Appends the line and a newline to the file, creating the file and its parent folders.
     fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError>;
+    fn write(&self, path: &FilePath, data: &[u8]) -> Result<(), AppError>;
 
     /// Creates the file, or empties it, for buffered writes of lines.
     fn create_writer(&self, path: &FilePath) -> Result<Box<dyn FileWriterInfrastructureInterface>, AppError>;

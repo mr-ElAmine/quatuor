@@ -17,6 +17,7 @@ use crate::entrypoints::cli::agree::agree_entrypoint::AgreeEntrypoint;
 use crate::entrypoints::cli::bench::bench_entrypoint::BenchEntrypoint;
 use crate::entrypoints::cli::check::check_entrypoint::CheckEntrypoint;
 use crate::entrypoints::cli::inspect::inspect_entrypoint::InspectEntrypoint;
+use crate::entrypoints::cli::lab::lab_entrypoint::LabEntrypoint;
 use crate::entrypoints::cli::reference::reference_entrypoint::ReferenceEntrypoint;
 use crate::entrypoints::cli::run::run_entrypoint::RunEntrypoint;
 use crate::entrypoints::cli::serve::serve_entrypoint::ServeEntrypoint;
@@ -38,7 +39,7 @@ enum Command {
     /// Print the metadata and the tensor table of the model files.
     Inspect(InspectEntrypoint),
     /// Run a micro-benchmark of the kernel laboratory.
-    Lab(lab::Args),
+    Lab(LabEntrypoint),
     /// Print the tokens of a text.
     Tokenize(TokenizeEntrypoint),
     /// Generate greedily with the CPU reference forward pass.
@@ -58,7 +59,7 @@ enum Command {
 pub fn run(shim: &LegacyShim) -> Result<()> {
     match Cli::parse().command {
         Command::Inspect(args) => inspect::run(args, shim),
-        Command::Lab(args) => lab::run(&args, shim),
+        Command::Lab(args) => lab::run(args, shim),
         Command::Tokenize(args) => tokenize::run(args, shim),
         Command::Reference(args) => reference::run(args, shim),
         Command::Check(args) => check::run(args, shim),

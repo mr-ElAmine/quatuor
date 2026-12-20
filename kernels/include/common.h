@@ -37,12 +37,3 @@ __attribute__((always_inline)) inline void mma(thread float2 &c, vec<TA, 2> a, v
 inline float half_at(device const uchar *p) {
     return float(as_type<half>(ushort(ushort(p[0]) | (ushort(p[1]) << 8))));
 }
-
-// Shape of a linear map applied to a batch of activation rows.
-struct LinearParams {
-    uint in_dim;     // elements of an activation row
-    uint out_dim;    // elements of an output row
-    uint rows;       // activation rows
-    uint in_stride;  // floats between two activation rows
-    uint out_stride; // floats between two output rows
-};

@@ -33,7 +33,7 @@ fn each_struct_has_the_size_and_offsets_of_the_c_header() {
 }
 
 #[test]
-fn the_header_lists_the_six_shared_structs() {
+fn the_header_lists_the_nine_shared_structs() {
     let names: Vec<String> = header_layouts().into_iter().map(|(name, _, _)| name).collect();
-    assert_eq!(names, ["Row", "Group", "Step", "DraftStep", "DraftRow", "ColumnParams"]);
+    assert_eq!(names, ["Row", "Group", "Step", "DraftStep", "DraftRow", "LabStreamParams", "LabFmaParams", "LinearParams", "ColumnParams"]);
 }

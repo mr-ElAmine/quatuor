@@ -124,6 +124,7 @@ impl Kernel {
     }
 
     /// The kernel whose `index` is `index`; `None` from `COUNT` on.
+    #[cfg(test)]
     pub fn from_index(index: usize) -> Option<Self> {
         let Some(draft) = index.checked_sub(ModelKernel::COUNT) else {
             return ModelKernel::from_repr(index).map(Self::Model);
@@ -190,6 +191,7 @@ impl ColumnKernel {
     }
 
     /// The inverse of `index`.
+    #[cfg(test)]
     fn from_index(index: usize) -> Option<Self> {
         Some(match index {
             0..Self::GLU => Self::Rows(ColumnFormat::from_repr(index / ColumnRows::COUNT)?, ColumnRows::from_repr(index % ColumnRows::COUNT)?),

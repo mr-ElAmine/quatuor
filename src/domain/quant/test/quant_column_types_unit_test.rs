@@ -56,7 +56,7 @@ fn every_format_with_a_column_layout_has_its_kernel_name() {
     let mut laid = 0;
     for format in formats {
         if let Some(layout) = ColumnMatrix::of(format) {
-            assert_eq!(Some(layout.kernel().to_string().as_str()), format.kernel_name(), "{}", format.name());
+            assert_eq!(Some(layout.kernel().to_string()), format.linear_format().map(|value| value.to_string()), "{}", format.name());
             laid += 1;
         }
     }

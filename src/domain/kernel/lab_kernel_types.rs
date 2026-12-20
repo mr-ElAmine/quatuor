@@ -65,6 +65,22 @@ pub enum LinearTile {
     Nt4Rt2,
 }
 
+impl LinearTile {
+    /// V1 measures smaller row tiles first, then smaller output tiles.
+    pub const BY_ROWS: [Self; 8] = [Self::Nt1Rt1, Self::Nt2Rt1, Self::Nt4Rt1, Self::Nt1Rt2, Self::Nt2Rt2, Self::Nt4Rt2, Self::Nt1Rt4, Self::Nt2Rt4];
+    pub const fn dimensions(self) -> (usize, usize) {
+        match self {
+            Self::Nt1Rt1 => (1, 1),
+            Self::Nt2Rt1 => (2, 1),
+            Self::Nt4Rt1 => (4, 1),
+            Self::Nt1Rt2 => (1, 2),
+            Self::Nt2Rt2 => (2, 2),
+            Self::Nt4Rt2 => (4, 2),
+            Self::Nt1Rt4 => (1, 4),
+            Self::Nt2Rt4 => (2, 4),
+        }
+    }
+}
 impl LabKernel {
     /// The lab kernels: the length of the lab pipeline table.
     pub const COUNT: usize = Self::COLUMN_MMA + FragFormat::COUNT * FragTile::COUNT;
@@ -85,6 +101,7 @@ impl LabKernel {
     }
 
     /// The kernel whose `index` is `index`; `None` from `COUNT` on.
+    #[cfg(test)]
     pub fn from_index(index: usize) -> Option<Self> {
         Some(match index {
             0..Self::LINEAR => Self::Machine(MachineKernel::from_repr(index)?),

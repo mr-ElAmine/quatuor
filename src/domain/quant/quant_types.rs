@@ -3,6 +3,7 @@
 //! The arithmetic follows ggml's `dequantize_row_*` (ggml-quants.c; MIT licence, Copyright (c) 2023-2026 The ggml authors; see `THIRD_PARTY_NOTICES.md`) operation
 //! for operation, so the values are bit-identical to llama.cpp's CPU reference.
 
+use crate::domain::kernel::lab_kernel_types::LinearFormat;
 use half::bf16;
 use half::f16;
 
@@ -74,19 +75,19 @@ impl GgmlType {
         if len.is_multiple_of(elements) { Some(len / elements * bytes) } else { None }
     }
 
-    /// Name of the format in the kernel names (`linear_<name>_...`), when kernels exist for it.
-    pub const fn kernel_name(self) -> Option<&'static str> {
+    /// The linear kernel format of the weights, when one exists.
+    pub const fn linear_format(self) -> Option<LinearFormat> {
         Some(match self {
-            Self::F32 => "f32",
-            Self::Bf16 => "bf16",
-            Self::Q8_0 => "q8_0",
-            Self::Q4K => "q4_k",
-            Self::Q5K => "q5_k",
-            Self::Iq2Xxs => "iq2_xxs",
-            Self::Iq2Xs => "iq2_xs",
-            Self::Iq2S => "iq2_s",
-            Self::Iq1M => "iq1_m",
-            Self::Iq4Nl => "iq4_nl",
+            Self::F32 => LinearFormat::F32,
+            Self::Bf16 => LinearFormat::Bf16,
+            Self::Q8_0 => LinearFormat::Q8_0,
+            Self::Q4K => LinearFormat::Q4K,
+            Self::Q5K => LinearFormat::Q5K,
+            Self::Iq2Xxs => LinearFormat::Iq2Xxs,
+            Self::Iq2Xs => LinearFormat::Iq2Xs,
+            Self::Iq2S => LinearFormat::Iq2S,
+            Self::Iq1M => LinearFormat::Iq1M,
+            Self::Iq4Nl => LinearFormat::Iq4Nl,
             Self::F16 => return None,
         })
     }

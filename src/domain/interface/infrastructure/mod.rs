@@ -10,3 +10,5 @@ pub mod tensor_file_infrastructure_interface;
 pub mod server_infrastructure_interface;
 
 pub mod tokenizer_infrastructure_interface;
+
+pub mod random_infrastructure_interface;

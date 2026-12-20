@@ -14,3 +14,5 @@ pub mod decoder_service_interface;
 pub mod model_opener_service_interface;
 
 pub mod server_service_interface;
+
+pub mod random_service_interface;

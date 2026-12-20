@@ -17,3 +17,5 @@ pub mod check_settings_types;
 pub mod agree_settings_types;
 
 pub mod reference_settings_types;
+
+pub mod lab_settings_types;

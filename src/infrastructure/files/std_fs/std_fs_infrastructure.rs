@@ -23,6 +23,9 @@ pub struct StdFsWriter {
 }
 
 impl FilesInfrastructureInterface for StdFsInfrastructure {
+    fn write(&self, path: &FilePath, data: &[u8]) -> Result<(), AppError> {
+        fs::write(path.as_path(), data).or_fail(FILES_WRITE_FAILED, || format!("cannot write {path}"))
+    }
     fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError> {
         let path = path.as_path();
         if let Some(parent) = path.parent() {

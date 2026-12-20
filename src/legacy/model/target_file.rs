@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use crate::application::services::model::target_file::target_file_service::TargetFileService;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
-use crate::domain::model::model_types::TensorRef;
+
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 
 /// A model read from its GGUF shards.
@@ -26,19 +26,6 @@ impl Gguf {
         &self.file
     }
 
-    pub fn tensor(&self, name: &str) -> Result<&TensorRef> {
-        self.file.tensor(name).legacy()
-    }
-
-    /// The stored bytes of a tensor.
-    pub fn bytes(&self, info: &TensorRef) -> Result<&[u8]> {
-        self.file.bytes(info).legacy()
-    }
-
-    /// The stored bytes of `count` rows starting at `first`.
-    pub fn row_bytes(&self, info: &TensorRef, first: usize, count: usize) -> Result<&[u8]> {
-        self.file.rows_bytes(info, first, count).legacy()
-    }
     pub fn file(&self) -> &TargetFileService {
         &self.file
     }

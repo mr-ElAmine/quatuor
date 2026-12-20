@@ -1,3 +1,4 @@
+use crate::domain::model::model_types::TensorRef;
 use serde::Serialize;
 
 /// What the indexer check of `lab indexer` (`TargetModelService::check_indexer`) found: values compared, and how many
@@ -62,5 +63,207 @@ impl IndexerCheck {
     /// The two bf16 values are at most one step apart.
     fn near(a: u16, b: u16) -> bool {
         a.abs_diff(b) <= 1
+    }
+}
+
+/// The best and the median of repeated timings, in seconds.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Timing {
+    best: f64,
+    median: f64,
+    runs: usize,
+}
+
+impl Timing {
+    pub fn best(self) -> f64 {
+        self.best
+    }
+    pub fn median(self) -> f64 {
+        self.median
+    }
+    pub fn of(mut samples: Vec<f64>) -> Self {
+        samples.sort_by(f64::total_cmp);
+        Self { best: samples[0], median: samples[samples.len() / 2], runs: samples.len() }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct BandwidthPoint {
+    buffer_bytes: usize,
+    bytes_per_thread: usize,
+    threads: usize,
+    gigabytes_per_second: f64,
+    timing: Timing,
+}
+impl BandwidthPoint {
+    pub fn new(buffer_bytes: usize, bytes_per_thread: usize, threads: usize, gigabytes_per_second: f64, timing: Timing) -> Self {
+        Self { buffer_bytes, bytes_per_thread, threads, gigabytes_per_second, timing }
+    }
+    pub fn bytes_per_thread(&self) -> usize {
+        self.bytes_per_thread
+    }
+    pub fn threads(&self) -> usize {
+        self.threads
+    }
+    pub fn gigabytes_per_second(&self) -> f64 {
+        self.gigabytes_per_second
+    }
+    pub fn timing(&self) -> Timing {
+        self.timing
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct DispatchCost {
+    dispatches: usize,
+    gpu_microseconds_each: f64,
+    wall_microseconds_each: f64,
+    empty_command_wall_microseconds: f64,
+}
+impl DispatchCost {
+    pub fn new(dispatches: usize, gpu_microseconds_each: f64, wall_microseconds_each: f64, empty_command_wall_microseconds: f64) -> Self {
+        Self { dispatches, gpu_microseconds_each, wall_microseconds_each, empty_command_wall_microseconds }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Fluidity {
+    seconds: f64,
+    interval_milliseconds: f64,
+    probes: usize,
+    median: f64,
+    p90: f64,
+    p99: f64,
+    max: f64,
+    /// Share of the probes that waited longer than one frame at 60 Hz (16.7 ms).
+    over_frame_percent: f64,
+}
+impl Fluidity {
+    pub fn new(seconds: f64, interval_milliseconds: f64, probes: usize, median: f64, p90: f64, p99: f64, max: f64, over_frame_percent: f64) -> Self {
+        Self { seconds, interval_milliseconds, probes, median, p90, p99, max, over_frame_percent }
+    }
+    pub fn median(&self) -> f64 {
+        self.median
+    }
+    pub fn p99(&self) -> f64 {
+        self.p99
+    }
+    pub fn max(&self) -> f64 {
+        self.max
+    }
+    pub fn over_frame_percent(&self) -> f64 {
+        self.over_frame_percent
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ArithmeticPeak {
+    kernel: String,
+    threads: usize,
+    multiply_adds_per_second: f64,
+    timing: Timing,
+}
+impl ArithmeticPeak {
+    pub fn new(kernel: String, threads: usize, multiply_adds_per_second: f64, timing: Timing) -> Self {
+        Self { kernel, threads, multiply_adds_per_second, timing }
+    }
+    pub fn kernel(&self) -> &str {
+        &self.kernel
+    }
+    pub fn multiply_adds_per_second(&self) -> f64 {
+        self.multiply_adds_per_second
+    }
+    pub fn timing(&self) -> Timing {
+        self.timing
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProductPoint {
+    tensor: String,
+    format: &'static str,
+    kernel: String,
+    /// Activation rows (dense) or (row, expert) pairs (experts).
+    rows: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    simd_groups: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weight_megabytes: Option<f64>,
+    microseconds: f64,
+    weight_gigabytes_per_second: f64,
+    giga_multiply_adds_per_second: f64,
+    relative_error: f64,
+    timing: Timing,
+}
+impl ProductPoint {
+    pub fn new(
+        tensor: &str,
+        info: &TensorRef,
+        kernel: String,
+        rows: usize,
+        simd_groups: Option<usize>,
+        timing: Timing,
+        macs: f64,
+        relative_error: f64,
+    ) -> Self {
+        let bytes = info.range().len() as f64;
+        Self {
+            tensor: tensor.to_owned(),
+            format: info.format().name(),
+            kernel,
+            rows,
+            simd_groups,
+            weight_megabytes: simd_groups.map(|_| bytes / 1e6),
+            microseconds: timing.best * 1e6,
+            weight_gigabytes_per_second: bytes / timing.best / 1e9,
+            giga_multiply_adds_per_second: macs / timing.best / 1e9,
+            relative_error,
+            timing,
+        }
+    }
+    pub fn expert_bytes(&mut self, bytes: usize) {
+        self.weight_megabytes = Some(bytes as f64 / 1e6);
+        self.weight_gigabytes_per_second = bytes as f64 / self.timing.best / 1e9;
+    }
+    pub fn weight_megabytes(&self) -> Option<f64> {
+        self.weight_megabytes
+    }
+    pub fn kernel(&self) -> &str {
+        &self.kernel
+    }
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+    pub fn microseconds(&self) -> f64 {
+        self.microseconds
+    }
+    pub fn weight_gigabytes_per_second(&self) -> f64 {
+        self.weight_gigabytes_per_second
+    }
+    pub fn giga_multiply_adds_per_second(&self) -> f64 {
+        self.giga_multiply_adds_per_second
+    }
+    pub fn relative_error(&self) -> f64 {
+        self.relative_error
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SnapshotPoint {
+    /// The positions of the stream at the snapshot.
+    positions: usize,
+    /// The bytes of the snapshot with its KV rows.
+    bytes: usize,
+    snapshot_milliseconds: f64,
+    restore_milliseconds: f64,
+    /// The logits of the tail, read after a restore in another slot (KV rows copied), are
+    /// those of the stream that read on, bit for bit.
+    other_slot_exact: bool,
+    /// The same after a restore in the stream's own slot, without its KV rows.
+    own_slot_exact: bool,
+}
+impl SnapshotPoint {
+    pub fn new(positions: usize, bytes: usize, snapshot_milliseconds: f64, restore_milliseconds: f64, other_slot_exact: bool, own_slot_exact: bool) -> Self {
+        Self { positions, bytes, snapshot_milliseconds, restore_milliseconds, other_slot_exact, own_slot_exact }
     }
 }

@@ -19,6 +19,9 @@ impl FilesService {
 }
 
 impl FilesServiceInterface for FilesService {
+    fn write(&self, path: &FilePath, data: &[u8]) -> Result<(), AppError> {
+        self.adapter.write(path, data)
+    }
     fn append_line(&self, path: &FilePath, line: &str) -> Result<(), AppError> {
         self.adapter.append_line(path, line)
     }
