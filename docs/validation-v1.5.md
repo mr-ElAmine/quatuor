@@ -4,6 +4,14 @@ Mesures du 20 décembre 2026 avec 32 Go de mémoire, Qwen4-35B-A3B UD-IQ1_M et D
 
 **La parité des résultats déterministes est vérifiée.** Le binaire S17 respecte les seuils de décodage, d’encodage et de démarrage. Sur un nouveau processus, la lecture de 4 502 jetons demande 10,41 s contre 9,89 s pour V1. La perte de débit de 5,00 % sur cette lecture dépasse la tolérance de 1 %. Le seuil G6 reste inchangé et la validation complète de la vitesse reste ouverte.
 
+## Vérifications de la version `v1.5.0`
+
+Après S17, le nettoyage a déplacé l’allocation des données synthétiques de `lab` dans le service qui les fournit. Le binaire testé après ce changement (commit `0f12984`, SHA-256 `9e34d5541851`) a passé les 17 contrôles, dont 358 tests, puis les 13 tests sur les modèles et le GPU. Un clone neuf a aussi passé `make check` avec les outils et dépendances en cache. Les sept scénarios, les six comparaisons de logits, les commandes et les 64 échanges HTTP correspondent à V1. Les 348 noyaux gardent le même code intermédiaire.
+
+Dans `lab column`, la durée mesurée détermine le nombre de lancements et donc la dernière liste d’experts vérifiée. Avec une ligne, l’erreur relative varie entre deux exécutions du même binaire. Avec 128 lignes, les trois essais par binaire ont donné la même erreur relative sur S17 et sur cette version, environ 2,03 × 10⁻⁷.
+
+Les dernières mesures de débit et de charge du rapport datent de S17. Les séries G6 et G8 n’ont pas été répétées après le nettoyage.
+
 ## Résultats et travail GPU
 
 Les neuf binaires du tableau ont passé les 17 contrôles de `make check`, les sept scénarios de a à g sur les vrais modèles et les six comparaisons de logits. Les mesures GPU ont été exécutées en série sur des binaires conservés pendant la migration. Plusieurs comparaisons ont fini après le passage à l’étape suivante.
