@@ -126,8 +126,9 @@ impl ReplayScenario {
         ids.iter().map(|(text, id)| (text.clone(), u32::try_from(id.as_u64().unwrap()).unwrap())).collect()
     }
 
-    /// Fails unless `lines`, the recorder's lines of the replay, are V1's: the token lines one by one, then the SHA-256
-    /// of the GPU lines of each cycle segment (from a `cycle` line to the next one).
+    /// Fails unless `lines`, the recorder's lines of the replay, are V1's: the token lines one by one, then for each cycle
+    /// segment (from a `cycle` line to the next one) the SHA-256 of its GPU lines, then the SHA-256 of all its lines in
+    /// order, which fixes the place of each token line among the GPU lines.
     pub fn check(&self, lines: &[String]) {
         let name = &self.name;
         let tokens: Vec<&String> = lines.iter().filter(|line| line.starts_with(Self::TOKEN_LINE)).collect();
@@ -155,16 +156,9 @@ impl ReplayScenario {
         assert!(differences.is_empty(), "{name}: kernels dispatched a different number of times than by V1 (replay against V1): {}", differences.join(", "));
         for (number, (index, cycle)) in (1..).zip(starts.iter().zip(cycles)) {
             let end = starts.get(number).copied().unwrap_or(lines.len());
-            let gpu: Vec<&String> = lines[*index..end].iter().filter(|line| !line.starts_with(Self::TOKEN_LINE)).collect();
-            let mut hasher = Sha256::new();
-            for line in &gpu {
-                hasher.update(line.as_bytes());
-                hasher.update(b"\n");
-            }
-            let mut hash = String::new();
-            for byte in hasher.finalize() {
-                write!(hash, "{byte:02x}").unwrap();
-            }
+            let segment = &lines[*index..end];
+            let gpu: Vec<&String> = segment.iter().filter(|line| !line.starts_with(Self::TOKEN_LINE)).collect();
+            let hash = Self::sha256(gpu.iter().copied());
             let dispatches = gpu.iter().filter(|line| line.contains("\"event\":\"dispatch\"")).count();
             let begins = gpu.iter().filter(|line| line.contains("\"event\":\"begin\"")).count();
             assert_eq!(
@@ -179,7 +173,32 @@ impl ReplayScenario {
                 cycle["heads"],
                 cycle["slots"]
             );
+            let places: Vec<usize> = (1..).zip(segment).filter(|(_, line)| line.starts_with(Self::TOKEN_LINE)).map(|(place, _)| place).collect();
+            assert_eq!(
+                Self::sha256(segment),
+                cycle["sha256"].as_str().unwrap(),
+                "{name}: a token line moved among the GPU lines of cycle {number}: the cycle has V1's GPU lines and V1's token lines, in \
+                 another order. The replay writes them at lines {places:?} of the cycle's {} lines; V1's cycle starts at line {} of \
+                 .cache/recordings/v1/{name}.jsonl.",
+                segment.len(),
+                index + 1
+            );
         }
+    }
+
+    /// The SHA-256 of `lines`, each followed by `\n`, in lowercase hexadecimal: the form of the hashes of
+    /// `summary.trimmed.json`.
+    fn sha256<'l>(lines: impl IntoIterator<Item = &'l String>) -> String {
+        let mut hasher = Sha256::new();
+        for line in lines {
+            hasher.update(line.as_bytes());
+            hasher.update(b"\n");
+        }
+        let mut hash = String::new();
+        for byte in hasher.finalize() {
+            write!(hash, "{byte:02x}").unwrap();
+        }
+        hash
     }
 
     /// The token lines, read as JSON.

@@ -106,14 +106,14 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 
 Le rejeu fait tourner les 7 scénarios de V1 par le vrai code de `run` (a, b, c, f), de `bench` (d, e) et de `serve` à travers le scheduler (g), sans GPU.
 
-Le rejeu tourne dans `make check` depuis S9. Les 7 tests prennent 0,26 s ensemble en release : de 0,06 s (c) à 0,19 s (g) chacun.
+Le rejeu tourne dans `make check` depuis S9. Les 7 tests prennent 0,27 s ensemble en release : de 0,07 s (c) à 0,20 s (g) chacun.
 
 ### Les données suivies
 
 | Fichier de `tests/recordings/v1/` | Contenu |
 | --- | --- |
 | `<a..g>.tokens.jsonl` | Les lignes `cycle`, `cycle_end` et `accept` de chaque enregistrement de V1, dans l'ordre |
-| `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle les hachages `sha256_gpu` des lignes GPU |
+| `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle deux hachages : `sha256_gpu` sur les lignes GPU du segment, `sha256` sur toutes ses lignes dans l'ordre. `python3 -I tools/parity/summarize.py .cache/recordings/v1 --trimmed --out tests/recordings/v1/summary.trimmed.json` l'écrit. |
 | `prompts.json` | Les ids de prompt de chaque scénario et les ids spéciaux ; pour g, les corps de requête dans l'ordre de V1 |
 | `answers/<a..f>.stdout`, `answers/g/*.json` | Les sorties de V1 pour les mêmes exécutions |
 | `weight-binds.json` | Pour chaque arène de poids, nommée par sa longueur en octets, les décalages distincts que les dispatches de V1 y lient. `python3 -I tools/parity/weight_binds.py .cache/recordings/v1 tests/recordings/v1/weight-binds.json` l'écrit. Il ne nomme aucun tenseur : la référence ne vient pas du code qu'elle vérifie. |
@@ -156,7 +156,7 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 - `src/test/replay_fixture.rs` (`ReplayScenario`) lit les données suivies d'un scénario et fait la comparaison.
 - Pour g, les jobs entrent dans la file un par un, chacun après le `End` du précédent, dans l'ordre de V1 : A, B, A encore, C, avec les ids de prompt, la longueur de la tête et le `max_tokens` du corps de `prompts.json`. Le scheduler tourne sur le fil du test, un fil de portée envoie les jobs. Une file fermée arrête l'envoi : l'erreur du scheduler termine alors le test.
   - **Temporaire (migration).** La file est le canal `mpsc` du scheduler de V1. `JobQueue` le remplace à S13.
-- La comparaison découpe les lignes produites en segments de cycle. Elle compare le SHA-256 des lignes GPU de chaque segment à `sha256_gpu`. Elle exige que les lignes de jetons égalent `.tokens.jsonl`, ligne pour ligne.
+- La comparaison découpe les lignes produites en segments de cycle. Elle compare le SHA-256 des lignes GPU de chaque segment à `sha256_gpu`. Elle exige que les lignes de jetons égalent `.tokens.jsonl`, ligne pour ligne. Enfin, elle compare le SHA-256 de toutes les lignes du segment, dans l'ordre, à `sha256` : ce hachage fixe la place de chaque ligne de jetons parmi les lignes GPU de son cycle.
 - `GpuReplayMock` injecte les valeurs que l'hôte relit. Ce sont les deux seules relectures dont dépend le travail GPU des 7 scénarios :
   - après l'attente de chaque cycle de cible, les jetons du `cycle_end` suivant vont dans la sortie du dernier `argmax` du cycle (V1 `src/engine/mod.rs:876` et `:881`) ;
   - après l'attente de chaque `propose` du brouillon, le tirage suivant va dans les deux sorties de `draft_select` (V1 `src/engine/draft.rs:456`, `:458-459` et `:464`). Pour chaque bloc, `chosen` reçoit la ligne de tête de chaque jeton que le cycle de vérification suivant vérifie pour son slot, puis 0. `chosen_probability` reçoit 1 pour ces jetons, puis 0. `Proposal::budget` garde donc ces jetons et aucun autre.
@@ -177,6 +177,7 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 4. Le SHA-256 des lignes GPU de chaque cycle. Le message donne le numéro du cycle, les nombres de dispatches et de command buffers du rejeu et de V1, et `verify`, `heads` et `slots` de V1.
    - Des nombres différents : un dispatch manque ou s'ajoute (une couche, un choix de noyau, un nombre de lignes).
    - Des nombres égaux : l'écart est dans une ligne (une liaison, des octets de paramètres, un lancement). Pour trouver la ligne, il faut le GPU : lancez `make parity-live SCENARIOS=<scénario>`, puis comparez `build/parity-live/recordings/<scénario>.jsonl` à `.cache/recordings/v1/<scénario>.jsonl`.
+5. Dans le même cycle, juste après l'étape 4 : le SHA-256 de toutes ses lignes, dans l'ordre, contre `sha256`. Les lignes GPU et les lignes de jetons du cycle sont alors celles de V1 : un écart dit qu'une ligne de jetons a changé de place parmi les lignes GPU de son cycle. Le message donne la place de chaque ligne de jetons dans le cycle du rejeu, et la ligne où ce cycle commence dans `.cache/recordings/v1/<scénario>.jsonl`. La place de V1 se lit là, sans GPU.
 
 `GpuReplayMock` échoue aussi avec `TEST_FAILED` :
 
@@ -187,9 +188,9 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 
 ### Ce que le rejeu prouve
 
-- Il prouve, sans GPU : la suite des dispatches, les noyaux, les liaisons, les octets de paramètres, les lancements, les barrières, la place de `send`, `commit` et `wait`, l'ordre des événements de jetons et le cycle de chacun.
+- Il prouve, sans GPU : la suite des dispatches, les noyaux, les liaisons, les octets de paramètres, les lancements, les barrières, la place de `send`, `commit` et `wait`, l'ordre des événements de jetons, le cycle de chacun et sa place parmi les lignes GPU de ce cycle.
 - Il ne prouve pas les valeurs numériques des noyaux ni les vraies relectures. G2 et G3 les couvrent.
-- Il ne prouve pas la place d'un événement de jetons parmi les lignes GPU de son cycle. Exemple : un `cycle_end` écrit avant le `wait` de son cycle garde l'ordre des jetons et les lignes GPU du segment, et le rejeu passe. Les données suivies ne gardent pas cette place. G2 la couvre, car il compare les enregistrements octet par octet.
+- Exemple : un `cycle_end` écrit avant le `wait` de son cycle garde l'ordre des jetons et les lignes GPU du segment. Le rejeu échoue quand même, sur `sha256` (étape 5 de « Lire un échec »). Avant S10, les données suivies ne gardaient pas cette place, et seul G2 la vérifiait.
 
 ## Le test d'allocation (G9)
 

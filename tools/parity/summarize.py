@@ -1,10 +1,13 @@
 """Checks and summarizes recordings: canonical form, cycles, hashes, tokens, kernels.
 
-    python3 -I summarize.py <folder> [--second <folder>] [--out <file>] [--source <text>]
+    python3 -I summarize.py <folder> [--second <folder>] [--trimmed] [--out <file>] [--source <text>]
 
 Reads <folder>/*.jsonl and, for the server scenario, <folder>/g-serve-4-slots.answers.json.
 With --second, compares each recording byte for byte with the file of the same name there
 (a second run, in a fresh process). Writes <folder>/summary.json unless --out names a file.
+With --trimmed, writes only the keys of TRIMMED and TRIMMED_CYCLE, on one line: the golden that
+the GPU-free replay reads, tests/recordings/v1/summary.trimmed.json, written by
+    python3 -I tools/parity/summarize.py .cache/recordings/v1 --trimmed --out tests/recordings/v1/summary.trimmed.json
 Fails on a line that is not in canonical form, and on a binding whose buffer id is not
 canonical: ids not numbered in the order of first binding, or an id bound with two lengths.
 FORMAT.md describes the fields.
@@ -17,6 +20,11 @@ import json
 import os
 
 GPU_EVENTS = {"begin", "dispatch", "send", "commit", "wait"}
+# The keys that --trimmed keeps, per scenario and per cycle. Per cycle, sha256 hashes every line of
+# the segment in order and sha256_gpu its GPU lines: with the token lines, which the replay compares
+# one by one, sha256 fixes the place of each token line among the GPU lines of its cycle.
+TRIMMED = ["command", "file", "bytes", "lines", "preamble_lines", "cycles", "verify_cycles", "total_dispatches", "events", "command_buffers", "kernels", "buffer_lengths", "per_cycle"]
+TRIMMED_CYCLE = ["cycle", "verify", "heads", "slots", "dispatches", "command_buffers", "sha256", "sha256_gpu"]
 PROMPT = "Write a Rust function that parses one CSV line into fields, with quoted fields and escaped quotes."
 COMMANDS = {
     "a-run-draft": f'quatuor run --target <target> --draft <draft> --chat --max-tokens 160 --record a-run-draft.jsonl "{PROMPT}"',
@@ -137,10 +145,17 @@ def summarize(folder, name, second):
     return summary
 
 
+def trim(summary):
+    kept = {key: summary[key] for key in TRIMMED}
+    kept["per_cycle"] = [{key: cycle[key] for key in TRIMMED_CYCLE} for cycle in summary["per_cycle"]]
+    return kept
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("folder")
     parser.add_argument("--second", default=None)
+    parser.add_argument("--trimmed", action="store_true")
     parser.add_argument("--out", default=None)
     parser.add_argument("--source", default="tag v0.1.0 plus recorder.patch")
     args = parser.parse_args()
@@ -152,8 +167,13 @@ def main():
         "models": {"<target>": "Qwen4-35B-A3B UD-IQ1_M GGUF (2 shards)", "<draft>": "incoai/Qwen4-35B-A3B-DFlash2 (safetensors)"},
         "scenarios": {name: summarize(args.folder, name, args.second) for name in names},
     }
-    with open(args.out or os.path.join(args.folder, "summary.json"), "w") as out:
-        json.dump(result, out, indent=1, ensure_ascii=False)
+    if args.trimmed:
+        result["scenarios"] = {name: trim(s) for name, s in result["scenarios"].items()}
+    with open(args.out or os.path.join(args.folder, "summary.trimmed.json" if args.trimmed else "summary.json"), "w") as out:
+        if args.trimmed:
+            out.write(json.dumps(result, separators=(",", ":"), ensure_ascii=False))
+        else:
+            json.dump(result, out, indent=1, ensure_ascii=False)
         out.write("\n")
     for name, s in result["scenarios"].items():
         same = s.get("determinism", {}).get("identical")
