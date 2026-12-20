@@ -20,7 +20,7 @@ use crate::legacy::text::tokenizer::Tokenizer;
 
 /// Short coding tasks, one per stream: as many as the streams of a speculative cycle, so
 /// that no two streams generate the same rows (they would share all their experts).
-const TASKS: [&str; 16] = [
+pub const TASKS: [&str; 16] = [
     "Write a Python function that reverses the words of a sentence.",
     "Explain what a Rust lifetime is in two sentences.",
     "Write a SQL query that counts the orders of each customer.",

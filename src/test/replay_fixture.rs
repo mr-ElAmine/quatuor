@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use serde_json::Value;
@@ -25,6 +26,13 @@ impl ReplayScenario {
     /// The start of the line that opens a cycle segment.
     const CYCLE_LINE: &str = "{\"event\":\"cycle\",";
 
+    /// What precedes the kernel's name in a dispatch line.
+    const KERNEL_KEY: &str = "\"kernel\":\"";
+
+    /// The tokens of the draft's vocabulary head that keep their own id as head row: every id below V1's default
+    /// `--draft-vocab`, which no scenario changes (the head then adds the control tokens above it).
+    const HEAD_ROWS: u32 = 65_536;
+
     /// The scenario `name`, such as `c-run-nodraft`.
     pub fn read(name: &str) -> Self {
         let summary: Value = serde_json::from_str(&recording("summary.trimmed.json")).unwrap();
@@ -37,29 +45,79 @@ impl ReplayScenario {
         }
     }
 
-    /// The command line, `quatuor` first; a final double-quoted argument, the prompt, is one argument.
+    /// Every scenario of `summary.trimmed.json`.
+    pub fn every() -> Vec<Self> {
+        let summary: Value = serde_json::from_str(&recording("summary.trimmed.json")).unwrap();
+        summary["scenarios"].as_object().unwrap().keys().map(|name| Self::read(name)).collect()
+    }
+
+    /// The command line, `quatuor` first, up to the `;` after which g's command tells the requests that
+    /// `tools/record.py` sends. A final double-quoted argument, the prompt, is one argument; the shell gives
+    /// `$(cat inputs/<file>)` the text of `tests/recordings/v1/inputs/<file>` without its final newlines.
     pub fn arguments(&self) -> Vec<String> {
         let command = self.summary["command"].as_str().unwrap();
+        let command = command.split_once(" ; ").map_or(command, |(line, _)| line);
         let (words, prompt) = match command.split_once(" \"") {
             Some((words, quoted)) => (words, quoted.strip_suffix('"')),
             None => (command, None),
         };
-        words.split_whitespace().chain(prompt).map(str::to_owned).collect()
+        let prompt = prompt.map(|text| match text.strip_prefix("$(cat ").and_then(|file| file.strip_suffix(')')) {
+            Some(file) => recording(file).trim_end_matches('\n').to_owned(),
+            None => text.to_owned(),
+        });
+        words.split_whitespace().map(str::to_owned).chain(prompt).collect()
     }
 
-    /// The tokens of each `cycle_end` line, in order: the readbacks of the GPU mock.
+    /// The number of verify cycles: as many draft proposals.
+    pub fn verify_cycles(&self) -> usize {
+        usize::try_from(self.summary["verify_cycles"].as_u64().unwrap()).unwrap()
+    }
+
+    /// The dispatches of each kernel over the whole scenario, as V1 recorded them.
+    pub fn kernels(&self) -> BTreeMap<String, u64> {
+        self.summary["kernels"].as_object().unwrap().iter().map(|(kernel, count)| (kernel.clone(), count.as_u64().unwrap())).collect()
+    }
+
+    /// The tokens of each `cycle_end` line, in order: the readbacks of the target's cycles.
     pub fn cycle_ends(&self) -> Vec<Vec<u32>> {
-        self.token_lines
-            .iter()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .filter(|event| event["event"] == "cycle_end")
-            .map(|event| Self::ids(&event["tokens"]))
-            .collect()
+        self.events().filter(|event| event["event"] == "cycle_end").map(|event| Self::ids(&event["tokens"])).collect()
+    }
+
+    /// The draws of the draft's proposals, one per verify cycle, in order: the readbacks of the draft. For each slot
+    /// of the verify cycle, in its order (the proposal's), the head rows of the drafted tokens that it verifies, its
+    /// tokens after the first (the last token kept).
+    pub fn draws(&self) -> Vec<Vec<Vec<u32>>> {
+        let name = &self.name;
+        assert!(!self.arguments().iter().any(|argument| argument == "--draft-vocab"), "{name}: the head rows assume V1's default --draft-vocab");
+        let verifies = self.events().filter(|event| event["event"] == "cycle" && event["verify"] == true);
+        let draws: Vec<Vec<Vec<u32>>> =
+            verifies.map(|event| event["slots"].as_array().unwrap().iter().map(|slot| Self::ids(&slot["tokens"])[1..].to_vec()).collect()).collect();
+        assert!(draws.iter().flatten().flatten().all(|&token| token < Self::HEAD_ROWS), "{name}: a drafted token past the head rows that keep their id");
+        draws
     }
 
     /// The prompt ids of the scenario, in V1's order.
     pub fn prompts(&self) -> Vec<Vec<u32>> {
         self.prompts["scenarios"][&self.name]["prompts"].as_array().unwrap().iter().map(Self::ids).collect()
+    }
+
+    /// The warm-up of g: the user message that `serve` renders before it listens, and its prompt ids.
+    pub fn warm_up(&self) -> (String, Vec<u32>) {
+        let warm_up = &self.prompts["scenarios"][&self.name]["warmup"];
+        (warm_up["text"].as_str().unwrap().to_owned(), Self::ids(&warm_up["prompt"]))
+    }
+
+    /// The requests of g, in the order that `tools/record.py` sent them.
+    pub fn requests(&self) -> Vec<ReplayRequest> {
+        let requests = self.prompts["scenarios"][&self.name]["requests"].as_array().unwrap();
+        requests
+            .iter()
+            .map(|request| ReplayRequest {
+                prompt: Self::ids(&request["prompt"]),
+                head: usize::try_from(request["head"].as_u64().unwrap()).unwrap(),
+                max_tokens: usize::try_from(request["body"]["max_tokens"].as_u64().unwrap()).unwrap(),
+            })
+            .collect()
     }
 
     /// The special ids of `prompts.json`: `eos`, and the id of each special token by its text.
@@ -81,6 +139,20 @@ impl ReplayScenario {
         assert_eq!(starts.first(), Some(&0), "{name}: lines before the first cycle (V1 has none)");
         let cycles = self.summary["per_cycle"].as_array().unwrap();
         assert_eq!(starts.len(), cycles.len(), "{name}: the replay ran {} cycles, V1 {}", starts.len(), cycles.len());
+        let mut kernels: BTreeMap<String, u64> = BTreeMap::new();
+        for line in lines {
+            if let Some((kernel, _)) = line.split_once(Self::KERNEL_KEY).and_then(|(_, rest)| rest.split_once('"')) {
+                *kernels.entry(kernel.to_owned()).or_default() += 1;
+            }
+        }
+        let recorded = self.kernels();
+        let names: BTreeSet<&String> = kernels.keys().chain(recorded.keys()).collect();
+        let differences: Vec<String> = names
+            .into_iter()
+            .filter(|kernel| kernels.get(*kernel) != recorded.get(*kernel))
+            .map(|kernel| format!("{kernel} {} against {}", kernels.get(kernel).unwrap_or(&0), recorded.get(kernel).unwrap_or(&0)))
+            .collect();
+        assert!(differences.is_empty(), "{name}: kernels dispatched a different number of times than by V1 (replay against V1): {}", differences.join(", "));
         for (number, (index, cycle)) in (1..).zip(starts.iter().zip(cycles)) {
             let end = starts.get(number).copied().unwrap_or(lines.len());
             let gpu: Vec<&String> = lines[*index..end].iter().filter(|line| !line.starts_with(Self::TOKEN_LINE)).collect();
@@ -110,7 +182,20 @@ impl ReplayScenario {
         }
     }
 
+    /// The token lines, read as JSON.
+    fn events(&self) -> impl Iterator<Item = Value> {
+        self.token_lines.iter().map(|line| serde_json::from_str::<Value>(line).unwrap())
+    }
+
     fn ids(list: &Value) -> Vec<u32> {
         list.as_array().unwrap().iter().map(|id| u32::try_from(id.as_u64().unwrap()).unwrap()).collect()
     }
+}
+
+/// A request of g as the scheduler receives it: the prompt ids, the length of their head (the system messages that
+/// agents share) and the token budget of the request's body.
+pub struct ReplayRequest {
+    pub prompt: Vec<u32>,
+    pub head: usize,
+    pub max_tokens: usize,
 }

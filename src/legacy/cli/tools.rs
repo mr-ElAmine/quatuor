@@ -1,5 +1,5 @@
-//! What `run` and `bench` take from their caller: the command line passes V1's tools, the GPU-free replay passes
-//! doubles (`src/legacy/cli/test/`).
+//! What `run`, `bench` and `serve` take from their caller: the command line passes V1's tools, the GPU-free replay
+//! passes doubles (`src/legacy/cli/test/`).
 
 use std::path::Path;
 
@@ -15,8 +15,8 @@ use crate::legacy::gpu::metal;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 use crate::legacy::model::target_file::Gguf;
 
-/// The tools a command builds before it reads its prompt, in V1's order: the recorder, the target's files, the
-/// tokenizer; and the opener of the tools V1 makes after the prompt.
+/// The tools a command builds first, in V1's order: the recorder, the target's files, the tokenizer; and the opener of
+/// the tools V1 makes after them (after the prompt, for a command that reads one).
 pub struct LegacyTools<'a, O: LegacyOpener> {
     /// `--record`'s recorder, writing where the caller chose.
     pub recorder: Option<GpuRecorderService>,
@@ -27,7 +27,7 @@ pub struct LegacyTools<'a, O: LegacyOpener> {
     pub opener: &'a O,
 }
 
-/// The tools V1 makes once the prompt is read, each where V1 makes it: the draft folder's files, then the GPU.
+/// The tools V1 makes later, each where V1 makes it: the draft folder's files, then the GPU.
 pub trait LegacyOpener {
     type Adapter: GpuInfrastructureInterface;
 

@@ -1,0 +1,35 @@
+use std::path::PathBuf;
+
+use mockall::predicate::{always, eq};
+use rstest::rstest;
+
+use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
+use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
+use crate::domain::files::files_types::FilePath;
+use crate::legacy::cli::Command;
+use crate::legacy::cli::bench::{TASKS, measure};
+use crate::legacy::cli::test::legacy_replay_fixture::LegacyReplay;
+use crate::test::replay_fixture::ReplayScenario;
+
+#[rstest]
+#[case::d("d-bench-8-draft")]
+#[case::e("e-bench-16-draft")]
+fn a_bench_scenario_dispatches_v1s_gpu_work_and_writes_v1s_token_events(#[case] name: &str) {
+    let replay = LegacyReplay::read(name);
+    let Command::Bench(args) = replay.command() else { panic!("{name} runs `bench`") };
+    // `bench` starts its clock once, times the draft, the verify and the commit of each verify cycle, and measures the
+    // whole loop. Its journal line takes the date and goes to --journal /dev/null.
+    let reads = 1 + 3 * replay.scenario.verify_cycles();
+    let mut clock = MockClockService::new();
+    clock.expect_unix_seconds().times(1).return_const(0_u64);
+    let mut files = MockFilesService::new();
+    files.expect_append_line().with(eq(FilePath::new(PathBuf::from("/dev/null"))), always()).times(1).returning(|_, _| Ok(()));
+    let shim = LegacyReplay::shim(reads, reads, clock, files);
+    // `bench` renders all its tasks: e, with 16 streams, records the ids of the 16, d those of the first 8.
+    let tasks = ReplayScenario::read("e-bench-16-draft").prompts();
+    let prompts = replay.scenario.prompts();
+    assert_eq!(prompts[..], tasks[..prompts.len()], "{name}: the prompts of the first tasks are e's");
+    let tokenizer = replay.tokenizer(TASKS.iter().map(|task| (*task).to_owned()).zip(tasks));
+    measure(&args, &shim, replay.tools(&tokenizer)).unwrap();
+    replay.check();
+}

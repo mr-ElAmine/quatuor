@@ -7,13 +7,12 @@ use std::time::Instant;
 use anyhow::{Result, anyhow, ensure};
 
 use super::prompt::EffortArg;
+use super::tools::{LegacyOpener, LegacyTools};
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::draft::Draft;
 use crate::legacy::engine::{Engine, VERIFY_ROWS};
-use crate::legacy::gpu::metal;
-use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
+use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::serve::{Api, Scheduler};
 use crate::legacy::text::chat::{self, Message, Role};
@@ -62,33 +61,49 @@ pub struct Args {
     record: Option<PathBuf>,
 }
 
+/// `serve` on the command line: V1's tools, the engine warmed up, then the requests of the HTTP server.
 pub fn run(args: &Args, shim: &LegacyShim) -> Result<()> {
     ensure!((1..=VERIFY_ROWS / D_BLOCK).contains(&args.slots), "--slots runs from 1 to {}", VERIFY_ROWS / D_BLOCK);
     let recorder = shim.recorder(args.record.as_deref())?;
     let started = Instant::now();
     let gguf = Gguf::open_dir(shim, &args.target)?;
     let tokenizer = Tokenizer::from_vocabulary(gguf.target_file().vocabulary())?;
-    let draft_file = shim.draft_file(&args.draft, !args.draft_bf16).legacy()?;
+    let tools = LegacyTools { recorder, target_file: gguf.target_file(), gguf: None, tokenizer: &tokenizer, opener: shim };
+    serve(args, shim, tools, |scheduler| {
+        let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|e| anyhow!("cannot listen on 127.0.0.1:{}: {e}", args.port))?;
+        eprintln!(
+            "\rready in {:.1} s: http://127.0.0.1:{}/v1/chat/completions, {} streams of {} positions",
+            started.elapsed().as_secs_f64(),
+            args.port,
+            args.slots,
+            args.context
+        );
+        let api = Api { tokenizer: &tokenizer, model: "qwen4-35b-a3b".to_owned(), default_tokens: args.max_tokens, effort: args.effort.effort() };
+        let (jobs, receiver) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| api.serve(&server, &jobs));
+            scheduler.run(receiver)
+        })
+    })
+}
+
+/// The serving of `serve` with the tools its caller built: the engine, the draft and the scheduler, warmed up, then
+/// `listen`, which runs the scheduler on the requests' jobs. The weights service comes from `shim`.
+pub fn serve<O: LegacyOpener>(
+    args: &Args,
+    shim: &LegacyShim,
+    tools: LegacyTools<'_, O>,
+    listen: impl FnOnce(Scheduler<'_, '_, O::Adapter>) -> Result<()>,
+) -> Result<()> {
+    let LegacyTools { recorder, target_file, tokenizer, opener, .. } = tools;
+    let draft_file = opener.open_draft(&args.draft, !args.draft_bf16)?;
     let captures = draft_file.config().targets().to_vec();
     let mut engine =
-        Engine::new(GpuService::new(metal()?, recorder), shim, gguf.target_file(), args.slots, args.context, Vec::new(), captures, |line| eprint!("{line}"))?;
+        Engine::new(GpuService::new(opener.adapter()?, recorder), shim, target_file, args.slots, args.context, Vec::new(), captures, |line| eprint!("{line}"))?;
     engine.set_half_experts(!args.exact);
     engine.set_half_dense(!args.exact);
-    let mut draft = Draft::open(Box::new(draft_file), &engine, args.slots, args.context, args.draft_vocab)?;
-    let mut scheduler = Scheduler::new(&mut engine, &mut draft, &tokenizer, args.slots, args.context, args.threshold)?;
-    scheduler.warm(chat::prompt(&tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort())?)?;
-    let server = tiny_http::Server::http(("127.0.0.1", args.port)).map_err(|e| anyhow!("cannot listen on 127.0.0.1:{}: {e}", args.port))?;
-    eprintln!(
-        "\rready in {:.1} s: http://127.0.0.1:{}/v1/chat/completions, {} streams of {} positions",
-        started.elapsed().as_secs_f64(),
-        args.port,
-        args.slots,
-        args.context
-    );
-    let api = Api { tokenizer: &tokenizer, model: "qwen4-35b-a3b".to_owned(), default_tokens: args.max_tokens, effort: args.effort.effort() };
-    let (jobs, receiver) = mpsc::channel();
-    std::thread::scope(|scope| {
-        scope.spawn(|| api.serve(&server, &jobs));
-        scheduler.run(receiver)
-    })
+    let mut draft = Draft::open(draft_file, &engine, args.slots, args.context, args.draft_vocab)?;
+    let mut scheduler = Scheduler::new(&mut engine, &mut draft, tokenizer, args.slots, args.context, args.threshold)?;
+    scheduler.warm(chat::prompt(tokenizer, &[Message::new(Role::User, "Write a haiku about Rust.")], args.effort.effort())?)?;
+    listen(scheduler)
 }
