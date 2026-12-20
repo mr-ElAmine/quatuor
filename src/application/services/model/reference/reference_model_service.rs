@@ -578,7 +578,7 @@ impl ReferenceModelService<'_> {
         prompt: &[u32],
         max: usize,
         stop: &[u32],
-        mut each: impl FnMut(u32, &[f32]),
+        mut each: impl FnMut(u32, &[f32]) -> Result<(), AppError>,
     ) -> Result<Vec<u32>, AppError> {
         let hidden = reference.forward(prompt).or_fail(REFERENCE_PROMPT, || String::from("prompt"))?;
         let e = reference.config.embd();
@@ -587,7 +587,7 @@ impl ReferenceModelService<'_> {
         while out.len() < max {
             let logits = reference.logits(&last)?;
             let token = ReferenceModelService::argmax(&logits) as u32;
-            each(token, &logits);
+            each(token, &logits)?;
             out.push(token);
             if stop.contains(&token) {
                 break;

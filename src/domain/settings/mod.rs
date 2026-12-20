@@ -7,3 +7,13 @@ pub mod run_settings_types;
 pub mod bench_settings_types;
 
 pub mod serve_settings_types;
+
+pub mod inspect_settings_types;
+
+pub mod tokenize_settings_types;
+
+pub mod check_settings_types;
+
+pub mod agree_settings_types;
+
+pub mod reference_settings_types;

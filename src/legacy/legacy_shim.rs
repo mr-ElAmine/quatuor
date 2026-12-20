@@ -1,4 +1,6 @@
 use crate::application::services::journal::journal_service::JournalService;
+use crate::application::services::model::access::model_access_service::ModelAccessService;
+use crate::configuration::container::app_container::AppContainer;
 use crate::domain::interface::services::console_service_interface::ConsoleServiceInterface;
 use crate::domain::interface::services::parallel_service_interface::ParallelServiceInterface;
 use crate::domain::interface::services::server_service_interface::ServerServiceInterface;
@@ -108,14 +110,12 @@ impl LegacyShim {
         &self.weights
     }
 
-    /// The safetensors files, for `inspect --draft`.
-    pub fn tensor_files(&self) -> &dyn TensorFileServiceInterface {
-        self.tensor_files.as_ref()
+    pub fn models(&self) -> ModelAccessService<'_> {
+        ModelAccessService::new(&*self.gguf, &self.model_config, &*self.tensor_files, &*self.files, AppContainer::tokenizer)
     }
-
     /// The target's GGUF shards in `dir`, mapped and read.
     pub fn target_file(&self, dir: &Path) -> Result<TargetFileService, AppError> {
-        TargetFileService::open(self.gguf.as_ref(), &self.model_config, &FilePath::new(dir.to_path_buf()))
+        self.models().target(dir)
     }
 
     /// The draft's folder `dir`: its config.json and its safetensors file, Q8_0 where V1 quantizes with `quantize`.

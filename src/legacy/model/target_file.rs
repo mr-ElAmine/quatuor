@@ -1,14 +1,12 @@
 //! The target's GGUF shards as V1's code reads them, over the `target_file` service: the diagnostics read any
 //! tensor and any key, the engine and the draft go through the service's port.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::Result;
 
 use crate::application::services::model::target_file::target_file_service::TargetFileService;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
-use crate::domain::model::model_gguf_types::GgufValue;
 use crate::domain::model::model_types::TensorRef;
 use crate::legacy::legacy_shim::{LegacyResult, LegacyShim};
 
@@ -28,16 +26,8 @@ impl Gguf {
         &self.file
     }
 
-    pub fn meta_iter(&self) -> impl Iterator<Item = (&String, &GgufValue)> {
-        self.file.model().key_values().iter()
-    }
-
     pub fn tensor(&self, name: &str) -> Result<&TensorRef> {
         self.file.tensor(name).legacy()
-    }
-
-    pub fn tensors(&self) -> &BTreeMap<String, TensorRef> {
-        self.file.every_tensor()
     }
 
     /// The stored bytes of a tensor.
