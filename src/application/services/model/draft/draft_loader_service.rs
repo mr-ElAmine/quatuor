@@ -1,7 +1,7 @@
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::application::services::model::draft::draft_error_code::{DRAFT_TENSOR_MISSING, DRAFT_WEIGHT_MISSING, DRAFT_WIDTH_INVALID};
-use crate::application::services::model::draft::draft_model_service::DraftModelService;
+use crate::application::services::model::draft::draft_model_service::{DraftModelService, DraftScratch};
 use crate::application::services::model::draft::draft_weights_constants::ATTENTION;
 use crate::application::services::model::draft::draft_weights_constants::ATTENTION_BASE;
 use crate::application::services::model::draft::draft_weights_constants::DOWN;
@@ -153,6 +153,7 @@ impl<'a> DraftLoaderService<'a> {
         let (r, v, e, kv) = (MAX_ROWS, VERIFY_ROWS, config.embd(), config.kv_heads() * config.head());
         let cache = slots * config.layers() * context * kv;
         Ok(DraftModelService {
+            scratch: DraftScratch { rows: Vec::with_capacity(MAX_ROWS), proposals: Vec::with_capacity(VERIFY_ROWS / D_BLOCK) },
             head_ids,
             keys: floats(cache)?,
             values: floats(cache)?,

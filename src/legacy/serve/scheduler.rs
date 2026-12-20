@@ -21,11 +21,13 @@ use anyhow::{Context, Result};
 
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
 use crate::domain::decoding::decoding_types::{Heads, SlotSnapshot};
+use crate::domain::decoding::draft_types::{DraftSnapshot, Proposal};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::{Draft, DraftSnapshot, default_threshold};
+use crate::legacy::engine::draft::Draft;
+
 use crate::legacy::text::tokenizer::token;
 
 /// Head snapshots kept, the least recently used dropped first.
@@ -376,8 +378,8 @@ impl<'s, 'g, 'd, A: GpuInfrastructureInterface> Scheduler<'s, 'g, 'd, A> {
             return Ok(());
         }
         let proposals = self.draft.propose(self.engine, &requests)?;
-        let threshold = self.threshold.unwrap_or_else(|| default_threshold(requests.len()));
-        let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens[..p.budget(threshold)]).collect();
+        let threshold = self.threshold.unwrap_or_else(|| Proposal::default_threshold(requests.len()));
+        let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens()[..p.budget(threshold)]).collect();
         let mut rows = Vec::with_capacity(requests.len() * D_BLOCK);
         for (&(slot, next), proposal) in requests.iter().zip(&proposals) {
             rows.push((slot, next));

@@ -6,6 +6,7 @@ use crate::application::services::model::target::target_buffers_types::TargetAct
 use crate::application::services::model::target::target_buffers_types::TargetScratch;
 use crate::application::services::model::target::target_buffers_types::TargetState;
 use crate::application::services::model::target::target_weights_types::TargetWeights;
+use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
 use crate::domain::kernel::kernel_abi_types::Group;
@@ -87,5 +88,11 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
 
     pub(crate) fn half_dense(&self) -> bool {
         self.linear.half_dense()
+    }
+}
+
+impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
+    pub(crate) fn embedding(&self, token: u32, out: &mut [f32]) -> Result<(), AppError> {
+        self.target_file.embedding_row(token, out)
     }
 }

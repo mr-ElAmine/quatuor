@@ -10,11 +10,13 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::{MAX_ROWS, VERIFY_ROWS};
 use crate::domain::decoding::decoding_types::{CycleTime, Heads};
+use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::{Draft, default_threshold};
+use crate::legacy::engine::draft::Draft;
+
 use crate::legacy::lab::journal;
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
@@ -177,7 +179,7 @@ fn speculative<A: GpuInfrastructureInterface>(
         let at = clock.now();
         let requests: Vec<(usize, u32)> = active.iter().map(|&s| (s, next[s])).collect();
         let proposals = draft.propose(engine, &requests)?;
-        let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens[..p.budget(threshold)]).collect();
+        let proposals: Vec<&[u32]> = proposals.iter().map(|p| &p.tokens()[..p.budget(threshold)]).collect();
         drafting += clock.seconds_since(at);
         let at = clock.now();
         let mut rows = Vec::with_capacity(active.len() * D_BLOCK);
@@ -282,7 +284,7 @@ pub fn measure<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyToo
         }
         let mut draft = Draft::open(file.as_ref(), &engine, slots, context, args.draft_vocab)?;
         for &streams in &args.streams {
-            let thresholds = if args.threshold.is_empty() { vec![default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
+            let thresholds = if args.threshold.is_empty() { vec![Proposal::default_threshold(streams.clamp(1, slots))] } else { args.threshold.clone() };
             for &threshold in &thresholds {
                 let point = speculative(&mut engine, &mut draft, clock.as_ref(), &prompts, streams.clamp(1, slots), args.tokens, threshold, false)?;
                 println!(

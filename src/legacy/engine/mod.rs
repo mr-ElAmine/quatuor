@@ -12,13 +12,12 @@ use anyhow::Result;
 
 use crate::application::services::infrastructure::gpu::gpu_profile_service::GpuProfileService;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
-use crate::application::services::infrastructure::gpu::gpu_service_types::{GpuCommands, GpuSettled};
+use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::application::services::infrastructure::gpu::gpu_skip_service::GpuSkipService;
 use crate::application::services::model::target::target_loader_service::TargetLoaderService;
 use crate::application::services::model::target::target_model_service::TargetModelService;
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads, SlotSnapshot};
-use crate::domain::gpu::gpu_types::{GpuQueue, GpuTiming};
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
@@ -108,11 +107,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.target.settled(&self.gpu.borrow()).logits(t)
     }
 
-    /// The draft's inputs of the last cycle: `[row][capture][embd]`.
-    pub fn captures(&self) -> &A::Buffer {
-        self.target.settled(&self.gpu.borrow()).captures()
-    }
-
     /// The experts chosen for row `t` of the last cycle at layer `il`: every other value of the target's route.
     pub fn routes(&self, il: usize, t: usize) -> Vec<u32> {
         self.target.settled(&self.gpu.borrow()).routes(il, t).iter().step_by(2).copied().collect()
@@ -168,16 +162,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
         self.gpu.get_mut().skip((!labels.is_empty()).then(|| GpuSkipService::new(labels)));
     }
 
-    /// A command buffer of the main queue, timed dispatch by dispatch in profile mode.
-    pub(crate) fn commands(&self) -> Result<GpuCommands<A>> {
-        self.gpu.borrow_mut().commands(GpuQueue::Main).legacy()
-    }
-
-    /// Runs `cmd` and waits for it; in profile mode, its dispatches add to the profile.
-    pub(crate) fn finish(&self, cmd: GpuCommands<A>) -> Result<(GpuSettled, GpuTiming)> {
-        self.gpu.borrow_mut().finish(cmd).legacy()
-    }
-
     /// The proof of the target's last wait, for the draft's host reads and writes between cycles.
     pub(crate) fn settled(&self) -> &GpuSettled {
         self.target.settled(&self.gpu.borrow()).proof()
@@ -200,11 +184,6 @@ impl<'a, A: GpuInfrastructureInterface> Engine<'a, A> {
 
     pub(crate) fn weights_service(&self) -> &'a WeightsService {
         self.weights_service
-    }
-
-    /// The token embedding row of `token`, in f32.
-    pub(crate) fn embedding(&self, token: u32, out: &mut [f32]) -> Result<()> {
-        self.target_file.embedding_row(token, out).legacy()
     }
 
     /// Keeps the first `count` rows of each slot `(slot, count)` of the last cycle, which

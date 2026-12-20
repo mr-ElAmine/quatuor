@@ -6,4 +6,6 @@ pub mod draft_model_service;
 
 mod draft_weights_constants;
 
-pub(crate) mod draft_weights_types;
+mod draft_weights_types;
+
+mod blocks;

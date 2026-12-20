@@ -12,12 +12,14 @@ use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::domain::decoding::decoding_constants::DRAFT_VOCAB;
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
 use crate::domain::decoding::decoding_types::{CycleTime, Heads};
+use crate::domain::decoding::draft_types::Proposal;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::domain::interface::services::tokenizer_service_interface::TokenizerServiceInterface;
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 use crate::legacy::engine::Engine;
-use crate::legacy::engine::draft::{Draft, default_threshold};
+use crate::legacy::engine::draft::Draft;
+
 use crate::legacy::legacy_shim::LegacyShim;
 use crate::legacy::model::target_file::Gguf;
 use crate::legacy::reference::{Reference, argmax};
@@ -121,8 +123,8 @@ fn speculate<A: GpuInfrastructureInterface>(
     while out.len() < max_tokens && !stops.contains(&next) {
         let at = clock.now();
         let proposal = draft.propose(engine, &[(0, next)])?[0];
-        let probabilities = proposal.probabilities;
-        let proposal = &proposal.tokens[..proposal.budget(threshold)];
+        let probabilities = proposal.probabilities();
+        let proposal = &proposal.tokens()[..proposal.budget(threshold)];
         drafting += clock.seconds_since(at);
         let at = clock.now();
         let mut rows = vec![(0, next)];
@@ -307,7 +309,7 @@ pub fn generate<O: LegacyOpener>(args: &Args, shim: &LegacyShim, tools: LegacyTo
         let started = clock.now();
         let mut draft = Draft::open(file.as_ref(), &engine, 1, args.context, args.draft_vocab)?;
         eprintln!("draft: {:.2} GB on the GPU, loaded in {:.1} s", draft.weight_bytes(&engine) as f64 / 1e9, clock.seconds_since(started));
-        let threshold = args.threshold.unwrap_or_else(|| default_threshold(1));
+        let threshold = args.threshold.unwrap_or_else(|| Proposal::default_threshold(1));
         speculate(&mut engine, &mut draft, tokenizer, clock.as_ref(), &prompt, args.max_tokens, threshold, false)?;
         if args.profile > 0 {
             engine.reset(0)?;

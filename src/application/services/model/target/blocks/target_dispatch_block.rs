@@ -55,7 +55,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     }
 
     /// `y = x W^T` for the `n` rows of `x`, `W` a matrix of the draft, in the target's linear mode (`half_dense`): the
-    /// draft of `src/legacy/` shares it until S11.
+    /// draft uses the same dense kernels as the target.
     pub(crate) fn linear_draft(
         &self,
         gpu: &mut GpuService<A>,

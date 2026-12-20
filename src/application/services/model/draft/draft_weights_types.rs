@@ -12,41 +12,41 @@ pub struct DraftMatrix {
 
 /// Vector fields are byte offsets in the shared vectors arena.
 pub struct DraftLayerWeights {
-    pub(crate) attention: DraftMatrix,
-    pub(crate) q: DraftMatrix,
-    pub(crate) k: DraftMatrix,
-    pub(crate) v: DraftMatrix,
-    pub(crate) o: DraftMatrix,
-    pub(crate) mlp: DraftMatrix,
-    pub(crate) gate: DraftMatrix,
-    pub(crate) up: DraftMatrix,
-    pub(crate) down: DraftMatrix,
-    pub(crate) input_norm: usize,
-    pub(crate) post_norm: usize,
-    pub(crate) attention_base: usize,
-    pub(crate) mlp_base: usize,
-    pub(crate) q_norm: usize,
-    pub(crate) k_norm: usize,
+    pub(super) attention: DraftMatrix,
+    pub(super) q: DraftMatrix,
+    pub(super) k: DraftMatrix,
+    pub(super) v: DraftMatrix,
+    pub(super) o: DraftMatrix,
+    pub(super) mlp: DraftMatrix,
+    pub(super) gate: DraftMatrix,
+    pub(super) up: DraftMatrix,
+    pub(super) down: DraftMatrix,
+    pub(super) input_norm: usize,
+    pub(super) post_norm: usize,
+    pub(super) attention_base: usize,
+    pub(super) mlp_base: usize,
+    pub(super) q_norm: usize,
+    pub(super) k_norm: usize,
 }
 pub struct DraftWeights<A: GpuInfrastructureInterface> {
     pub(super) codes: A::Buffer,
     pub(super) scales: A::Buffer,
     pub(super) vectors: A::Buffer,
-    pub(crate) layers: Vec<DraftLayerWeights>,
-    pub(crate) fc: DraftMatrix,
-    pub(crate) head: DraftMatrix,
-    pub(crate) selector: DraftMatrix,
-    pub(crate) hidden_norm: usize,
-    pub(crate) norm: usize,
+    pub(super) layers: Vec<DraftLayerWeights>,
+    pub(super) fc: DraftMatrix,
+    pub(super) head: DraftMatrix,
+    pub(super) selector: DraftMatrix,
+    pub(super) hidden_norm: usize,
+    pub(super) norm: usize,
 }
 impl<A: GpuInfrastructureInterface> DraftWeights<A> {
-    pub(crate) fn vector(&self, offset: usize) -> Bind<'_, A::Buffer> {
+    pub(super) fn vector(&self, offset: usize) -> Bind<'_, A::Buffer> {
         Bind::new(&self.vectors, offset)
     }
-    pub(crate) fn matrix(&self, weight: DraftMatrix) -> LinearMatrix<'_, A::Buffer> {
+    pub(super) fn matrix(&self, weight: DraftMatrix) -> LinearMatrix<'_, A::Buffer> {
         LinearMatrix::new(weight.handle, &self.codes, &self.scales, weight.part)
     }
-    pub(crate) fn bytes(&self, gpu: &GpuService<A>) -> usize {
+    pub(super) fn bytes(&self, gpu: &GpuService<A>) -> usize {
         [&self.codes, &self.scales, &self.vectors].into_iter().map(|arena| gpu.buffer_length(arena)).sum()
     }
 }
