@@ -187,8 +187,9 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 
 ### Ce que le rejeu prouve
 
-- Il prouve, sans GPU : la suite des dispatches, les noyaux, les liaisons, les octets de paramètres, les lancements, les barrières, la place de `send`, `commit` et `wait`, et la place des événements de jetons.
+- Il prouve, sans GPU : la suite des dispatches, les noyaux, les liaisons, les octets de paramètres, les lancements, les barrières, la place de `send`, `commit` et `wait`, l'ordre des événements de jetons et le cycle de chacun.
 - Il ne prouve pas les valeurs numériques des noyaux ni les vraies relectures. G2 et G3 les couvrent.
+- Il ne prouve pas la place d'un événement de jetons parmi les lignes GPU de son cycle. Exemple : un `cycle_end` écrit avant le `wait` de son cycle garde l'ordre des jetons et les lignes GPU du segment, et le rejeu passe. Les données suivies ne gardent pas cette place. G2 la couvre, car il compare les enregistrements octet par octet.
 
 ## Le test d'allocation (G9)
 

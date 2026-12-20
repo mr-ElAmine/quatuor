@@ -5,9 +5,10 @@
 Reads <folder>/*.jsonl, V1's recordings (FORMAT.md), and writes <out>, the file
 tests/recordings/v1/weight-binds.json: for each weight arena, named by its byte length, the
 sorted distinct byte offsets that a dispatch binds it at, over every recording. The target's
-arenas are the three lengths of FORMAT.md ("Buffer ids"). The draft's arenas come from the
-recordings: its codes and scales are the buffers that the `column_*` dispatches bind at indexes
-0 and 1 beside the target's, and its vectors the buffer that `draft_norm` binds at index 1.
+arenas are the three lengths of FORMAT.md ("Buffer ids"). The lengths of the draft's arenas
+were read once in the recordings, and ARENAS holds them: its codes and scales are the buffers
+that the `column_*` dispatches bind at indexes 0 and 1 beside the target's, and its vectors the
+buffer that `draft_norm` binds at index 1.
 The file names no tensor: the unit test of the weights service checks its layout against it,
 so the file must not come from that code. Fails when a length names two buffers of a recording,
 or no buffer of any recording.
