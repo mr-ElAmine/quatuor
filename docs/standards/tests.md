@@ -158,8 +158,9 @@ Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seu
 - Raison : `make check` tourne sans GPU et sans modèle.
 - Un test live lit les chemins des modèles dans `local.toml`, à la racine, ignoré par git.
 - Une seule exécution du modèle à la fois : il occupe environ 15 Go.
-- `make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus `quatuor` tourne. Elle lance ensuite les tests `#[ignore]` sur un seul fil de test, sauf les générateurs de manifestes.
-- Le binaire de test s'appelle `quatuor-<empreinte>` : `pgrep -x quatuor` ne le voit pas. Ne lancez aucune autre commande GPU pendant `make live`.
+- `make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus GPU du projet tourne. Elle lance ensuite les tests `#[ignore]` sur un seul fil de test, sauf les générateurs de manifestes.
+- Un processus GPU du projet est le binaire release `quatuor` ou un binaire de test `quatuor-<empreinte>`. macOS tronque le nom d'un processus à 16 caractères : `make live` et `bench-ab` reconnaissent donc un nom qui répond à `^quatuor(-[0-9a-f]+)?$`, empreinte tronquée comprise (`Machine::is_gpu_process`, avec son test unitaire). `pgrep -x quatuor` seul ne voit pas un binaire de test.
+- Ne lancez aucune autre commande GPU pendant `make live`.
 - Le test du catalogue écrit `tests/metal/kernel-limits.m2-pro.json` quand le fichier manque, puis échoue. Relisez le fichier, puis ajoutez-le dans un commit.
 
 | Commande | Fait |

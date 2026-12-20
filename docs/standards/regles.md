@@ -1,6 +1,6 @@
 # Règles
 
-Ce standard donne chaque niveau de lint avec sa raison, les interdits de `clippy.toml`, les 50 règles ast-grep, les contrôles xtask, cargo-deny, cargo-shear, jscpd et les contrôles de suppression et de vocabulaire.
+Ce standard donne chaque niveau de lint avec sa raison, les interdits de `clippy.toml`, les 49 règles ast-grep, les contrôles xtask, cargo-deny, cargo-shear, jscpd et les contrôles de suppression et de vocabulaire.
 
 `make check` lance tous ces contrôles, dans l'ordre donné par [espace-de-travail.md](espace-de-travail.md).
 
@@ -148,13 +148,12 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 
 **Temporaire (migration).** Les règles ignorent `src/legacy/**` jusqu'à la fin de la migration.
 
-### Les propriétaires (29 règles)
+### Les propriétaires (28 règles)
 
 | Règle | Refuse | Correction |
 | --- | --- | --- |
 | `No.Gpu.Library` | Les chemins `objc2`, `objc2_foundation`, `objc2_metal`, `dispatch2` hors de l'adaptateur `objc2_metal` | Passez par `GpuService<A>`. |
 | `No.Mmap.Library` | `memmap2` hors de l'adaptateur `memmap2` | Utilisez `MmapServiceInterface`. |
-| `No.Gguf.Library` | `binrw` hors de l'adaptateur `binrw` | Utilisez `GgufServiceInterface`. |
 | `No.Tensor.File.Library` | `safetensors` hors de l'adaptateur `safetensors` | Utilisez `TensorFileServiceInterface`. |
 | `No.Tokenizer.Library` | `tokenizers` hors de l'adaptateur `tokenizers` | Utilisez `TokenizerServiceInterface`. |
 | `No.Regex.Library` | `fancy_regex` hors de l'adaptateur `byte_bpe` | Utilisez `TokenizerServiceInterface`. Aucun autre code n'a besoin de regex. |
@@ -215,7 +214,7 @@ Ces interdits n'ont aucun propriétaire. Chaque entrée porte sa raison dans `cl
 | `Test.Live.Ignored` | `**/*_live_test.rs` | Une fonction de test sans `#[ignore]` | Ajoutez `#[ignore]`. |
 | `Test.Location` | `src/**`, sauf `**/test/**` | `#[test]`, `#[rstest]`, `proptest!`, `mock!`, `automock` | Placez le test ou le double dans le dossier `test/` du sujet. |
 
-Total : 29 + 10 + 11 = 50 règles.
+Total : 28 + 10 + 11 = 49 règles.
 
 ### Ajouter ou changer une règle
 

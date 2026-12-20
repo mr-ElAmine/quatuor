@@ -200,6 +200,15 @@ Un prompt trop long n'est pas une `AppError`. Le scheduler envoie le texte de V1
 - Un résultat ne se jette jamais en silence. clippy refuse `let_underscore_must_use` et `unused_result_ok`, et rustc refuse `let_underscore_drop`.
 - Un `madvise` en échec donne `MMAP_ADVICE_FAILED`. Une écriture sur stdout en échec donne `CONSOLE_WRITE_FAILED`.
 
+## Les écarts acceptés
+
+Ces écarts avec V1 viennent de S7, les outils de fichiers et les services de modèle. Seul un fichier de modèle malformé, ou un modèle à plusieurs défauts, les atteint. Aucune référence ne les couvre.
+
+- Un fichier safetensors malformé donne `invalid safetensors header`, avec le message du crate comme cause. V1 écrivait `file too short`, `header runs past the end of the file`, `tensor {name} runs past the end of the file` ou `tensor {name} has a wrong byte count`. Raison : le crate valide le fichier avant toute lecture, et l'adaptateur convertit son échec par `or_fail` ([outils.md](outils.md)). Sur un fichier valide, les textes restent ceux de V1.
+- Le `config.json` du brouillon se lit par serde (`DraftConfigSchema`). Un JSON invalide donne `invalid draft config {path}`, avec le texte de serde comme cause ; V1 écrivait le texte de serde seul. Une clé d'un mauvais type JSON échoue dans serde, et non plus par `no {key} in the draft config`. Un numéro de couche cible non entier échoue, au lieu d'être sauté.
+- L'ordre des erreurs change sur un modèle à plusieurs défauts. La cible lit sa configuration et son vocabulaire à l'ouverture : `inspect` et `tokenize` échouent sur une configuration `qwen4exp` ou un vocabulaire cassés, là où V1 affichait. `run` vérifie la configuration avant le modèle et le prédécoupage du tokenizer, et avant le prompt. Le fichier safetensors du brouillon se projette avec sa configuration, avant le chargement des poids de la cible.
+- Un nouveau texte remplace une panique ou une division par zéro de V1 : `more MTP layers than blocks`, `one PLE table size per head, none empty`, `no data section starts at a multiple of 0`, `tensor {name} lies in no shard`, et les contrôles de taille de `repack`, de `dequantize` et des lignes.
+
 ## La frontière avec `src/legacy/`
 
 **Temporaire (migration).** `src/legacy/legacy_shim.rs` convertit les erreurs entre le code de V1 et le nouveau code :

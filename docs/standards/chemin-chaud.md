@@ -23,7 +23,7 @@ Un motif partagé d'ast-grep ne porte aucun chemin. Les cinq règles de zone B (
 | Règle | Raison | Contrôle |
 | --- | --- | --- |
 | Dispatch statique seulement : le code est générique sur l'adaptateur GPU `A`. | Un appel dynamique par dispatch coûte du temps d'encodage. | `No.Hot.Dyn` |
-| Les seuls `dyn` permis sont `ClockServiceInterface` (4 appels par cycle) et `TargetFileServiceInterface` (une fois par ligne de prompt). | Ces appels sont rares devant les 1 180 dispatches d'un cycle. | `No.Hot.Dyn` |
+| Les seuls `dyn` permis sont `ClockServiceInterface` (4 appels par cycle) et `TargetFileServiceInterface` (trois appels par ligne de prompt : `prefetch`, `embedding_row` et `ple_rows`). | Ces appels sont rares devant les 1 180 dispatches d'un cycle. | `No.Hot.Dyn` |
 | L'adaptateur Metal nomme ses objets `ProtocolObject<dyn P>`, la forme d'objc2-metal. `No.Hot.Dyn` accepte ce `dyn`, argument de type de `ProtocolObject`. | Ce `dyn` marque un objet Objective-C conforme au protocole `P`. Ses appels passent par `objc_msgSend`, comme V1, sans vtable Rust. | `No.Hot.Dyn` |
 | Aucune allocation, aucun `format!`. | Une allocation par dispatch coûte du temps d'encodage. | `No.Hot.Allocation`, G9 |
 | Aucune table de hachage ni arbre : les noyaux sont des valeurs d'énumération, les poids des handles résolus au chargement. | Un hachage par dispatch coûte du temps d'encodage. | `No.Hot.Collection` |

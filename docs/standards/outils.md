@@ -49,7 +49,7 @@ impl ClockServiceInterface for ClockService {
 | --- | --- | --- | --- | --- |
 | `gpu` | `objc2`, `objc2-foundation`, `objc2-metal`, `dispatch2` | `infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs` | aucun : `GpuService<A>` est concret ([chemin-chaud.md](chemin-chaud.md)) | `No.Gpu.Library` |
 | `mmap` | `memmap2` | `infrastructure/mmap/memmap2/memmap2_infrastructure.rs` | `MmapServiceInterface` | `No.Mmap.Library` |
-| `gguf` | aucune : le lecteur de V1, gardé par la gate de S7 | `infrastructure/gguf/v1_reader/v1_reader_infrastructure.rs` | `GgufServiceInterface` | `No.Gguf.Library` (refuse `binrw`) |
+| `gguf` | aucune : le lecteur de V1, gardé par la gate de S7 | `infrastructure/gguf/v1_reader/v1_reader_infrastructure.rs` | `GgufServiceInterface` | aucune : `No.Manual.Parsing` garde la lecture d'octets dans `infrastructure/**` et `domain/quant/**` |
 | `tensor_file` | `safetensors` | `infrastructure/tensor_file/safetensors/safetensors_infrastructure.rs` | `TensorFileServiceInterface` | `No.Tensor.File.Library` |
 | `tokenizer` | `tokenizers` | `infrastructure/tokenizer/tokenizers/tokenizers_infrastructure.rs` | `TokenizerServiceInterface` | `No.Tokenizer.Library` |
 | `server` | `tiny_http` | `infrastructure/server/tiny_http/tiny_http_infrastructure.rs` | `ServerServiceInterface` | `No.Server.Library` |

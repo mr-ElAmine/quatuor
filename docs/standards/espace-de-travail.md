@@ -7,7 +7,7 @@ Ce standard décrit le workspace Cargo, `make check` et ses étapes, les outils,
 - Le dépôt est un workspace Cargo avec deux membres : le crate d'application `quatuor` (la racine, `.`) et le crate `xtask`. `resolver = "3"`.
   - Raison : un seul crate porte l'application. Les règles de couche et de propriétaire vivent dans des chemins, pas dans des frontières de crates.
 - `[workspace.package]` fixe `edition = "2024"`, `rust-version = "1.100"`, `license = "MIT"` et `publish = false`. Les deux membres en héritent.
-- `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json`, `toml` et `sha2`.
+- `[workspace.dependencies]` donne les versions partagées par les deux membres : `clap`, `serde`, `serde_json` et `toml`. `sha2` sert seulement à `xtask`, qui l'épingle dans son propre `Cargo.toml`.
 - `[workspace.lints.rust]` et `[workspace.lints.clippy]` fixent les niveaux de lint. Chaque membre écrit `[lints] workspace = true`. Les niveaux et leurs raisons sont dans [regles.md](regles.md).
 - Les profils restent ceux de V1 :
   - `[profile.release]` : `opt-level = 3`, `lto = "thin"`, `codegen-units = 4`, `debug = "line-tables-only"` ;
@@ -108,7 +108,7 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
 **Temporaire (migration).** Le Makefile a aujourd'hui `build`, `release`, `test`, `check`, `fmt`, `audit`, `live`, `manifests`, `parity-live`, `logits`, `bench-ab`, `kernels-ir` et `clean`. Les autres cibles arrivent avec l'étape qui écrit leur commande xtask.
 
-`make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus `quatuor` tourne. Elle lance ensuite `cargo test --workspace --release -- --ignored --test-threads=1 --skip generate_`, car les tests live partagent le GPU ([tests.md](tests.md)). `--skip generate_` laisse les générateurs de manifestes à `make manifests`. Elle ne compile pas le binaire release : `cargo test` compile son propre binaire de test.
+`make live` lance `cargo xtask live`. La commande refuse de démarrer quand un processus GPU du projet tourne : le binaire `quatuor` ou un binaire de test `quatuor-<empreinte>` ([tests.md](tests.md)). Elle lance ensuite `cargo test --workspace --release -- --ignored --test-threads=1 --skip generate_`, car les tests live partagent le GPU ([tests.md](tests.md)). `--skip generate_` laisse les générateurs de manifestes à `make manifests`. Elle ne compile pas le binaire release : `cargo test` compile son propre binaire de test.
 
 `make parity-live` compile le binaire release, puis lance `cargo xtask parity-live`. Elle lit les chemins des modèles dans `local.toml`. `make parity-live SCENARIOS="a-run-draft c-run-nodraft"` ne lance que les scénarios nommés. Les enregistrements et les journaux restent dans `build/parity-live/`. Aujourd'hui, elle compare les fichiers `.jsonl` et les réponses du scénario g. Elle ne compare pas encore stdout (G4).
 
@@ -117,8 +117,8 @@ Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 `make bench-ab` compile le binaire release, puis lance `cargo xtask bench-ab` (G6). Elle lit les chemins des modèles dans `local.toml`.
 
 - Le binaire A est celui de V1 (`.cache/v1-build/release/quatuor`). Le binaire B est celui du dépôt (`build/release/quatuor`). La commande affiche le début du sha256 de chaque binaire.
-- La commande refuse de démarrer quand un processus `quatuor` tourne. Elle refait ce contrôle avant chaque exécution.
-- Avant chaque exécution, chauffe comprise, la commande attend une machine calme : une charge moyenne sur 1 minute sous 2,5 (`sysctl -n vm.loadavg`) et aucun processus `rustc`, `clippy-driver` ou `metal`. La machine doit être calme à deux lectures espacées de 30 s. La commande affiche chaque attente. Après 2 heures, elle abandonne avec une erreur qui donne la charge.
+- La commande refuse de démarrer quand un processus GPU du projet tourne, binaires de test compris. Elle refait ce contrôle avant chaque exécution.
+- Avant chaque exécution, chauffe comprise, la commande attend une machine calme : une charge moyenne sur 1 minute sous 2,5 (`sysctl -n vm.loadavg`) et aucun processus `rustc`, `clippy-driver`, `metal` ni processus GPU du projet. La machine doit être calme à deux lectures espacées de 30 s. La commande affiche chaque attente. Après 2 heures, elle abandonne avec une erreur qui donne la charge.
   - Raison : sur une machine chargée (charge de 3 à 11), le témoin V1 contre V1 donnait 0,881. Sur une machine calme, il donnait 0,999 à 1 flux et 1,002 à 8 flux.
 - Une exécution lance `bench --streams 1,8 --tokens 256` en forme rapide, `--streams 1,4,8,16` en forme complète. Un seul processus mesure chaque nombre de flux. Son journal reçoit une ligne par nombre de flux. Avec 64 jetons, un flux ne faisait qu'environ 16 cycles, et une exécution variait de 8 %.
 - Chaque binaire fait d'abord une exécution de chauffe. Viennent ensuite les paires, dans un ordre alterné : AB, puis BA, puis AB. Ainsi, aucun binaire ne passe toujours en second. La forme rapide (`make bench-ab ARGS=--quick`) fait 4 paires, la forme complète 6. Quand un rapport est à 0,01 de la limite, la commande ajoute des paires, jusqu'à 6 ou 10.

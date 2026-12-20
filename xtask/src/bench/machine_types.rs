@@ -8,13 +8,13 @@ use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
 
-/// The machine that a GPU run needs: no other `quatuor` process on the GPU and, for a throughput measure, a calm
+/// The machine that a GPU run needs: no other GPU process of the project and, for a throughput measure, a calm
 /// machine. On a loaded machine (load average 3 to 11), V1 against itself failed the 0.99 limit of G6 (0.881).
 pub struct Machine<'a> {
     workspace: &'a Workspace,
 }
 
-/// One reading of the machine: its 1-minute load average and the build processes that run.
+/// One reading of the machine: its 1-minute load average, and the build and GPU processes that run.
 pub struct MachineState {
     load: f64,
     builds: Vec<&'static str>,
@@ -27,6 +27,9 @@ impl<'a> Machine<'a> {
     /// The processes of a build: a calm machine runs none.
     const BUILDS: [&'static str; 3] = ["rustc", "clippy-driver", "metal"];
 
+    /// The name of the release binary, and the start of a test binary's name (`quatuor-<hash>`).
+    const GPU_BINARY: &'static str = "quatuor";
+
     /// The time between two readings: the machine must be calm at two readings this far apart.
     const PAUSE: Duration = Duration::from_secs(30);
 
@@ -37,13 +40,23 @@ impl<'a> Machine<'a> {
         Self { workspace }
     }
 
-    /// GPU work is serialized: refuses while a `quatuor` process runs.
+    /// GPU work is serialized: refuses while a GPU process of the project runs, the release binary or a test binary.
     pub fn refuse_busy(&self) -> Result<(), CheckError> {
-        let pids = self.running("quatuor")?;
+        let pids = self.gpu_processes()?;
         if pids.is_empty() {
             return Ok(());
         }
         Err(CheckError::new(format!("a quatuor process runs (pid {})\nfix: wait until it ends; the GPU runs one quatuor process at a time.", pids.join(", "))))
+    }
+
+    /// Whether a process name is a GPU binary of the project, `^quatuor(-[0-9a-f]+)?$`: the release binary, or a test
+    /// binary `quatuor-<hash>`, whose name macOS cuts to 16 characters.
+    pub fn is_gpu_process(name: &str) -> bool {
+        name == Self::GPU_BINARY
+            || name
+                .strip_prefix(Self::GPU_BINARY)
+                .and_then(|rest| rest.strip_prefix('-'))
+                .is_some_and(|hash| !hash.is_empty() && hash.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
     }
 
     /// Returns once the machine is calm at two readings `PAUSE` apart; prints each wait, and gives up after
@@ -84,6 +97,9 @@ impl<'a> Machine<'a> {
                 builds.push(name);
             }
         }
+        if !self.gpu_processes()?.is_empty() {
+            builds.push(Self::GPU_BINARY);
+        }
         Ok(MachineState::new(MachineState::load(loads.stdout())?, builds))
     }
 
@@ -91,6 +107,19 @@ impl<'a> Machine<'a> {
     fn running(&self, name: &str) -> Result<Vec<String>, CheckError> {
         let found = self.workspace.run("pgrep", &["-x", name])?;
         Ok(found.stdout().lines().map(str::to_owned).collect())
+    }
+
+    /// The pids of the GPU processes of the project: `pgrep -l` gives the pid and the name of each process whose name
+    /// holds `quatuor`, and `is_gpu_process` keeps the binaries.
+    fn gpu_processes(&self) -> Result<Vec<String>, CheckError> {
+        let found = self.workspace.run("pgrep", &["-l", Self::GPU_BINARY])?;
+        Ok(found
+            .stdout()
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .filter(|&(_, name)| Self::is_gpu_process(name))
+            .map(|(pid, _)| pid.to_owned())
+            .collect())
     }
 }
 
@@ -104,7 +133,7 @@ impl MachineState {
         text.split_whitespace().find_map(|word| word.parse().ok()).or_fail(|| format!("no load average in `{}`", text.trim()))
     }
 
-    /// A load average below `Machine::CALM_LOAD`, and no build.
+    /// A load average below `Machine::CALM_LOAD`, no build and no other GPU process.
     pub fn calm(&self) -> bool {
         self.load < Machine::CALM_LOAD && self.builds.is_empty()
     }
