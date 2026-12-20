@@ -6,7 +6,6 @@ note: 'Parse numbers in a validation/ schema (clap, serde, or a name grammar suc
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/domain/quant/**'
   - 'src/infrastructure/**'
   - 'src/**/validation/**'

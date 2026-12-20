@@ -11,7 +11,7 @@ use std::fs;
 #[test]
 #[ignore = "real models: make live"]
 fn every_decoded_id_and_both_prompt_modes_match_the_v1_byte_streams() {
-    let file = AppContainer::build().legacy().target_file(LiveModels::read().target()).unwrap();
+    let file = AppContainer::build().models().target(LiveModels::read().target()).unwrap();
     let vocabulary = file.vocabulary();
     let tokenizer = AppContainer::tokenizer(vocabulary).unwrap();
     let mut raw = Sha256::new();

@@ -5,8 +5,6 @@ message: 'A `crate::` path outside a `use` item.'
 note: 'Import the item once at the top of the file (`use crate::<full path>::<Item>;`) and name it alone.'
 files:
   - 'src/**'
-ignores:
-  - 'src/legacy/**'
 rule:
   kind: crate
   any:

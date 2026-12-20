@@ -6,7 +6,6 @@ note: 'Touch files through FilesServiceInterface (src/domain/interface/services/
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/files/std_fs/**'
   - 'src/infrastructure/mmap/memmap2/**'
   - 'src/**/test/**'

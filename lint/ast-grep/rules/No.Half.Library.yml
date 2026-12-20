@@ -6,7 +6,6 @@ note: 'Convert half floats in src/domain/quant/ (codecs) or src/domain/kernel/ (
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/domain/quant/**'
   - 'src/domain/kernel/**'
   - 'src/infrastructure/gpu/objc2_metal/**'

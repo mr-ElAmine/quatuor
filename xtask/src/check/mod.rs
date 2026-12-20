@@ -12,7 +12,6 @@ mod pins_check;
 mod ports_check;
 mod rule_scope_check;
 mod rust_source_types;
-mod strict_clippy_check;
 mod structure_check;
 mod suppression_check;
 mod tool_check;

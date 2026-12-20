@@ -6,7 +6,6 @@ note: 'Regexes belong only to the fallback tokenizer adapter src/infrastructure/
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/tokenizer/byte_bpe/**'
 rule:
   matches: path-root

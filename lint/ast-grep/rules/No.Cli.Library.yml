@@ -6,7 +6,6 @@ note: 'Declare command-line schemas in src/entrypoints/cli/<command>/validation/
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/entrypoints/cli/**'
 rule:
   matches: path-root

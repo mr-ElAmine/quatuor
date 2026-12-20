@@ -6,7 +6,6 @@ note: 'Convert foreign failures with `.or_fail(CODE, || message)` (trait Executi
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/domain/app_error/app_error_extension.rs'
 rule:
   any:

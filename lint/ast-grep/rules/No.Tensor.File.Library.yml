@@ -6,7 +6,6 @@ note: 'Read safetensors files only in src/infrastructure/tensor_file/safetensors
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/tensor_file/safetensors/**'
 rule:
   matches: path-root

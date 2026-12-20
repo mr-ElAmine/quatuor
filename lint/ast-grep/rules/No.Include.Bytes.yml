@@ -6,7 +6,6 @@ note: 'Only src/infrastructure/gpu/objc2_metal/ embeds files (the two metallibs)
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/gpu/objc2_metal/**'
 rule:
   kind: macro_invocation

@@ -53,8 +53,7 @@ impl<'v, A: GpuInfrastructureInterface> TargetViews<'v, '_, A> {
         &self.target.history[slot]
     }
 
-    /// The proof of the target's last wait. The draft reads and writes its own buffers under it until it leaves
-    /// `src/legacy/` (S11).
+    /// The proof of the last wait also covers the buffers of the draft.
     pub(crate) fn proof(&self) -> &'v GpuSettled {
         &self.target.settled
     }

@@ -1,9 +1,6 @@
 /// Where the pinned tool binaries live, from the workspace root.
 pub const TOOLS_DIRECTORY: &str = ".cache/tools/bin";
 
-/// The V1 code still waiting to move (§14): some checks tolerate it until S17.
-pub const LEGACY_DIRECTORY: &str = "src/legacy/";
-
 /// The application sources.
 pub const SOURCE_DIRECTORY: &str = "src/";
 

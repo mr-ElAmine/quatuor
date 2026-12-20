@@ -17,3 +17,5 @@ pub mod agree;
 pub mod reference;
 
 pub mod lab;
+
+pub mod cli_root;

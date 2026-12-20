@@ -1,18 +1,3 @@
-//! Command line entry points.
-
-mod agree;
-mod bench;
-mod check;
-mod inspect;
-mod lab;
-mod reference;
-mod run;
-mod serve;
-#[cfg(test)]
-mod test;
-mod tokenize;
-mod tools;
-
 use crate::entrypoints::cli::agree::agree_entrypoint::AgreeEntrypoint;
 use crate::entrypoints::cli::bench::bench_entrypoint::BenchEntrypoint;
 use crate::entrypoints::cli::check::check_entrypoint::CheckEntrypoint;
@@ -22,20 +7,16 @@ use crate::entrypoints::cli::reference::reference_entrypoint::ReferenceEntrypoin
 use crate::entrypoints::cli::run::run_entrypoint::RunEntrypoint;
 use crate::entrypoints::cli::serve::serve_entrypoint::ServeEntrypoint;
 use crate::entrypoints::cli::tokenize::tokenize_entrypoint::TokenizeEntrypoint;
-use anyhow::Result;
 use clap::{Parser, Subcommand};
-
-use crate::legacy::legacy_shim::LegacyShim;
-
 #[derive(Parser)]
 #[command(name = "quatuor", version, about = "Local inference engine for Qwen4-35B-A3B with DFlash2")]
-struct Cli {
+pub struct CliRootEntrypoint {
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
-enum Command {
+pub enum Command {
     /// Print the metadata and the tensor table of the model files.
     Inspect(InspectEntrypoint),
     /// Run a micro-benchmark of the kernel laboratory.
@@ -56,16 +37,12 @@ enum Command {
     Serve(ServeEntrypoint),
 }
 
-pub fn run(shim: &LegacyShim) -> Result<()> {
-    match Cli::parse().command {
-        Command::Inspect(args) => inspect::run(args, shim),
-        Command::Lab(args) => lab::run(args, shim),
-        Command::Tokenize(args) => tokenize::run(args, shim),
-        Command::Reference(args) => reference::run(args, shim),
-        Command::Check(args) => check::run(args, shim),
-        Command::Run(args) => run::run(args, shim),
-        Command::Bench(args) => bench::run(args, shim),
-        Command::Agree(args) => agree::run(args, shim),
-        Command::Serve(args) => serve::run(args, shim),
+impl CliRootEntrypoint {
+    pub fn command() -> Command {
+        Self::parse().command
+    }
+    #[cfg(test)]
+    pub fn replay(arguments: Vec<String>) -> Command {
+        Self::try_parse_from(arguments).unwrap().command
     }
 }

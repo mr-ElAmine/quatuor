@@ -6,7 +6,6 @@ note: 'Return `Err(AppError::new(CODE, message))`, or make the state impossible 
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/test/**'
 rule:
   kind: macro_invocation

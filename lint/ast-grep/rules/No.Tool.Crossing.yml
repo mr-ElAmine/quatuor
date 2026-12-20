@@ -6,7 +6,6 @@ note: 'Only src/configuration/container/app_container.rs names an adapter type; 
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/configuration/**'
   - 'src/infrastructure/**'
 rule:
@@ -23,7 +22,6 @@ note: 'GpuService<A> is static: only code generic over the adapter A (src/applic
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/gpu/**'
   - 'src/infrastructure/gpu/**'
   - 'src/domain/interface/infrastructure/**'
@@ -42,7 +40,6 @@ note: 'Import mmap_infrastructure_interface only in src/application/services/inf
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/mmap/**'
   - 'src/infrastructure/mmap/**'
   - 'src/domain/interface/infrastructure/**'
@@ -58,7 +55,6 @@ note: 'Import gguf_infrastructure_interface only in src/application/services/inf
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/gguf/**'
   - 'src/infrastructure/gguf/**'
   - 'src/domain/interface/infrastructure/**'
@@ -74,7 +70,6 @@ note: 'Import tensor_file_infrastructure_interface only in src/application/servi
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/tensor_file/**'
   - 'src/infrastructure/tensor_file/**'
   - 'src/domain/interface/infrastructure/**'
@@ -90,7 +85,6 @@ note: 'Import tokenizer_infrastructure_interface only in src/application/service
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/tokenizer/**'
   - 'src/infrastructure/tokenizer/**'
   - 'src/domain/interface/infrastructure/**'
@@ -106,7 +100,6 @@ note: 'Import server_infrastructure_interface only in src/application/services/i
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/server/**'
   - 'src/infrastructure/server/**'
   - 'src/domain/interface/infrastructure/**'
@@ -122,7 +115,6 @@ note: 'Import files_infrastructure_interface only in src/application/services/in
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/files/**'
   - 'src/infrastructure/files/**'
   - 'src/domain/interface/infrastructure/**'
@@ -138,7 +130,6 @@ note: 'Import console_infrastructure_interface only in src/application/services/
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/console/**'
   - 'src/infrastructure/console/**'
   - 'src/domain/interface/infrastructure/**'
@@ -154,7 +145,6 @@ note: 'Import clock_infrastructure_interface only in src/application/services/in
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/clock/**'
   - 'src/infrastructure/clock/**'
   - 'src/domain/interface/infrastructure/**'
@@ -170,7 +160,6 @@ note: 'Import parallel_infrastructure_interface only in src/application/services
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/parallel/**'
   - 'src/infrastructure/parallel/**'
   - 'src/domain/interface/infrastructure/**'
@@ -186,7 +175,6 @@ note: 'Import random_infrastructure_interface only in src/application/services/i
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/random/**'
   - 'src/infrastructure/random/**'
   - 'src/domain/interface/infrastructure/**'

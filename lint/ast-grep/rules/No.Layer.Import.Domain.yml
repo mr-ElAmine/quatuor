@@ -5,8 +5,6 @@ message: 'A `use crate::…` path that this layer may not import (allowed: crate
 note: 'Import only what spec §4.1 allows for this layer: crate::domain, crate::test. Depend on a port of src/domain/interface/ and let src/configuration/container/ wire it.'
 files:
   - 'src/domain/**'
-ignores:
-  - 'src/legacy/**'
 rule:
   kind: use_declaration
   has:

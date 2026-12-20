@@ -6,7 +6,6 @@ note: 'Only TargetModelService (src/application/services/model/target/target_mod
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/model/target/target_model_service.rs'
   - 'src/**/gpu/**'
 rule:

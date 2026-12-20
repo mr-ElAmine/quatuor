@@ -15,7 +15,7 @@ use crate::check::check_interface::CheckInterface;
 use crate::check::rust_source_types::RustSource;
 use crate::check::workspace_types::Workspace;
 
-/// File names, roles and layers of `src/` (§3.1, §12.5); `src/legacy/` is skipped until S17.
+/// File names, roles and layers of `src/` (§3.1, §12.5).
 pub struct StructureCheck;
 
 /// Every identifier of a file, macro bodies aside.
@@ -102,7 +102,7 @@ impl StructureCheck {
         None
     }
 
-    /// Every structure problem of the non-legacy sources.
+    /// Every structure problem of the application sources.
     pub fn findings(sources: &[&RustSource]) -> Vec<String> {
         let mut findings = Vec::new();
         for source in sources {
@@ -280,7 +280,7 @@ impl CheckInterface for StructureCheck {
 
     fn run(&self, workspace: &Workspace) -> Result<Vec<String>, CheckError> {
         let all = RustSource::load_all(workspace)?;
-        let sources: Vec<&RustSource> = all.iter().filter(|source| !source.is_legacy()).collect();
+        let sources: Vec<&RustSource> = all.iter().collect();
         let findings = Self::findings(&sources);
         if findings.is_empty() {
             return Ok(Vec::new());

@@ -5,7 +5,6 @@ mod configuration;
 mod domain;
 mod entrypoints;
 mod infrastructure;
-mod legacy;
 #[cfg(test)]
 mod test;
 
@@ -13,7 +12,8 @@ use std::process::ExitCode;
 
 use crate::configuration::container::app_container::AppContainer;
 
+use crate::entrypoints::cli::cli_root::cli_root_entrypoint::CliRootEntrypoint;
 fn main() -> ExitCode {
     let container = AppContainer::build();
-    AppContainer::exit_code(container.console(), container.legacy().run())
+    AppContainer::exit_code(container.console(), container.execute(CliRootEntrypoint::command()))
 }

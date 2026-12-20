@@ -6,7 +6,6 @@ note: 'Move the Metal call into src/infrastructure/gpu/objc2_metal/objc2_metal_i
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/gpu/objc2_metal/**'
 rule:
   matches: path-root

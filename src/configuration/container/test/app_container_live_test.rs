@@ -40,7 +40,7 @@ fn check_draft(real: &dyn DraftFileServiceInterface) {
 #[test]
 #[ignore = "real models: cargo xtask manifests"]
 fn generate_target_manifest() {
-    let target = AppContainer::build().legacy().target_file(LiveModels::read().target()).unwrap();
+    let target = AppContainer::build().models().target(LiveModels::read().target()).unwrap();
     fs::create_dir_all(Path::new(TargetFileManifestMock::PATH).parent().unwrap()).unwrap();
     fs::write(TargetFileManifestMock::PATH, TargetFileManifestMock::manifest(target.model(), target.vocabulary().types())).unwrap();
     check_target(&target);
@@ -50,7 +50,7 @@ fn generate_target_manifest() {
 #[ignore = "real models: cargo xtask manifests"]
 fn generate_draft_manifest() {
     let models = LiveModels::read();
-    let draft = AppContainer::build().legacy().draft_file(models.draft(), true).unwrap();
+    let draft = AppContainer::build().draft_file(models.draft(), true).unwrap();
     let config = fs::read(models.draft().join("config.json")).unwrap();
     fs::create_dir_all(Path::new(DraftFileManifestMock::PATH).parent().unwrap()).unwrap();
     fs::write(DraftFileManifestMock::PATH, DraftFileManifestMock::manifest(&config, draft.tensors())).unwrap();
@@ -61,6 +61,6 @@ fn generate_draft_manifest() {
 #[ignore = "real models: make live"]
 fn the_committed_manifests_describe_the_models() {
     let (models, container) = (LiveModels::read(), AppContainer::build());
-    check_target(&container.legacy().target_file(models.target()).unwrap());
-    check_draft(&container.legacy().draft_file(models.draft(), true).unwrap());
+    check_target(&container.models().target(models.target()).unwrap());
+    check_draft(&container.draft_file(models.draft(), true).unwrap());
 }

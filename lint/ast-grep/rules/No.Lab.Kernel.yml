@@ -6,7 +6,6 @@ note: 'Lab kernels run only from src/application/usecases/lab/; production code 
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/usecases/lab/**'
   - 'src/domain/kernel/**'
   - 'src/application/services/infrastructure/gpu/**'

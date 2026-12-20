@@ -15,7 +15,6 @@ files:
   - 'src/domain/gpu/**'
   - 'src/domain/decoding/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/test/**'
   - 'src/application/services/model/target/target_loader_service.rs'
   - 'src/application/services/model/draft/draft_loader_service.rs'

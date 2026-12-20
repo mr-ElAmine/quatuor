@@ -6,7 +6,6 @@ note: 'Put the wire type in a *_schema.rs file of the subject''s validation/ fol
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/validation/**'
   - 'src/domain/trace/trace_types.rs'
   - 'src/domain/lab/lab_types.rs'

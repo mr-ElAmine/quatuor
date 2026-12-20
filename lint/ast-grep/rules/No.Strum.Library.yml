@@ -6,7 +6,6 @@ note: 'Only src/domain/kernel/ derives strum traits (Kernel::COUNT); elsewhere u
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/domain/kernel/**'
 rule:
   matches: path-root

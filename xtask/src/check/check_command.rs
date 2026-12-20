@@ -12,7 +12,6 @@ use crate::check::links_check::LinksCheck;
 use crate::check::pins_check::PinsCheck;
 use crate::check::ports_check::PortsCheck;
 use crate::check::rule_scope_check::RuleScopeCheck;
-use crate::check::strict_clippy_check::StrictClippyCheck;
 use crate::check::structure_check::StructureCheck;
 use crate::check::suppression_check::SuppressionCheck;
 use crate::check::tool_check::ToolCheck;
@@ -34,6 +33,12 @@ impl CheckCommand {
 
     const AST_GREP_SCAN: ToolCheck = ToolCheck::new("ast-grep scan", ToolProgram::Pinned(AST_GREP), &["scan"], "apply the rule's note printed above.");
 
+    const CLIPPY: ToolCheck = ToolCheck::new(
+        "cargo clippy",
+        ToolProgram::Cargo,
+        &["clippy", "--workspace", "--all-targets", "--release", "--", "-D", "warnings"],
+        "fix each diagnostic in the source.",
+    );
     const DENY: ToolCheck = ToolCheck::new(
         "cargo deny",
         ToolProgram::Pinned(CARGO_DENY),
@@ -61,7 +66,7 @@ impl CheckCommand {
             &RuleScopeCheck,
             &Self::AST_GREP_TEST,
             &Self::AST_GREP_SCAN,
-            &StrictClippyCheck,
+            &Self::CLIPPY,
             &Self::DENY,
             &Self::SHEAR,
             &JscpdCheck,

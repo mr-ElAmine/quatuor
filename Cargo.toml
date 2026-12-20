@@ -80,7 +80,6 @@ build = "builder/main.rs"
 workspace = true
 
 [dependencies]
-anyhow = "=1.0.105"
 arrayvec = "=0.7.9"
 bytemuck = { version = "=1.25.2", features = ["derive"] }
 clap.workspace = true

@@ -6,7 +6,6 @@ note: 'Only src/application/services/infrastructure/gpu/gpu_recorder_service.rs 
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/gpu/gpu_recorder_service.rs'
 rule:
   matches: path-root

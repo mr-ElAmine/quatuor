@@ -6,7 +6,6 @@ note: 'Production code owns its state through &mut self, and threads talk throug
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/test/**'
 rule:
   any:

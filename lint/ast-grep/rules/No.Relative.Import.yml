@@ -5,8 +5,6 @@ message: 'A `super::` or `self::` path.'
 note: 'Write the absolute path: `use crate::<full path>::<Item>;`. Only the `pub(super)` visibility may name super.'
 files:
   - 'src/**'
-ignores:
-  - 'src/legacy/**'
 rule:
   any:
     - kind: super

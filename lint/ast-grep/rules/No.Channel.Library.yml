@@ -6,7 +6,6 @@ note: 'Use JobQueue, JobInbox, EventSink and EventStream of src/application/serv
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/serving/queue/queue_service.rs'
 rule:
   any:

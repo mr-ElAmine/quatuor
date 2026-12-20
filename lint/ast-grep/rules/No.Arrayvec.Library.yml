@@ -6,7 +6,6 @@ note: 'Use ArrayVec only in zone B files (spec §1.3) and src/domain/decoding/; 
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/infrastructure/gpu/gpu_service.rs'
   - 'src/application/services/infrastructure/gpu/gpu_service_types.rs'
   - 'src/infrastructure/gpu/objc2_metal/objc2_metal_infrastructure.rs'

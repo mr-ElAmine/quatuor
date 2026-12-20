@@ -3,21 +3,23 @@ use rstest::rstest;
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
 use crate::application::services::infrastructure::files::test::files_mock::MockFilesService;
 use crate::application::usecases::run::run_use_case::RunUseCase;
-use crate::legacy::cli::Command;
+use crate::entrypoints::cli::cli_root::cli_root_entrypoint::Command;
 
-use crate::legacy::cli::test::legacy_replay_fixture::LegacyReplay;
+use crate::configuration::container::test::command_replay_fixture::CommandReplay;
 
 /// Replays scenario `name` through the body of `run`, with a clock that expects `now` and `seconds_since` so many
 /// times in the body, and once and three times in each cycle of the target, which times its inputs, its encoding and
 /// its wait.
 fn replay_run(name: &str, now: impl FnOnce(usize) -> usize, seconds: impl FnOnce(usize) -> usize) {
-    let replay = LegacyReplay::read(name);
+    let replay = CommandReplay::read(name);
     let Command::Run(args) = replay.command() else { panic!("{name} runs `run`") };
     let (verify, cycles) = (replay.scenario.verify_cycles(), replay.scenario.cycle_ends().len());
-    let shim = LegacyReplay::shim(now(verify) + cycles, seconds(verify) + 3 * cycles, MockClockService::new(), MockFilesService::new());
+    let container = CommandReplay::container(now(verify) + cycles, seconds(verify) + 3 * cycles, MockClockService::new(), MockFilesService::new());
     let prompt = replay.scenario.arguments().pop().unwrap();
     let tokenizer = replay.tokenizer([(prompt, replay.scenario.prompts().remove(0))]);
-    RunUseCase::new(args.into_settings(), shim.weights(), shim.clock(), shim.console(), shim.parallel()).execute(replay.tools(&tokenizer)).unwrap();
+    RunUseCase::new(args.into_settings(), container.weights(), container.clock(), container.console(), container.parallel())
+        .execute(replay.tools(&tokenizer))
+        .unwrap();
     replay.check();
 }
 

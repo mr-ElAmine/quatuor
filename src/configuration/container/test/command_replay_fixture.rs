@@ -5,7 +5,6 @@ use crate::application::services::model::loading::engine_tools_types::EngineTool
 use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::services::model_opener_service_interface::ModelOpenerServiceInterface;
 
-use clap::Parser;
 use mockall::predicate::eq;
 
 use crate::application::services::infrastructure::clock::test::clock_mock::MockClockService;
@@ -20,9 +19,11 @@ use crate::domain::clock::clock_types::Instant;
 use crate::domain::interface::services::draft_file_service_interface::DraftFileServiceInterface;
 use crate::infrastructure::parallel::rayon::rayon_infrastructure::RayonInfrastructure;
 
-use crate::legacy::cli::{Cli, Command};
-use crate::legacy::legacy_shim::LegacyShim;
-use crate::legacy::test::legacy_shim_fixture::shim;
+use crate::entrypoints::cli::cli_root::cli_root_entrypoint::{CliRootEntrypoint, Command};
+
+use crate::configuration::container::app_container::AppContainer;
+use crate::configuration::container::test::app_container_fixture::container;
+
 use crate::test::replay_fixture::ReplayScenario;
 
 /// The late tools of a replay: the draft of `tests/model/draft.manifest.json` for any draft folder, and a GPU mock
@@ -44,16 +45,16 @@ impl ModelOpenerServiceInterface for ReplayOpener {
     }
 }
 
-/// One scenario's replay through a legacy command body: the scenario, its target and late tools, and the lines its
+/// One scenario's replay through a command: the scenario, its target and late tools, and the lines its
 /// recorder writes into memory.
-pub struct LegacyReplay {
+pub struct CommandReplay {
     pub scenario: ReplayScenario,
     target: TargetFileManifestMock,
     opener: ReplayOpener,
     calls: FileWriterCalls,
 }
 
-impl LegacyReplay {
+impl CommandReplay {
     /// The replay of scenario `name`, such as `a-run-draft`.
     pub fn read(name: &str) -> Self {
         let scenario = ReplayScenario::read(name);
@@ -63,15 +64,15 @@ impl LegacyReplay {
 
     /// The scenario's command, parsed as the command line.
     pub fn command(&self) -> Command {
-        Cli::try_parse_from(self.scenario.arguments()).unwrap().command
+        CliRootEntrypoint::replay(self.scenario.arguments())
     }
 
-    /// A shim over a fixed clock that expects `now` and `seconds_since` exactly so many times, over `files`, and over
+    /// A container over a fixed clock that expects `now` and `seconds_since` exactly so many times, over `files`, and over
     /// the real parallel service (its jobs repack nothing).
-    pub fn shim(now: usize, seconds: usize, mut clock: MockClockService, files: MockFilesService) -> LegacyShim {
+    pub fn container(now: usize, seconds: usize, mut clock: MockClockService, files: MockFilesService) -> AppContainer {
         clock.expect_now().times(now).return_const(Instant::new(0.0));
         clock.expect_seconds_since().with(eq(Instant::new(0.0))).times(seconds).return_const(0.0);
-        shim(clock, files, Arc::new(ParallelService::new(Arc::new(RayonInfrastructure))))
+        container(clock, files, Arc::new(ParallelService::new(Arc::new(RayonInfrastructure))))
     }
 
     /// A tokenizer that gives each of these texts its ids, and the special tokens of `prompts.json` theirs.

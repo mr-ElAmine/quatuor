@@ -6,7 +6,6 @@ note: 'Text grammars have one owner: TensorName (src/application/services/model/
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/application/services/model/target_file/validation/tensor_name_schema.rs'
   - 'src/infrastructure/tokenizer/**'
   - 'src/application/services/text/chat_template/chat_template_service.rs'

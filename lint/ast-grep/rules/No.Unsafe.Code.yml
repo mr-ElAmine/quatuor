@@ -6,7 +6,6 @@ note: 'Keep unsafe code in src/infrastructure/gpu/objc2_metal/ or src/infrastruc
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/gpu/objc2_metal/**'
   - 'src/infrastructure/mmap/memmap2/**'
 rule:

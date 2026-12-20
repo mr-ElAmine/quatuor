@@ -11,7 +11,7 @@ use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
 /// The `files` and `ignores` globs of every ast-grep rule are well formed and inside `src/` (§12.5).
-/// During the migration a glob that matches no file yet is listed and does not fail.
+/// Each glob must cover at least one source, including exclusions.
 pub struct RuleScopeCheck;
 
 /// The part of `sgconfig.yml` the check reads.
@@ -60,7 +60,7 @@ impl CheckInterface for RuleScopeCheck {
         let files = workspace.files()?;
         let sources: Vec<&PathBuf> = files.iter().filter(|path| path.starts_with(SOURCE_DIRECTORY)).collect();
         let mut findings = Vec::new();
-        let mut notes = Vec::new();
+
         for rule_file in files.iter().filter(|path| Self::is_rule_file(path, &config.rule_dirs)) {
             let rules: Vec<AstGrepRule> = serde_saphyr::from_multiple(&workspace.read(rule_file)?).or_fail(|| format!("{} is invalid", rule_file.display()))?;
             for rule in &rules {
@@ -71,14 +71,14 @@ impl CheckInterface for RuleScopeCheck {
                     }
                     match Self::matches_any(workspace, glob, &sources) {
                         Ok(true) => {}
-                        Ok(false) => notes.push(format!("rule {}: `{glob}` matches no file yet", rule.id)),
+                        Ok(false) => findings.push(format!("{}: rule {}: `{glob}` matches no file", rule_file.display(), rule.id)),
                         Err(error) => findings.push(format!("{}: rule {}: `{glob}`: {error}", rule_file.display(), rule.id)),
                     }
                 }
             }
         }
         if findings.is_empty() {
-            return Ok(notes);
+            return Ok(Vec::new());
         }
         Err(CheckError::new(format!("{}\nfix: scope each rule with globs under src/ (or **/ for test folders).", findings.join("\n"))))
     }

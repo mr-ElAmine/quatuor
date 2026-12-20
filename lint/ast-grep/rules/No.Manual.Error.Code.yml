@@ -6,7 +6,6 @@ note: 'Declare codes with `error_codes! { … }` in the owner''s <subject>_error
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/domain/app_error/error_codes_macro.rs'
 rule:
   kind: struct_expression

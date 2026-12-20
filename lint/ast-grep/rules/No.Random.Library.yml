@@ -6,7 +6,6 @@ note: 'Draw random values through RandomServiceInterface::fill_uniform (src/doma
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/random/rand/**'
 rule:
   matches: path-root

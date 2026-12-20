@@ -5,8 +5,6 @@ message: 'A `std::process` path other than `std::process::ExitCode` in src/, whe
 note: 'Return std::process::ExitCode from main.rs and propagate failures as AppError; clap exits by itself on --help and usage errors.'
 files:
   - 'src/**'
-ignores:
-  - 'src/legacy/**'
 rule:
   any:
     - kind: identifier

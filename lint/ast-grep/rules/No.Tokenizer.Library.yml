@@ -1,13 +1,10 @@
 id: No.Tokenizer.Library
 language: Rust
 severity: error
-message: 'A `tokenizers` path outside its owners (src/infrastructure/tokenizer/tokenizers/**).'
-note: 'Tokenize only in src/infrastructure/tokenizer/tokenizers/tokenizers_infrastructure.rs, and reach it through TokenizerServiceInterface (src/domain/interface/services/tokenizer_service_interface.rs).'
+message: 'The tokenizers decoder loses raw token bytes.'
+note: 'Use TokenizerServiceInterface. The byte BPE adapter owns tokenization.'
 files:
   - 'src/**'
-ignores:
-  - 'src/legacy/**'
-  - 'src/infrastructure/tokenizer/tokenizers/**'
 rule:
   matches: path-root
   regex: '^(tokenizers)$'

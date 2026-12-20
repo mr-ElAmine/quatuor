@@ -5,8 +5,6 @@ message: 'A `std::net` path in src/, where no file owns it.'
 note: 'The tiny_http adapter owns the socket: listen through ServerServiceInterface (src/domain/interface/services/server_service_interface.rs).'
 files:
   - 'src/**'
-ignores:
-  - 'src/legacy/**'
 rule:
   any:
     - kind: identifier

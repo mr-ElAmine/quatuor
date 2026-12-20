@@ -6,7 +6,6 @@ note: 'Make it a method or an associated function of the type it concerns (spec 
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/main.rs'
   - 'src/**/*_macro.rs'
   - 'src/**/test/**'

@@ -6,7 +6,6 @@ note: 'Run CPU work in parallel through ParallelServiceInterface (src/domain/int
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/parallel/rayon/**'
 rule:
   any:

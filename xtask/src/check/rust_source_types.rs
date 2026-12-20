@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::check::check_constants::LEGACY_DIRECTORY;
 use crate::check::check_constants::SOURCE_DIRECTORY;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
@@ -14,7 +13,7 @@ pub struct RustSource {
 }
 
 impl RustSource {
-    /// Every Rust file of `src/`, `src/legacy/` included, parsed.
+    /// Every Rust file of `src/`, parsed.
     pub fn load_all(workspace: &Workspace) -> Result<Vec<Self>, CheckError> {
         let mut sources = Vec::new();
         for path in workspace.files_in(SOURCE_DIRECTORY, "rs")? {
@@ -35,10 +34,6 @@ impl RustSource {
 
     pub fn file(&self) -> &syn::File {
         &self.file
-    }
-
-    pub fn is_legacy(&self) -> bool {
-        self.path.starts_with(LEGACY_DIRECTORY)
     }
 
     /// The file name without `.rs`.

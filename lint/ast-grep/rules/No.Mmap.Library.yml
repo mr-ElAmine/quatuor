@@ -6,7 +6,6 @@ note: 'Map files only in src/infrastructure/mmap/memmap2/memmap2_infrastructure.
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/mmap/memmap2/**'
 rule:
   matches: path-root

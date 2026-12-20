@@ -6,7 +6,6 @@ note: 'Serve HTTP only in src/infrastructure/server/tiny_http/tiny_http_infrastr
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/server/tiny_http/**'
 rule:
   matches: path-root

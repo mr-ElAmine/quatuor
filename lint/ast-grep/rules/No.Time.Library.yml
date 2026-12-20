@@ -6,7 +6,6 @@ note: 'Read the time and sleep through ClockServiceInterface (src/domain/interfa
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/clock/std_time/**'
 rule:
   any:

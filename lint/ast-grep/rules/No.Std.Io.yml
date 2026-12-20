@@ -6,7 +6,6 @@ note: 'Print through ConsoleServiceInterface (out, out_line, out_flush, err, err
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/console/std_io/**'
 rule:
   any:

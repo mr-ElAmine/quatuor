@@ -6,7 +6,6 @@ note: 'Parse or emit JSON with a schema type in the subject''s validation/ folde
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/validation/**'
   - 'src/application/services/journal/journal_service.rs'
   - 'src/application/services/infrastructure/gpu/gpu_recorder_service.rs'

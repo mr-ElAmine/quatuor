@@ -6,7 +6,6 @@ note: 'Move the test or the double into the subject''s test/ folder (<subject>_<
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/test/**'
 rule:
   any:

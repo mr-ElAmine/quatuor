@@ -6,7 +6,6 @@ note: 'sha2 is a dev-dependency: hash only in test/ folders (replay tests that c
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/**/test/**'
 rule:
   matches: path-root

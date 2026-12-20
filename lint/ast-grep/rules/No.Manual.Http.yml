@@ -6,7 +6,6 @@ note: 'HTTP and SSE framing belong to src/infrastructure/server/tiny_http/tiny_h
 files:
   - 'src/**'
 ignores:
-  - 'src/legacy/**'
   - 'src/infrastructure/server/tiny_http/**'
 rule:
   any:

@@ -2,13 +2,12 @@ use serde::Deserialize;
 
 use crate::check::check_constants::BUILD_DIRECTORY;
 use crate::check::check_constants::JSCPD;
-use crate::check::check_constants::LEGACY_DIRECTORY;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
 use crate::check::check_interface::CheckInterface;
 use crate::check::workspace_types::Workspace;
 
-/// jscpd during the migration (§12.7): a clone fails unless both of its sides are in `src/legacy/`.
+/// Every clone in the report fails the check.
 pub struct JscpdCheck;
 
 /// The part of jscpd's JSON report the check reads.
@@ -44,11 +43,7 @@ impl JscpdReport {
 }
 
 impl JscpdClone {
-    pub fn in_legacy(&self) -> bool {
-        self.first_file.name.starts_with(LEGACY_DIRECTORY) && self.second_file.name.starts_with(LEGACY_DIRECTORY)
-    }
-
-    fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         let (first, second) = (&self.first_file, &self.second_file);
         format!("{}:{}-{} and {}:{}-{}", first.name, first.start, first.end, second.name, second.start, second.end)
     }
@@ -67,14 +62,11 @@ impl CheckInterface for JscpdCheck {
         }
         let report_path = format!("{output_directory}/{}", Self::REPORT_FILE);
         let report: JscpdReport = serde_json::from_str(&workspace.read(&report_path)?).or_fail(|| format!("{report_path} is invalid"))?;
-        let (legacy, refused): (Vec<&JscpdClone>, Vec<&JscpdClone>) = report.duplicates().iter().partition(|clone| clone.in_legacy());
+        let refused = report.duplicates();
         if refused.is_empty() {
-            return Ok(vec![format!("{} clones inside src/legacy/, tolerated until S17", legacy.len())]);
+            return Ok(Vec::new());
         }
-        let described: Vec<String> = refused.iter().map(|clone| clone.describe()).collect();
-        Err(CheckError::new(format!(
-            "{}\nfix: one owner exposes the code and the other places use it; never copy code out of src/legacy/.",
-            described.join("\n")
-        )))
+        let described: Vec<String> = refused.iter().map(JscpdClone::describe).collect();
+        Err(CheckError::new(format!("{}\nfix: one owner exposes the code and the other places use it.", described.join("\n"))))
     }
 }

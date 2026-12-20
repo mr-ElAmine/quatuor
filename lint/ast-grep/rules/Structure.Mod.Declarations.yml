@@ -5,8 +5,6 @@ message: 'An item other than a module declaration in a mod.rs file.'
 note: 'A mod.rs holds only `mod x;`, `pub mod x;` and `#[cfg(test)] mod test;`; move the item into a <subject>_<role>.rs file (spec §3.1).'
 files:
   - 'src/**/mod.rs'
-ignores:
-  - 'src/legacy/**'
 rule:
   inside: { kind: source_file }
   any:
