@@ -82,7 +82,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     }
 
     /// Waits for the GPU to finish the last `commit`.
-    pub(crate) fn settle(&mut self, gpu: &mut GpuService<A>) -> Result<GpuSettled, AppError> {
+    pub(super) fn settle(&mut self, gpu: &mut GpuService<A>) -> Result<GpuSettled, AppError> {
         gpu.settle(self.committing.take())
     }
 }
