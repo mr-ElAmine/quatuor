@@ -162,7 +162,7 @@ impl TargetFileServiceInterface for TargetFileService {
                     return Err(AppError::new(TARGET_FILE_TENSOR_INVALID, format!("row {id} of tensor {} is past its {} rows", tensor.name(), tensor.rows())));
                 }
                 let bytes = self.bytes(tensor)?;
-                let row = bytes.len() / tensor.rows();
+                let row = bytes.len() / tensor.rows().max(1);
                 layout.repack(in_dim, ids.len(), |r| &bytes[ids[r] as usize * row..][..row], codes, scales);
             }
             RowSelection::All | RowSelection::Expert(_) => {

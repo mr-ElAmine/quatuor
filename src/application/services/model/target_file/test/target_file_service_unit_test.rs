@@ -272,6 +272,13 @@ fn repack_refuses_planes_of_the_wrong_size_and_rows_past_the_tensor() {
 }
 
 #[test]
+fn no_listed_row_of_a_matrix_without_rows_repacks_nothing() {
+    let target = open(tensors(&[("output.weight", Q8_0, &[256, 0], Vec::new())]), &[]).0.unwrap();
+    let output = target.tensor("output.weight").unwrap().clone();
+    target.repack(&output, RowSelection::Rows(&[]), &mut [], &mut []).unwrap();
+}
+
+#[test]
 fn rows_bytes_gives_a_range_of_rows() {
     let target = target();
     let table = target.tensor("per_layer_token_embd.weight").unwrap().clone();
