@@ -18,4 +18,4 @@
 # sums of the cycle times became one `+=` of the domain's `CycleTime`, whose fields are private.
 # 108 = 109 - 1 (S10b4): the `needless_borrow` of `snapshot`'s `part` closure (`&buffer`) left src/legacy/engine/mod.rs
 # with the snapshot; the target's snapshot block passes the buffer itself.
-legacy_diagnostics = 60
+legacy_diagnostics = 47

@@ -15,6 +15,7 @@ mod tools;
 
 use crate::entrypoints::cli::bench::bench_entrypoint::BenchEntrypoint;
 use crate::entrypoints::cli::run::run_entrypoint::RunEntrypoint;
+use crate::entrypoints::cli::serve::serve_entrypoint::ServeEntrypoint;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
@@ -46,7 +47,7 @@ enum Command {
     /// Measure how much a lossy option changes the predictions on a text.
     Agree(agree::Args),
     /// Serve an OpenAI-style chat completion API on the loopback interface.
-    Serve(serve::Args),
+    Serve(ServeEntrypoint),
 }
 
 pub fn run(shim: &LegacyShim) -> Result<()> {
@@ -59,6 +60,6 @@ pub fn run(shim: &LegacyShim) -> Result<()> {
         Command::Run(args) => run::run(args, shim),
         Command::Bench(args) => bench::run(args, shim),
         Command::Agree(args) => agree::run(&args, shim),
-        Command::Serve(args) => serve::run(&args, shim),
+        Command::Serve(args) => serve::run(args, shim),
     }
 }

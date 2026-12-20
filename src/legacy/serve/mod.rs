@@ -2,7 +2,5 @@
 //! speculative decoding; the HTTP threads parse, tokenize and relay.
 
 mod api;
-pub mod scheduler;
 
 pub use api::Api;
-pub use scheduler::Scheduler;

@@ -5,18 +5,21 @@
 //! Decoding is greedy (speculative verification keeps the target's greedy tokens):
 //! `temperature`, `top_p` and the other sampling fields are read and ignored.
 
+use crate::application::services::serving::queue::queue_service::{EventStream, QueueService};
 use crate::application::services::text::chat_template::chat_template_service::ChatTemplateService;
+use crate::domain::interface::services::clock_service_interface::ClockServiceInterface;
 use crate::legacy::legacy_shim::LegacyResult;
 use std::io::{Read, Write};
-use std::sync::mpsc::{self, Sender};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use super::scheduler::{Event, Finish, Job, Summary};
+use crate::domain::serving::serving_types::{Event, Finish, Summary};
+
 use crate::domain::text::chat_types::{Effort, Message, Role};
 use crate::legacy::text::tokenizer::Tokenizer;
 
@@ -56,6 +59,7 @@ struct Part {
 /// What the request threads share.
 pub struct Api<'t> {
     pub tokenizer: &'t Tokenizer,
+    pub clock: &'t dyn ClockServiceInterface,
     pub model: String,
     pub default_tokens: usize,
     pub effort: Effort,
@@ -63,7 +67,7 @@ pub struct Api<'t> {
 
 impl Api<'_> {
     /// Answers the requests of `server` until it closes, one thread per request.
-    pub fn serve(&self, server: &Server, jobs: &Sender<Job>) {
+    pub fn serve(&self, server: &Server, jobs: &QueueService) {
         std::thread::scope(|scope| {
             for request in server.incoming_requests() {
                 let jobs = jobs.clone();
@@ -76,7 +80,7 @@ impl Api<'_> {
         });
     }
 
-    fn answer(&self, mut request: Request, jobs: &Sender<Job>) -> Result<()> {
+    fn answer(&self, mut request: Request, jobs: &QueueService) -> Result<()> {
         let path = request.url().split('?').next().unwrap_or_default().to_owned();
         match (request.method(), &*path) {
             (Method::Get, "/health") => Ok(request.respond(Response::from_string("ok"))?),
@@ -93,8 +97,8 @@ impl Api<'_> {
                     serde_json::from_slice::<ChatRequest>(&body).map_err(|e| anyhow!("invalid request: {e}"))
                 };
                 match parsed.and_then(|chat| self.job(chat)) {
-                    Ok((job, stream, events)) => {
-                        jobs.send(job).map_err(|_| anyhow!("the GPU thread has stopped"))?;
+                    Ok((prompt, head, max_tokens, stream)) => {
+                        let events = jobs.submit(prompt, head, max_tokens, self.clock.now()).legacy()?;
                         if stream { self.stream(request, events) } else { self.complete(request, events) }
                     }
                     Err(e) => Ok(request.respond(json_response(400, &error_body(&format!("{e:#}"))))?),
@@ -105,7 +109,7 @@ impl Api<'_> {
     }
 
     /// The job of a chat request, whether it streams, and where its events arrive.
-    fn job(&self, chat: ChatRequest) -> Result<(Job, bool, mpsc::Receiver<Event>)> {
+    fn job(&self, chat: ChatRequest) -> Result<(Vec<u32>, usize, usize, bool)> {
         let messages = chat
             .messages
             .into_iter()
@@ -135,12 +139,11 @@ impl Api<'_> {
         let prompt = ChatTemplateService::prompt(self.tokenizer, &messages, effort).legacy()?;
         let head = ChatTemplateService::head(self.tokenizer, &messages, effort).legacy()?;
         let max_tokens = chat.max_completion_tokens.or(chat.max_tokens).unwrap_or(self.default_tokens).max(1);
-        let (events, receiver) = mpsc::channel();
-        Ok((Job { prompt, head, max_tokens, events, received: Instant::now() }, chat.stream, receiver))
+        Ok((prompt, head, max_tokens, chat.stream))
     }
 
     /// The whole answer as one JSON object.
-    fn complete(&self, request: Request, events: mpsc::Receiver<Event>) -> Result<()> {
+    fn complete(&self, request: Request, events: EventStream) -> Result<()> {
         let mut text = String::new();
         for event in events {
             match event {
@@ -152,19 +155,19 @@ impl Api<'_> {
                         "object": "chat.completion",
                         "created": unix_time(),
                         "model": self.model,
-                        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": finish_name(summary.finish)}],
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": finish_name(summary.finish())}],
                         "usage": usage(&summary),
                     });
                     return Ok(request.respond(json_response(200, &body))?);
                 }
             }
         }
-        Err(anyhow!("the GPU thread dropped the request"))
+        Err(EventStream::dropped()).legacy()
     }
 
     /// Server-sent events, one HTTP chunk each, written straight to the connection and
     /// flushed one by one (the library's chunked writer would hold them until 8 KB are ready).
-    fn stream(&self, request: Request, events: mpsc::Receiver<Event>) -> Result<()> {
+    fn stream(&self, request: Request, events: EventStream) -> Result<()> {
         let mut out = request.into_writer();
         out.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\n\r\n")?;
         let (id, created) = (completion_id(), unix_time());
@@ -190,7 +193,7 @@ impl Api<'_> {
                     chunk(delta, Value::Null, None)
                 }
                 Event::Error(message) => format!("data: {}\n\ndata: [DONE]\n\n", error_body(&message)),
-                Event::End(summary) => chunk(json!({}), json!(finish_name(summary.finish)), Some(usage(&summary))) + "data: [DONE]\n\n",
+                Event::End(summary) => chunk(json!({}), json!(finish_name(summary.finish())), Some(usage(&summary))) + "data: [DONE]\n\n",
             };
             write!(out, "{:x}\r\n{text}\r\n", text.len()).context("the client left")?;
             out.flush()?;
@@ -220,17 +223,17 @@ fn finish_name(finish: Finish) -> &'static str {
 
 /// The token counts, and the times of the request in seconds (a field of this server).
 fn usage(summary: &Summary) -> Value {
-    let writing = summary.ended - summary.first_token;
+    let writing = summary.ended() - summary.first_token();
     json!({
-        "prompt_tokens": summary.prompt_tokens,
-        "completion_tokens": summary.completion_tokens,
-        "total_tokens": summary.prompt_tokens + summary.completion_tokens,
-        "prompt_tokens_details": { "cached_tokens": summary.reused_tokens },
+        "prompt_tokens": summary.prompt_tokens(),
+        "completion_tokens": summary.completion_tokens(),
+        "total_tokens": summary.prompt_tokens() + summary.completion_tokens(),
+        "prompt_tokens_details": { "cached_tokens": summary.reused_tokens() },
         "timings": {
-            "queued": summary.admitted,
-            "first_token": summary.first_token,
-            "total": summary.ended,
-            "tokens_per_second": if writing > 0.0 { (summary.completion_tokens.saturating_sub(1)) as f64 / writing } else { 0.0 },
+            "queued": summary.admitted(),
+            "first_token": summary.first_token(),
+            "total": summary.ended(),
+            "tokens_per_second": if writing > 0.0 { (summary.completion_tokens().saturating_sub(1)) as f64 / writing } else { 0.0 },
         },
     })
 }

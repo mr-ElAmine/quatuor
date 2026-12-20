@@ -144,3 +144,5 @@ impl DecoderSnapshot {
 }
 
 pub type Tokens = ArrayVec<u32, MAX_BLOCKS>;
+pub type ReadingLeaders<'a> = ArrayVec<(&'a [u32], usize, usize), MAX_BLOCKS>;
+pub type ReadingParts = ArrayVec<(usize, usize, usize), MAX_BLOCKS>;
