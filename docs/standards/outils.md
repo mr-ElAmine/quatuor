@@ -72,7 +72,8 @@ Le port d'adaptateur de chaque outil s'appelle `<Outil>InfrastructureInterface`,
 ### `mmap`
 
 - Les fichiers de modèle sont projetés en mémoire, jamais lus.
-- L'adaptateur ouvre le fichier lui-même, le projette, et donne `advise` et des plages d'octets (`MappedRegionInterface`).
+- L'adaptateur ouvre le fichier lui-même, le projette, et donne ses octets et `advise` (`MappedRegionInfrastructureInterface`).
+- Le service donne aux consommateurs les octets et `will_need` (`MappedRegionServiceInterface`).
 - Un conseil `madvise` en échec donne `MMAP_ADVICE_FAILED`.
 
 ### `gguf`

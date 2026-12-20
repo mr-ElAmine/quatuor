@@ -68,7 +68,7 @@ fn push_emits_whole_characters(#[case] bytes: &[u8], #[case] expected: &str) {
 | `ApiRouteInterface` | `MockApiRoute` : attentes exactes | `mockall::mock!` |
 | `HttpExchangeInterface` | `HttpExchangeMock` : statut, en-têtes et octets capturés | à la main |
 | `FileWriterServiceInterface` | `FileWriterMock` : lignes et vidages capturés, dans l'ordre | à la main |
-| `MappedRegionInterface` | `MappedRegionMock`, sur un `Vec<u8>` | à la main |
+| `MappedRegionInfrastructureInterface`, `MappedRegionServiceInterface` | `MappedRegionMock`, sur un `Vec<u8>`, garde chaque conseil reçu | à la main |
 
 - Un port de la zone C a un double `mockall::mock!`. `mockall` nomme le double `Mock<Nom>`.
 - Un double s'écrit à la main dans deux cas seulement :

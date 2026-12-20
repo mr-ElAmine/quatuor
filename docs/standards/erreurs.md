@@ -128,7 +128,7 @@ Les chemins partent de `src/`. `services/` et `usecases/` sont dans `application
 | `services/infrastructure/gpu/gpu_error_code.rs` | `GPU_THREADS_EXCEEDED`, `GPU_RECORD_FAILED` |
 | `infrastructure/mmap/mmap_error_code.rs` | `MMAP_OPEN_FAILED`, `MMAP_ADVICE_FAILED` |
 | `infrastructure/gguf/gguf_error_code.rs` | `GGUF_MAGIC_INVALID`, `GGUF_FORMAT_INVALID` |
-| `services/infrastructure/gguf/gguf_error_code.rs` | `GGUF_KEY_MISSING`, `GGUF_TENSOR_MISSING`, `GGUF_SHARD_INVALID` |
+| `services/infrastructure/gguf/gguf_error_code.rs` | `GGUF_SHARD_MISSING`, `GGUF_SHARD_INVALID`, `GGUF_KEY_MISSING` |
 | `infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_INVALID` |
 | `services/infrastructure/tensor_file/tensor_file_error_code.rs` | `TENSOR_FILE_TYPE_INVALID` |
 | `infrastructure/tokenizer/tokenizer_error_code.rs` | `TOKENIZER_VOCABULARY_INVALID`, `TOKENIZER_ENCODE_FAILED` |
