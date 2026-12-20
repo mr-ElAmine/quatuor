@@ -1,3 +1,4 @@
+mod blocks;
 pub mod target_buffers_types;
 pub mod target_error_code;
 pub mod target_loader_service;

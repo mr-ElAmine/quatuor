@@ -141,7 +141,7 @@ Les chemins partent de `src/`. `services/` et `usecases/` sont dans `application
 | `services/model/target_file/target_file_error_code.rs` | `TARGET_FILE_TENSOR_INVALID`, `TARGET_FILE_TENSOR_MISSING`, `TARGET_FILE_VOCABULARY_INVALID` |
 | `services/model/draft_file/draft_file_error_code.rs` | `DRAFT_FILE_CONFIG_INVALID`, `DRAFT_FILE_TENSOR_INVALID` |
 | `services/model/weights/weights_error_code.rs` | `WEIGHTS_TENSOR_MISSING`, `WEIGHTS_TYPE_UNSUPPORTED`, `WEIGHTS_SHAPE_INVALID` |
-| `services/model/target/target_error_code.rs` | `TARGET_WEIGHT_MISSING`, `TARGET_KERNEL_MISSING`, `TARGET_INDEXER_UNSUPPORTED`, `TARGET_CONTEXT_INVALID`, `TARGET_THREADS_EXCEEDED`, `TARGET_VECTOR_OFFSET_INVALID`, `TARGET_ROWS_INVALID`, `TARGET_SLOT_INVALID`, `TARGET_CONTEXT_EXCEEDED` |
+| `services/model/target/target_error_code.rs` | `TARGET_WEIGHT_MISSING`, `TARGET_KERNEL_MISSING`, `TARGET_INDEXER_UNSUPPORTED`, `TARGET_CONTEXT_INVALID`, `TARGET_THREADS_EXCEEDED`, `TARGET_VECTOR_OFFSET_INVALID`, `TARGET_PLE_FAILED`, `TARGET_ROWS_INVALID`, `TARGET_SLOT_INVALID`, `TARGET_CONTEXT_EXCEEDED` |
 | `services/model/draft/draft_error_code.rs` | `DRAFT_ROWS_INVALID` |
 | `services/model/reference/reference_error_code.rs` | `REFERENCE_INPUT_INVALID` |
 | `services/serving/queue/queue_error_code.rs` | `QUEUE_CLOSED`, `QUEUE_DROPPED` |
