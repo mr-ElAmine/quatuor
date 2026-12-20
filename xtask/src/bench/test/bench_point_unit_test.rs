@@ -67,7 +67,7 @@ fn the_limit_itself_passes() {
 #[test]
 fn a_ratio_within_one_percent_of_the_limit_is_close() {
     let close = |b: f64| BenchComparison::new(1, &points(1, &[100.0]), &points(1, &[b])).close();
-    assert_eq!([close(97.9), close(98.1), close(99.0), close(99.9), close(100.1)], [false, true, true, true, false]);
+    assert_eq!([close(97.9), close(98.0), close(99.0), close(100.0), close(100.1)], [false, true, true, true, false]);
 }
 
 #[test]

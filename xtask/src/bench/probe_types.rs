@@ -9,6 +9,9 @@ use crate::check::check_error_types::CheckError;
 pub struct Probe {
     startup_seconds: f64,
     prompt_tokens_per_second: f64,
+    prompt_gpu_seconds: f64,
+    prompt_input_seconds: f64,
+    prompt_encode_seconds: f64,
     encode_milliseconds: f64,
 }
 
@@ -30,7 +33,12 @@ impl Probe {
             number.or_fail(|| format!("invalid {name} in the run report: {value:?}"))
         };
         let prompt = format!("prompt: {} tokens in ", Self::TOKENS);
-        let seconds = duration("prompt duration", stderr.split_once(&prompt).and_then(|(_, s)| s.split_once(" s")).map(|(s, _)| s))?;
+        let line = stderr.split_once(&prompt).and_then(|(_, s)| s.lines().next()).or_fail(|| format!("missing {prompt}"))?;
+        let seconds = duration("prompt duration", line.split_once(" s").map(|(s, _)| s))?;
+        let prompt_part = |start: &str, end: &str| {
+            let value = line.split_once(start).and_then(|(_, tail)| tail.split_once(end)).and_then(|(s, _)| s.parse::<f64>().ok());
+            value.filter(|v| v.is_finite() && *v >= 0.0).or_fail(|| format!("missing prompt timing after {start:?} in {line:?}"))
+        };
         let encode = duration(
             "cycle encoding time",
             stderr
@@ -39,7 +47,14 @@ impl Probe {
                 .and_then(|(_, s)| s.split_once(", wait "))
                 .map(|(s, _)| s),
         )?;
-        Ok(Self { startup_seconds, prompt_tokens_per_second: Self::TOKENS as f64 / seconds, encode_milliseconds: encode })
+        Ok(Self {
+            startup_seconds,
+            prompt_tokens_per_second: Self::TOKENS as f64 / seconds,
+            prompt_gpu_seconds: prompt_part(" s (", " s on the GPU")?,
+            prompt_input_seconds: prompt_part(", inputs ", " s")?,
+            prompt_encode_seconds: prompt_part(", encoding ", " s)")?,
+            encode_milliseconds: encode,
+        })
     }
 
     pub fn compare(samples: &[Vec<Self>; 2]) -> Vec<ProbeComparison> {
@@ -61,7 +76,7 @@ impl Probe {
 
 impl ProbeComparison {
     pub fn close(&self) -> bool {
-        (self.ratio - self.limit).abs() <= BenchComparison::MARGIN
+        BenchComparison::near_limit(self.ratio, self.limit)
     }
     pub fn passes(&self) -> bool {
         self.pass

@@ -139,7 +139,11 @@ impl BenchComparison {
 
     /// Whether the ratio lies within `MARGIN` of `LIMIT`, so that one more run could change the verdict.
     pub fn close(&self) -> bool {
-        (self.ratio - Self::LIMIT).abs() <= Self::MARGIN
+        Self::near_limit(self.ratio, Self::LIMIT)
+    }
+
+    pub fn near_limit(ratio: f64, limit: f64) -> bool {
+        (limit - Self::MARGIN..=limit + Self::MARGIN).contains(&ratio)
     }
 
     /// One line of the table: the medians of both binaries, the ratio, the median of the pair ratios and the verdict.
