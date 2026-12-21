@@ -15,7 +15,7 @@ impl<A: GpuInfrastructureInterface> DraftModelService<'_, A> {
     pub(super) fn step(&self) -> DraftStep {
         DraftStep {
             layers: self.config.layers() as u32,
-            context: self.context as u32,
+            context: self.cache_rows as u32,
             window: self.config.window() as u32,
             eps: self.config.eps(),
             scale: 1.0 / (self.config.head() as f32).sqrt(),

@@ -1,1 +1,2 @@
 mod parity_live_command_unit_test;
+mod summary_command_unit_test;

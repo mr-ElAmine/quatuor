@@ -52,8 +52,12 @@ impl LogitsCommand {
     }
 
     pub fn sha256(bytes: &[u8]) -> String {
+        Self::hex(&Sha256::digest(bytes))
+    }
+
+    pub(super) fn hex(digest: &[u8]) -> String {
         const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        Sha256::digest(bytes).iter().flat_map(|byte| [DIGITS[usize::from(byte >> 4)], DIGITS[usize::from(byte & 15)]]).map(char::from).collect()
+        digest.iter().flat_map(|byte| [DIGITS[usize::from(byte >> 4)], DIGITS[usize::from(byte & 15)]]).map(char::from).collect()
     }
 
     pub fn run(&self) -> Result<(), CheckError> {

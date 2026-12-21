@@ -8,7 +8,7 @@ use crate::domain::serving::serving_types::Event;
 fn closing_the_inbox_stops_submissions() {
     let (jobs, inbox) = QueueService::open();
     drop(inbox);
-    let Err(error) = jobs.submit(vec![7], 0, 1, Instant::new(0.0)) else { panic!("a closed queue accepted a job") };
+    let Err(error) = jobs.submit(vec![7], 0, 1, Instant::new(0.0), None, None) else { panic!("a closed queue accepted a job") };
     assert_eq!(error.code(), QUEUE_CLOSED);
 }
 
@@ -16,7 +16,7 @@ fn closing_the_inbox_stops_submissions() {
 fn dropping_a_job_ends_its_stream_after_pending_events() {
     let (jobs, inbox) = QueueService::open();
     assert!(inbox.next_ready().is_none());
-    let mut stream = jobs.submit(vec![7], 0, 1, Instant::new(0.0)).unwrap();
+    let mut stream = jobs.submit(vec![7], 0, 1, Instant::new(0.0), None, None).unwrap();
     let job = inbox.next_blocking().unwrap();
     assert!(job.send(Event::Text(String::from("a"))));
     drop(job);

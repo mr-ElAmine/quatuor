@@ -14,10 +14,12 @@ pub struct DraftModelService<'a, A: GpuInfrastructureInterface> {
     /// The predecessor codebook of `file`, looked up once.
     pub(super) predecessor_codebook: &'a [u8],
     pub(super) context: usize,
+    /// Physical positions per slot and layer. `RoPE` and stream lengths stay absolute.
+    pub(super) cache_rows: usize,
     /// Positions of each slot's stream in the draft's KV cache.
     pub(super) filled: Vec<usize>,
     pub(super) mask_row: Vec<f32>,
-    /// `[slot][layer][position][256]`
+    /// `[slot][layer][position % cache_rows][256]`
     pub(super) keys: A::Buffer,
     pub(super) values: A::Buffer,
     pub(super) rope: A::Buffer,

@@ -556,6 +556,15 @@ struct Q8_0H {
     }
 };
 
+COLUMN_INLINE void store_fragment(device float *y, constant ColumnParams &p, uint r, uint n, float2 v) {
+    if (n < p.out_dim && r < p.rows) {
+        y[ulong(r) * p.out_stride + n] = v.x;
+        if (r + 1 < p.rows) {
+            y[ulong(r + 1) * p.out_stride + n] = v.y;
+        }
+    }
+}
+
 // column_frag with the weights decoded in half by F (one of the decoders above), the inputs
 // of each step taken in the decoders' order (the same for the weights and x, so the sums do
 // not change), the products summed in float.
@@ -594,10 +603,21 @@ kernel void column_frag_h(device const uint *codes [[buffer(0)]],
     for (uint b = sg; b < blocks; b += sgs) {
         device const uint *wq = codes + ulong(g * blocks + b) * F::WORDS * 32 + fm;
         for (ushort chunk = 0; chunk < F::CHUNKS; ++chunk) {
+            // The four lanes with the same fm share all four scale pairs.
+            // Their fn / 2 is encoded in lane bits 3 and 0 (tile_coord).
             half4 sc[4];
+            if (F::SUBS == 2) {
+                const uint2 own = as_type<uint2>(F::scales(wq + 4 * fn, chunk));
 #pragma unroll
-            for (int j = 0; j < 4; ++j) {
-                sc[j] = F::scales(wq + 8 * j, chunk);
+                for (ushort j = 0; j < 4; ++j) {
+                    const ushort source = (lane & 0x16) | ((j & 2) << 2) | (j & 1);
+                    sc[j] = as_type<half4>(simd_shuffle(own, source));
+                }
+            } else {
+#pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    sc[j] = F::scales(wq + 8 * j, chunk);
+                }
             }
 #pragma unroll
             for (ushort h = 0; h < 2; ++h) {
@@ -639,39 +659,26 @@ kernel void column_frag_h(device const uint *codes [[buffer(0)]],
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (sg != 0) {
-            return;
-        }
-#pragma unroll
-        for (int rb = 0; rb < RB; ++rb) {
-#pragma unroll
-            for (int j = 0; j < 4; ++j) {
-                float2 sum = 0.0f;
-                for (ushort other = 0; other < sgs; ++other) {
-                    sum += part[((other * RB + rb) * 4 + j) * 32 + lane];
-                }
-                c[rb][j] = sum;
+        // Each SIMD group owns disjoint tiles of the output. Add each tile's
+        // partial sums in their original order, then store it directly.
+        for (ushort tile = sg; tile < RB * 4; tile += sgs) {
+            float2 sum = 0.0f;
+            for (ushort other = 0; other < sgs; ++other) {
+                sum += part[(other * RB * 4 + tile) * 32 + lane];
             }
+            store_fragment(y, p, row0 + 8 * (tile / 4) + fn, g * 32 + 8 * (tile % 4) + fm, sum);
         }
+        return;
     }
 #pragma unroll
     for (int rb = 0; rb < RB; ++rb) {
-        const uint r = row0 + 8 * rb + fn;
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
-            const uint n = g * 32 + 8 * j + fm;
-            const float2 v = c[rb][j];
-            if (n < p.out_dim) {
-                if (r < p.rows) {
-                    y[ulong(r) * p.out_stride + n] = v.x;
-                }
-                if (r + 1 < p.rows) {
-                    y[ulong(r + 1) * p.out_stride + n] = v.y;
-                }
-            }
+            store_fragment(y, p, row0 + 8 * rb + fn, g * 32 + 8 * j + fm, c[rb][j]);
         }
     }
 }
+
 // The sink of column_stage's decoders: inputs k .. k + 7 of a step, scaled, go to the staged
 // column in the order of the matrix tiles (input l = 8 j + c of a step is input 4 c + j), so
 // inputs k + j and k + 4 + j land side by side at 8 j + k / 4.
@@ -872,7 +879,7 @@ struct Iq2XsC {
     };
     COLUMN_INLINE static void load(threadgroup Shared &t, ushort tid, ushort threads) {
         for (ushort i = tid; i < 512; i += threads) {
-            t.grid[i] = as_type<uint2>(iq2xs_grid[i]);
+            t.grid[i] = grid_bytes(iq2xs_grid[i]);
             if (i < 128) {
                 t.sign[i] = by_steps(ksigns_iq2xs_h[i]);
             }
@@ -881,7 +888,7 @@ struct Iq2XsC {
     COLUMN_INLINE static void entry(threadgroup Shared &t, device const uint *wq, ushort m, ushort ib32, ushort l, thread uint4 &w,
                                     thread half &scale) {
         const uint e = (wq[(2 * ib32 + l / 2) * 32] >> (16 * (l & 1))) & 0xFFFF;
-        w = byte_halves(as_type<ulong>(t.grid[e & 511])) ^ t.sign[e >> 9];
+        w = byte_halves(t.grid[e & 511]) ^ t.sign[e >> 9];
         const uint s = byte_of(wq[16 * 32], wq[17 * 32], ib32);
         scale = half(16.0f * float(as_type<half>(m)) * (0.5f + float(l < 2 ? s & 0xF : s >> 4)));
     }
@@ -895,14 +902,14 @@ struct Iq2SC {
     };
     COLUMN_INLINE static void load(threadgroup Shared &t, ushort tid, ushort threads) {
         for (ushort i = tid; i < 1024; i += threads) {
-            t.grid[i] = as_type<uint2>(iq2s_grid[i]);
+            t.grid[i] = grid_bytes(iq2s_grid[i]);
         }
     }
     COLUMN_INLINE static void entry(threadgroup Shared &t, device const uint *wq, ushort m, ushort ib32, ushort l, thread uint4 &w,
                                     thread half &scale) {
         const uint qh = byte_of(wq[16 * 32], wq[17 * 32], ib32), s = byte_of(wq[18 * 32], wq[19 * 32], ib32);
         const uint idx = ((wq[ib32 * 32] >> (8 * l)) & 0xFF) | ((qh << (8 - 2 * l)) & 0x300);
-        w = byte_halves(as_type<ulong>(t.grid[idx])) ^ sign_halves((wq[(8 + ib32) * 32] >> (8 * l)) & 0xFF);
+        w = byte_halves(t.grid[idx]) ^ sign_halves((wq[(8 + ib32) * 32] >> (8 * l)) & 0xFF);
         scale = half(16.0f * float(as_type<half>(m)) * (0.5f + float(l < 2 ? s & 0xF : s >> 4)));
     }
 };

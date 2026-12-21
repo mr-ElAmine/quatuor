@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::application::services::infrastructure::gpu::test::gpu_infrastructure_mock::GpuCall;
 use crate::application::services::infrastructure::gpu::test::gpu_service_fixture;
 use crate::application::services::infrastructure::parallel::test::parallel_mock::MockParallelService;
+use crate::application::services::model::target::target_buffers_types::PleSet;
 use crate::application::services::model::target::target_error_code::TARGET_CONTEXT_INVALID;
 use crate::application::services::model::target::target_error_code::TARGET_THREADS_EXCEEDED;
 use crate::application::services::model::target::target_error_code::TARGET_WEIGHT_MISSING;
@@ -18,12 +19,59 @@ use crate::application::services::model::target_file::test::target_file_manifest
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightHandle;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::decoding::decoding_constants::{ATT_SIMD_GROUPS, MAX_ROWS};
 use crate::domain::gpu::gpu_types::GpuLibrary;
 use crate::domain::interface::services::target_file_service_interface::TargetFileServiceInterface;
+use crate::domain::kernel::kernel_abi_types::ATT_CHUNKS;
 use crate::domain::model::model_types::TensorRef;
+
+#[test]
+fn compact_attention_has_room_for_every_launched_chunk() {
+    for heads in 1..=16 {
+        let bound = TargetLoaderService::attention_parts(heads);
+        for rows in 1..=MAX_ROWS {
+            let chunks = ATT_CHUNKS.min(ATT_SIMD_GROUPS.div_ceil(heads * rows));
+            assert!(rows * chunks <= bound);
+        }
+    }
+}
 
 /// The tensors that V1 loads from the target of the manifest: 595 matrices and 285 vectors.
 const LOADED: (usize, usize) = (595, 285);
+
+#[test]
+fn cached_ple_rows_keep_their_bits_across_hits_collisions_and_failed_reads() {
+    let mut cache = TargetLoaderService::ple_cache(2, 2, 3);
+    let mut out = [0.0; 6];
+    let mut reads = Vec::new();
+    let mut load = |ids: &[usize], dst: &mut [f32]| {
+        reads.push(ids[0]);
+        dst.copy_from_slice(&[f32::from_bits(ids[0] as u32), -0.0]);
+        Ok(())
+    };
+    cache.read(&[3, 4, 3], &mut out, &mut load).unwrap();
+    assert_eq!(out.map(f32::to_bits), [3, 1 << 31, 4, 1 << 31, 3, 1 << 31]);
+    assert_eq!(cache.missing(&[3, 4, 5]), [5]);
+    let error = || AppError::new(TARGET_WEIGHT_MISSING, "read failed");
+    let failure = cache.read(&[5], &mut out[..2], |_, dst| {
+        dst.fill(1.0);
+        Err(error())
+    });
+    assert_eq!(failure, Err(error()));
+    cache.read(&[3, 5, 4], &mut out, load).unwrap();
+    assert_eq!(out.map(f32::to_bits), [3, 1 << 31, 5, 1 << 31, 4, 1 << 31]);
+    assert_eq!(reads, [3, 4, 5]);
+    assert_eq!(cache.missing(&[3, 4, 5]), [0_usize; 0]);
+    for i in 2..=PleSet::WAYS {
+        cache
+            .read(&[3 + 2 * i], &mut out[..2], |_, dst| {
+                dst.fill(1.0);
+                Ok(())
+            })
+            .unwrap();
+    }
+    assert_eq!(cache.missing(&[3, 4, 5]), [3]);
+}
 
 /// V1's `kind(name)` (`src/engine/mod.rs`), which named the dispatches of a matrix: the name without its `.weight` and
 /// its `blk.{N}.`. The oracle of the parts of the tables.

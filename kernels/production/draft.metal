@@ -96,7 +96,8 @@ kernel void kv_store(device const float *kx [[buffer(0)]],
     const uint h = tg.y;
     device const float *k = kx + tg.x * D_KV + h * D_HEAD;
     device const float *v = vx + tg.x * D_KV + h * D_HEAD;
-    const ulong at = ((ulong(r.slot) * p.layers + p.layer) * p.context + r.pos) * D_KV + h * D_HEAD;
+    // Wrap the storage address only. The rotation still uses the absolute position.
+    const ulong at = ((ulong(r.slot) * p.layers + p.layer) * p.context + r.pos % p.context) * D_KV + h * D_HEAD;
     float4 e = float4(k[lane], k[lane + 32], k[lane + 64], k[lane + 96]);
     e *= rsqrt(simd_sum(dot(e, e)) / D_HEAD + p.eps) * float4(w[lane], w[lane + 32], w[lane + 64], w[lane + 96]);
     const float2 r0 = rope[r.pos * 64 + lane], r1 = rope[r.pos * 64 + lane + 32];
@@ -131,13 +132,18 @@ kernel void draft_attend(device const float *queries [[buffer(0)]],
     float4 acc = 0.0f;
     const ulong base = (ulong(r.slot) * p.layers + p.layer) * p.context * D_KV + kvh * D_HEAD;
     const uint lo = r.pos + 1 > p.window ? r.pos + 1 - p.window : 0;
+    uint row = lo % p.context;
     for (uint j = lo; j < anchor; ++j) {
-        const float4 k = reinterpret_cast<device const float4 *>(keys + base + ulong(j) * D_KV)[lane];
+        const ulong at = base + ulong(row) * D_KV;
+        const float4 k = reinterpret_cast<device const float4 *>(keys + at)[lane];
         const float s = simd_sum(dot(q, k)) * p.scale;
         const float next = max(m, s), fix = exp(m - next), e = exp(s - next);
         l = l * fix + e;
-        acc = acc * fix + e * reinterpret_cast<device const float4 *>(values + base + ulong(j) * D_KV)[lane];
+        acc = acc * fix + e * reinterpret_cast<device const float4 *>(values + at)[lane];
         m = next;
+        if (++row == p.context) {
+            row = 0;
+        }
     }
     for (uint u = r.first; u <= t; ++u) {
         const float4 k = reinterpret_cast<device const float4 *>(block_keys + u * D_KV + kvh * D_HEAD)[lane];

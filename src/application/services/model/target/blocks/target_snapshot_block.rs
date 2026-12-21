@@ -42,6 +42,12 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
             let row = self.config.attn().kv_heads() * self.config.attn().head();
             let positions = self.history[slot].len();
             let len = positions * row;
+            keys.reserve_exact(self.qsa_layers * len);
+            values.reserve_exact(self.qsa_layers * len);
+            if self.indexer {
+                index_keys.reserve_exact(self.qsa_layers * positions * IDX_DIM);
+                index_blocks.reserve_exact(self.qsa_layers * (positions / IDX_BLOCK) * IDX_DIM);
+            }
             for layer in 0..self.qsa_layers {
                 let at = (slot * self.qsa_layers + layer) * self.context * row;
                 keys.extend_from_slice(&gpu.read::<u16>(&self.state.keys, &settled)[at..at + len]);

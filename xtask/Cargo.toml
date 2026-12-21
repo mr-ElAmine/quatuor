@@ -13,11 +13,18 @@ workspace = true
 [dependencies]
 cargo_metadata = "=0.23.1"
 clap.workspace = true
+half = "=2.7.1"
+httparse = "=1.10.1"
 ignore = "=0.4.35"
 pulldown-cmark = { version = "=0.13.6", default-features = false }
+regex = "=1.13.2"
+rustix = { version = "=1.1.6", features = ["fs"] }
 serde.workspace = true
-serde-saphyr = { version = "=3.0.0", default-features = false, features = ["deserialize"] }
 serde_json.workspace = true
+serde-saphyr = { version = "=3.0.0", default-features = false, features = ["deserialize"] }
 sha2.workspace = true
+shlex = "=2.0.1"
 syn = { version = "=3.0.10", features = ["full", "visit", "parsing"] }
+tempfile = "=3.27.0"
 toml.workspace = true
+ureq = { version = "=3.6.0", default-features = false }

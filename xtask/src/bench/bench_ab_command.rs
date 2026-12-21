@@ -14,6 +14,7 @@ use crate::check::check_constants::BUILD_DIRECTORY;
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
 use crate::check::workspace_types::Workspace;
+use crate::http::load_command::LoadCommand;
 use crate::parity::local_models_types::LocalModels;
 use crate::parity::logits_command::LogitsCommand;
 use crate::parity::parity_live_command::ParityLiveCommand;
@@ -65,7 +66,7 @@ struct BenchAbRecord<'a> {
 
 impl BenchAbCommand {
     /// The pristine V1 binary.
-    const BINARY_A: &str = ".cache/v1-build/release/quatuor";
+    const BINARY_A: &str = ParityLiveCommand::REFERENCE_BINARY;
 
     /// The journals and results, under the build folder.
     const OUTPUT: &str = "bench-ab";
@@ -73,7 +74,7 @@ impl BenchAbCommand {
     const RESULTS: &str = "results.jsonl";
 
     /// Tokens each stream generates: at 64, one stream ran about 16 cycles and single runs varied by 8 %.
-    const TOKENS: &str = "256";
+    pub(super) const TOKENS: &str = "256";
 
     /// Hexadecimal digits of each binary's sha256 shown.
     const SHA_PREFIX: usize = 12;
@@ -89,7 +90,7 @@ impl BenchAbCommand {
     pub fn load(&self) -> Result<(), CheckError> {
         self.wait()?;
         let binary = if self.control { Self::BINARY_A } else { &self.candidate };
-        ParityLiveCommand::compare_binaries(&self.workspace, "tools/parity/http_parity.py", binary, &["--load"])
+        LoadCommand::paired(&self.workspace, binary)
     }
 
     pub fn run(&self) -> Result<(), CheckError> {

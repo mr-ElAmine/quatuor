@@ -14,6 +14,10 @@ pub struct LocalModels {
 impl LocalModels {
     const FILE: &str = "local.toml";
 
+    pub(super) fn new(target: String, draft: String) -> Self {
+        Self { target, draft }
+    }
+
     pub fn read(workspace: &Workspace) -> Result<Self, CheckError> {
         if !workspace.path(Self::FILE).is_file() {
             return Err(CheckError::new(format!(

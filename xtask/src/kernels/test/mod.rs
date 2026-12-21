@@ -1,1 +1,2 @@
 mod ir_module_unit_test;
+mod quant_tables_command_unit_test;

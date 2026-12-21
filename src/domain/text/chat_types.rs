@@ -31,11 +31,21 @@ pub struct Message {
     role: Role,
     content: String,
     reasoning: Option<String>,
+    calls: Vec<String>,
 }
 
 impl Message {
     pub fn new(role: Role, content: impl Into<String>) -> Self {
-        Self { role, content: content.into(), reasoning: None }
+        Self { role, content: content.into(), reasoning: None, calls: Vec::new() }
+    }
+
+    pub fn with_calls(mut self, calls: Vec<String>) -> Self {
+        self.calls = calls;
+        self
+    }
+
+    pub fn calls(&self) -> &[String] {
+        &self.calls
     }
 
     pub fn role(&self) -> Role {

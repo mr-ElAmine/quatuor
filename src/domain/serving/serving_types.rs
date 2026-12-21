@@ -1,5 +1,6 @@
 pub enum Event {
     Text(String),
+    Call(String),
     End(Summary),
     Error(String),
 }

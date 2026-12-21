@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::domain::kernel::kernel_abi_types::D_BLOCK;
 
 /// The tokens a draft proposes after an anchor, and its probability of each (its own
@@ -53,14 +55,43 @@ impl Proposal {
 /// The draft's side of a slot's state (`Draft::snapshot`).
 pub struct DraftSnapshot {
     filled: usize,
+    offset: usize,
+    first: usize,
+    second: usize,
     /// `[layer][position][kv heads × head]`, or empty.
     keys: Vec<f32>,
     values: Vec<f32>,
 }
 
 impl DraftSnapshot {
-    pub fn new(filled: usize) -> Self {
-        Self { filled, keys: Vec::default(), values: Vec::default() }
+    pub fn new(filled: usize, capacity: usize, context: usize, shared: bool) -> Self {
+        // A shared prefix needs every live row. In the original slot, row t only
+        // needs a backup if position t + capacity can overwrite it before context.
+        let start = filled.saturating_sub(capacity);
+        let end = if shared { filled } else { filled.min(context - capacity) };
+        let count = end.saturating_sub(start);
+        let at = start.checked_rem(capacity).unwrap_or_default();
+        let first = count.min(capacity - at);
+        Self { filled, offset: at, first, second: count - first, keys: Vec::default(), values: Vec::default() }
+    }
+
+    /// Physical slices in snapshot order, layer by layer, across at most one wrap.
+    pub fn parts(&self, slot: usize, layers: usize, capacity: usize, row: usize) -> impl Iterator<Item = Range<usize>> + use<> {
+        let spans = [(self.offset, self.first), (0, self.second)];
+        (0..layers).flat_map(move |layer| {
+            let base = (slot * layers + layer) * capacity;
+            spans.into_iter().filter(|&(_, len)| len > 0).map(move |(offset, len)| {
+                let at = (base + offset) * row;
+                at..at + len * row
+            })
+        })
+    }
+
+    /// Reserve only the fragments kept by this mark, once for all layers.
+    pub fn reserve_layers(&mut self, values_per_position: usize) {
+        let count = (self.first + self.second) * values_per_position;
+        self.keys.reserve_exact(count);
+        self.values.reserve_exact(count);
     }
 
     pub fn append_layer(&mut self, keys: &[f32], values: &[f32]) {

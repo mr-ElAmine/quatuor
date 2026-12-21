@@ -3,9 +3,9 @@ use crate::bench::bench_point_types::BenchPoint;
 use crate::bench::bench_point_types::BenchSide;
 
 /// A journal line of `bench --draft`, with V1's fields (only the read ones matter).
-fn line(streams: usize, tokens_per_second: f64) -> String {
+pub(super) fn line(streams: usize, tokens_per_second: f64) -> String {
     format!(
-        "{{\"unix_time\":1797650718,\"experiment\":\"bench-speculative\",\"result\":{{\"streams\":{streams},\"half_experts\":true,\"threshold\":0.7,\"total_tokens_per_second\":{tokens_per_second},\"stream_tokens_per_second\":1.0,\"verify_milliseconds\":10.5,\"verify_gpu_milliseconds\":9.5,\"verify_inputs_milliseconds\":0.5,\"commit_milliseconds\":1.0}}}}"
+        "{{\"unix_time\":1797650718,\"experiment\":\"bench-speculative\",\"result\":{{\"streams\":{streams},\"half_experts\":true,\"threshold\":0.7,\"cycles\":50,\"tokens_per_stream\":256,\"tokens_per_stream_cycle\":3.5,\"rows_per_stream_cycle\":4.0,\"total_tokens_per_second\":{tokens_per_second},\"stream_tokens_per_second\":1.0,\"verify_milliseconds\":10.5,\"verify_gpu_milliseconds\":9.5,\"verify_inputs_milliseconds\":0.5,\"commit_milliseconds\":1.0}}}}"
     )
 }
 

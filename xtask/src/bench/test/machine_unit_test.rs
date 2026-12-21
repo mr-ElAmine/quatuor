@@ -1,5 +1,8 @@
-use crate::bench::machine_types::Machine;
-use crate::bench::machine_types::MachineState;
+use std::process::Command;
+
+use crate::bench::machine_types::{Machine, MachineState};
+use crate::check::check_error_types::CheckError;
+use crate::check::workspace_types::Workspace;
 
 #[test]
 fn the_load_is_the_first_number_that_sysctl_prints() {
@@ -33,4 +36,25 @@ fn the_release_binary_and_the_test_binaries_are_gpu_processes() {
 fn other_names_are_not_gpu_processes() {
     let names = ["quatuor-", "quatuor-xtask", "quatuor-0123ABCD", "quatuorx", "xquatuor", "quatuor 1", "rustc"];
     assert_eq!(names.map(Machine::is_gpu_process), [false; 7]);
+}
+
+#[test]
+fn the_guard_accepts_warnings_but_refuses_critical_or_unknown_pressure_and_low_space() {
+    let check = Machine::check_resources;
+    let limit = 9_000_000_000;
+    assert_eq!(check("1\n", limit).unwrap(), 1);
+    assert_eq!(check("2", limit).unwrap(), 2);
+    for value in ["4", "0", "unknown", ""] {
+        assert!(check(value, limit).is_err());
+    }
+    assert!(check("1", limit - 1).is_err());
+}
+
+#[test]
+fn the_guard_reaps_its_own_child_on_failure() {
+    let workspace = Workspace::locate().unwrap();
+    let mut command = Command::new("/bin/sleep");
+    command.arg("60");
+    let error = Machine::new(&workspace).supervise(&mut command, || Err(CheckError::new(String::from("stop test child")))).unwrap_err();
+    assert_eq!(error.to_string(), "stop test child");
 }

@@ -26,10 +26,9 @@ Voir [Cargo.toml](../../Cargo.toml).
 | `kernels/` | Les sources Metal : `include/`, `production/`, `lab/` ([noyaux.md](noyaux.md)) |
 | `lint/ast-grep/` | Les règles ast-grep (`rules/`), leurs fixtures (`rule-tests/`) et les motifs partagés (`utils/`) |
 | `tests/` | Des données suivies seulement, sans code Rust : les enregistrements de V1, les manifestes, les listes et les limites des noyaux ([tests.md](tests.md)) |
-| `tools/` | Les scripts Python, dont `tools/parity/` pour les enregistrements |
 | `docs/` | La documentation en français : `experiences.md`, `validation-v0.1.5.md`, `recherche/` et `standards/` |
 | `mesures/journal.jsonl` | Le journal des mesures, une ligne JSON par mesure |
-| `xtask/` | Les commandes de projet : `check`, `live`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests` |
+| `xtask/` | Le serveur surveillé (`serve`), la mesure à chaud (`bench`), les clients HTTP, les générateurs et les commandes de projet, dont `check`, `live`, les commandes de parité, `kernels-ir`, `bench-ab`, `manifests` |
 
 - `tests/` ne contient aucun fichier `.rs`. Raison : dans un crate binaire, une cible de `tests/` peut seulement lancer le binaire. Chaque test qui touche le code interne vit dans `src/**/test/`.
 - `local.toml`, à la racine, donne les chemins des modèles aux tests live (`target = "…"`, `draft = "…"`). git l'ignore. Un test live lancé sans ce fichier échoue et nomme le fichier.
@@ -65,7 +64,7 @@ Voir [Cargo.toml](../../Cargo.toml).
 Depuis la racine, installez les quatre outils de [xtask/tools.toml](../../xtask/tools.toml) avant le premier `make check`. Le contrôle `toolchain` vérifie leurs versions dans `.cache/tools/bin/`.
 
 ```sh
-. tools/env.sh
+export CARGO_HOME="$PWD/.cache/cargo"
 cargo install --locked --root .cache/tools --target-dir .cache/tools-build \
   ast-grep@0.51.4 cargo-deny@0.22.3 cargo-shear@1.14.1 jscpd@5.4.4
 ```
@@ -81,7 +80,7 @@ Les tests de `make check` lisent les données suivies dans `tests/`. Les étapes
 `make kernels-ir` utilise les sources de V1. `make cli-parity`, `make http-parity` et `make bench-ab` utilisent son binaire. Sur un nouveau clone, extrayez le commit de référence dans un dossier vide puis compilez-le.
 
 ```sh
-. tools/env.sh
+export CARGO_HOME="$PWD/.cache/cargo"
 mkdir -p .cache
 mkdir .cache/v1-src
 git archive "$(cat tests/recordings/v1/REVISION)" | tar -xf - -C .cache/v1-src
@@ -91,17 +90,17 @@ cargo build --release --locked --manifest-path .cache/v1-src/Cargo.toml \
 
 ### Traces complètes
 
-`make parity-live` compare les appels GPU aux traces de `.cache/recordings/v1/`. Si elles manquent, créez une seconde copie de V1 et appliquez-lui [l’enregistreur](../../tools/parity/recorder.patch). Le binaire de mesure reste intact. Remplacez les deux chemins de modèles par les dossiers de `local.toml` et réservez le GPU pendant l’enregistrement.
+`make parity-live` compare les appels GPU aux traces de `.cache/recordings/v1/`. Si elles manquent, créez une seconde copie de V1 et appliquez-lui [l’enregistreur](../../tests/recordings/v1/recorder.patch). Le binaire de mesure reste intact. Remplacez les deux chemins de modèles par les dossiers de `local.toml` et réservez le GPU pendant l’enregistrement.
 
 ```sh
-. tools/env.sh
+export CARGO_HOME="$PWD/.cache/cargo"
 mkdir -p .cache/recordings
 mkdir .cache/v1-trace
 git archive "$(cat tests/recordings/v1/REVISION)" | tar -xf - -C .cache/v1-trace
-git apply --directory=.cache/v1-trace tools/parity/recorder.patch
+git apply --directory=.cache/v1-trace tests/recordings/v1/recorder.patch
 cargo build --release --locked --manifest-path .cache/v1-trace/Cargo.toml \
   --target-dir .cache/v1-trace-build
-python3 -I tools/parity/record.py --binary .cache/v1-trace-build/release/quatuor \
+cargo xtask record --binary .cache/v1-trace-build/release/quatuor \
   --target "/chemin/vers/gguf" --draft "/chemin/vers/dflash2" \
   --out .cache/recordings/v1 --logs build/recordings-v1 --check-stdout
 ```
@@ -124,13 +123,18 @@ Les crates de l'application et leurs propriétaires sont dans [outils.md](outils
 
 Dépendances de test du crate `quatuor` : `mockall`, `rstest`, `tempfile`, `allocation-counter`, `sha2`, `toml` ([tests.md](tests.md)).
 
-Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata`, `syn`, `ignore`, `sha2`, `pulldown-cmark`, `serde-saphyr`. `serde-saphyr` lit les règles ast-grep en YAML pour le contrôle `rule-scopes` : c'est le lecteur YAML d'ast-grep lui-même.
+Dépendances de `xtask` : `rustix`, `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata`, `syn`, `ignore`, `sha2`, `pulldown-cmark`, `serde-saphyr`, `half`, `httparse`, `regex`, `shlex`, `tempfile` et `ureq`. `serde-saphyr` lit les règles ast-grep en YAML pour le contrôle `rule-scopes` : c'est le lecteur YAML d'ast-grep lui-même.
 
 ## Les cibles du `Makefile`
 
 | Cible | Fait |
 | --- | --- |
 | `make build`, `make release` | Compile en profil dev ou release |
+| `make serve` | Lance le serveur de `local.toml` sous surveillance avec 16 places, 5 120 positions et le port 8088 |
+| `make bench` | Mesure six passages après chauffe à 16 flux avec la sonde GPU et les écritures de swap |
+| `make load` | Mesure les deux vagues de seize agents identifiés. |
+| `make client` | Envoie une charge configurable au serveur déjà lancé. `ARGS=--help` affiche les options. |
+| `make test-tools` | Teste le contrat HTTP et les appels de fonctions au format OpenAI en JSON et en streaming |
 | `make check` | `cargo xtask check` : toutes les étapes ci-dessous |
 | `make test` | `cargo test --workspace --release` |
 | `make fmt` | Formate le Rust (`cargo fmt`), puis les sources Metal (`xcrun clang-format -i`) |
@@ -143,6 +147,8 @@ Dépendances de `xtask` : `clap`, `serde`, `serde_json`, `toml`, `cargo_metadata
 | `make kernels-ir` | G7 : l'IR de chaque noyau comparé à V1 |
 | `make bench-ab` | G6 en A/B contre V1 et charge de 16 clients avec `ARGS=--load` |
 | `make audit` | `cargo deny --workspace check advisories` (réseau requis) |
+
+`make serve` et `make bench` utilisent `xtask` et le binaire de `make release`. Le [contrôle de la machine](../../xtask/src/bench/machine_types.rs) lit la pression mémoire avec `sysctl` et la place disponible avec `rustix`. Il attend trois relevés normaux consécutifs avant chargement et surveille le processus pendant son exécution. Les clients de test HTTP de `make load` et `make test-tools` utilisent le même contrôle directement. Voir le [protocole](../mesures-s22-s23.md#reproduire-les-essais).
 
 Voir [Makefile](../../Makefile). Les gates sont dans [tests.md](tests.md).
 
@@ -170,9 +176,9 @@ Le journal conserve aussi les temps du GPU, des entrées et de l’encodage du p
 
 ### Charge à seize clients
 
-`make bench-ab ARGS=--load` démarre chaque serveur avec 16 slots et 5 120 positions. Pour chacun des trois essais par binaire, `tools/load_test.py` commence par huit clients puis en lance seize avec un maximum de 300 jetons par réponse. Le serveur garde le préfixe commun. L’ordre des binaires alterne entre les paires.
+`make bench-ab ARGS=--load` démarre chaque serveur avec 16 slots et 5 120 positions. Pour chacun des trois essais par binaire, `cargo xtask client` commence par huit clients puis en lance seize avec un maximum de 300 jetons par réponse. Le serveur garde le préfixe commun. L’ordre des binaires alterne entre les paires.
 
-Les sauvegardes des seize fichiers utilisés dans E43 ne figurent pas dans le commit de référence. `tools/parity/http_parity.py` extrait donc de ce commit une note commune et seize sources identiques pour les deux binaires. Les options de taille de `load_test.py` valent 7 800 et 4 900. Le script lit des caractères avec le lecteur de texte Python. Les fichiers, les mesures et la synthèse restent dans `build/bench-ab/load-*/`. Le contrôle compare la médiane à V1 sur ces mêmes textes et au budget de 71,57 s augmenté de 3 %. Cette comparaison ne reproduit pas à l’identique les entrées historiques d’E43.
+Les sauvegardes des seize fichiers utilisés dans E43 ne figurent pas dans le commit de référence. Le [banc HTTP](../../xtask/src/http/load_command.rs) extrait donc de ce commit une note commune et seize sources identiques pour les deux binaires. Le client Rust lit 7 800 caractères de la note et 4 900 de chaque source après normalisation des fins de ligne. Les fichiers, les mesures et la synthèse restent dans `build/bench-ab/load-*/`. Le contrôle compare la médiane à V1 sur ces mêmes textes et au budget de 71,57 s augmenté de 3 %. Cette comparaison ne reproduit pas à l’identique les entrées historiques d’E43.
 
 `make kernels-ir` lance `cargo xtask kernels-ir` sans GPU ([noyaux.md](noyaux.md)). `cargo xtask kernels-ir --kernels <dossier>` vérifie une copie du dossier `kernels/`.
 

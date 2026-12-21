@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::domain::serving::serving_types::Summary;
+use crate::entrypoints::api::routes::chat::chat_completion::validation::chat_completion_tools_schema::ToolCallSchema;
 use crate::entrypoints::api::routes::chat::chat_completion::validation::chat_completion_usage_schema::ChatCompletionUsageSchema;
 
 #[derive(Serialize)]
@@ -27,12 +28,24 @@ struct Delta<'a> {
     content: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     role: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_calls: Option<[&'a ToolCallSchema; 1]>,
 }
 
 impl<'a> ChatCompletionChunkSchema<'a> {
     pub fn new(model: &'a str, id: &'a str, created: u64, content: Option<&'a str>, first: bool, summary: Option<&Summary>) -> Self {
-        let delta = Delta { content, role: first.then_some("assistant") };
+        let delta = Delta { content, role: first.then_some("assistant"), tool_calls: None };
         let choice = ChunkChoice { delta, finish_reason: summary.map(ChatCompletionUsageSchema::reason), index: 0 };
         Self { choices: [choice], created, id, model, object: "chat.completion.chunk", usage: summary.map(ChatCompletionUsageSchema::new) }
+    }
+
+    pub fn call(mut self, call: &'a ToolCallSchema) -> Self {
+        self.choices[0].delta.tool_calls = Some([call]);
+        self
+    }
+
+    pub fn finish_calls(mut self) -> Self {
+        self.choices[0].finish_reason = Some("tool_calls");
+        self
     }
 }

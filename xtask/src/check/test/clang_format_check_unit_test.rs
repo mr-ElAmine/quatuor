@@ -11,7 +11,7 @@ fn the_metal_sources_and_headers_of_kernels_are_checked() {
         "kernels/lab/lab.metal",
         "kernels/production/model.metal",
         "src/domain/kernel/kernel_abi_types.rs",
-        "tools/gen_quant_tables.py",
+        "xtask/src/kernels/quant_tables_command.rs",
         "tests/fixture.h",
     ]
     .into_iter()

@@ -123,10 +123,10 @@ Le rejeu tourne dans `make check` depuis S9. Les 7 tests prennent 0,27 s ensembl
 | --- | --- |
 | `REVISION` | Le commit historique utilisé pour les sources Metal, le corpus de charge et les outils de comparaison. Il reste accessible sans tag. |
 | `<a..g>.tokens.jsonl` | Les lignes `cycle`, `cycle_end` et `accept` de chaque enregistrement de V1, dans l'ordre |
-| `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle deux hachages : `sha256_gpu` sur les lignes GPU du segment, `sha256` sur toutes ses lignes dans l'ordre. `python3 -I tools/parity/summarize.py .cache/recordings/v1 --trimmed --out tests/recordings/v1/summary.trimmed.json` l'écrit. |
+| `summary.trimmed.json` | Par scénario : la commande, les comptes, et par cycle deux hachages : `sha256_gpu` sur les lignes GPU du segment, `sha256` sur toutes ses lignes dans l'ordre. `cargo xtask summarize .cache/recordings/v1 --trimmed --out tests/recordings/v1/summary.trimmed.json` l'écrit. |
 | `prompts.json` | Les ids de prompt de chaque scénario et les ids spéciaux ; pour g, les corps de requête dans l'ordre de V1 |
 | `answers/<a..f>.stdout`, `answers/g/*.json` | Les sorties de V1 pour les mêmes exécutions |
-| `weight-binds.json` | Pour chaque arène de poids, nommée par sa longueur en octets, les décalages distincts que les dispatches de V1 y lient. `python3 -I tools/parity/weight_binds.py .cache/recordings/v1 tests/recordings/v1/weight-binds.json` l'écrit. Il ne nomme aucun tenseur : la référence ne vient pas du code qu'elle vérifie. |
+| `weight-binds.json` | Pour chaque arène de poids, nommée par sa longueur en octets, les décalages distincts que les dispatches de V1 y lient. `cargo xtask weight-binds .cache/recordings/v1 tests/recordings/v1/weight-binds.json` l'écrit. Il ne nomme aucun tenseur : la référence ne vient pas du code qu'elle vérifie. |
 | `coverage.txt` | Les noyaux de production qu'aucun scénario ne lance |
 | `trace-samples.jsonl` | Une ligne de V1 par type d'événement, copiée de `.cache/recordings/v1/` : le test d'octets des types de trace |
 
@@ -137,7 +137,7 @@ Le rejeu tourne dans `make check` depuis S9. Les 7 tests prennent 0,27 s ensembl
 - Aucun poids, aucun chemin de la machine.
 - Les générateurs sont les tests `#[ignore]` `generate_target_manifest` et `generate_draft_manifest` de `src/configuration/container/test/app_container_live_test.rs`. Chacun écrit son fichier, puis compare le mock relu au vrai service. `make live` les saute (`--skip generate_`) et lance `the_committed_manifests_describe_the_models`, qui fait la même comparaison sans écrire.
 
-Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. Seuls la gate live G2 et `tools/parity/weight_binds.py` les lisent.
+Les enregistrements complets restent dans `.cache/recordings/v1/`, en local. G2 les compare aux nouvelles traces. `cargo xtask summarize` et `cargo xtask weight-binds` en extraient les références.
 
 ### Le mécanisme
 
@@ -249,7 +249,7 @@ Une gate est une condition de passage mesurable. Un changement passe les gates d
 | G5 | Les transcriptions HTTP brutes sont égales après masquage de `Date`, `created`, `id` et `timings` |
 | G6 | `bench` en A/B sur le M2 Pro, V1 et le dépôt en paires d'ordre alterné (AB, puis BA), après une exécution de chauffe par binaire, 6 exécutions chacun (10 quand les 6 premières sont à 1 % de la limite). Médiane du débit à 1, 4, 8 et 16 flux ≥ 0,99 × V1 ; lecture du prompt ≥ 0,99 × V1 ; temps d'encodage par cycle ≤ médiane de V1 + 2 % ; démarrage ≤ 1,03 × V1 |
 | G7 | L'IR de chaque noyau de production égale celui de V1 ; les noyaux de chaque bibliothèque égalent sa liste de `tests/metal/` |
-| G8 | Le test de charge à 16 clients simultanés (`tools/load_test.py`) ≤ 71,57 s × 1,03, médiane de 3 |
+| G8 | Le test de charge à 16 clients simultanés (`cargo xtask client`) ≤ 71,57 s × 1,03, médiane de 3 |
 | G9 | Zéro allocation sur 10 étapes de spéculation à chaud |
 
 - Un commit Metal passe G7.

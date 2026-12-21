@@ -152,7 +152,10 @@ impl<'a> DraftLoaderService<'a> {
         target_file.embedding_row(config.mask(), &mut mask_row)?;
         // A proposal runs up to VERIFY_ROWS rows; an ingest up to MAX_ROWS.
         let (r, v, e, kv) = (MAX_ROWS, VERIFY_ROWS, config.embd(), config.kv_heads() * config.head());
-        let cache = slots * config.layers() * context * kv;
+        // Share the saving across concurrent streams. Keep single-stream storage linear.
+        // A whole ingest must fit without two threads storing into the same row.
+        let cache_rows = if slots > 1 { context.min(config.window().max(MAX_ROWS)) } else { context };
+        let cache = slots * config.layers() * cache_rows * kv;
         Ok(DraftModelService {
             scratch: DraftScratch { rows: Vec::with_capacity(MAX_ROWS), proposals: Vec::with_capacity(VERIFY_ROWS / D_BLOCK) },
             head_ids,
@@ -189,6 +192,7 @@ impl<'a> DraftLoaderService<'a> {
             filled: vec![0; slots],
             mask_row,
             context,
+            cache_rows,
             weights,
             predecessor_codebook,
             config,

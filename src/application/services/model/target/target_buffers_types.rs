@@ -1,3 +1,4 @@
+use crate::domain::app_error::app_error_types::AppError;
 use crate::domain::interface::infrastructure::gpu_infrastructure_interface::GpuInfrastructureInterface;
 use crate::domain::kernel::kernel_abi_types::Group;
 use crate::domain::kernel::kernel_abi_types::Row;
@@ -99,6 +100,7 @@ pub struct TargetActivations<A: GpuInfrastructureInterface> {
 
 /// The host buffers of a cycle and of a prefetch, reserved at load and refilled in place: nothing in a cycle allocates.
 pub struct TargetScratch {
+    pub(super) ple_cache: PleRowCache,
     /// The length of each slot's history before the cycle.
     pub(super) lengths: Vec<usize>,
     /// The groups of the cycle's rows, one per slot; then those of the commit.
@@ -115,4 +117,53 @@ pub struct TargetScratch {
     pub(super) ple_rows: Vec<usize>,
     /// The PLE table rows of one position that `prefetch` asks for.
     pub(super) table_rows: Vec<usize>,
+}
+
+/// A set has a small ring of full tags. Only successful misses advance the ring.
+#[derive(Clone, Default)]
+pub struct PleSet {
+    tags: [Option<usize>; Self::WAYS],
+    next: usize,
+}
+
+impl PleSet {
+    pub(super) const WAYS: usize = 8;
+}
+
+/// A bounded cache of the exact f32 rows returned by the model file.
+/// A tag belongs to this model and becomes valid only after the whole read succeeds.
+pub struct PleRowCache {
+    sets: Vec<PleSet>,
+    values: Vec<f32>,
+    missing: Vec<usize>,
+    width: usize,
+}
+
+impl PleRowCache {
+    pub(super) fn new(sets: Vec<PleSet>, values: Vec<f32>, missing: Vec<usize>, width: usize) -> Self {
+        Self { sets, values, missing, width }
+    }
+
+    pub(super) fn missing(&mut self, rows: &[usize]) -> &[usize] {
+        self.missing.clear();
+        self.missing.extend(rows.iter().copied().filter(|&r| !self.sets[r % self.sets.len()].tags.contains(&Some(r))));
+        &self.missing
+    }
+
+    pub(super) fn read(&mut self, rows: &[usize], out: &mut [f32], mut load: impl FnMut(&[usize], &mut [f32]) -> Result<(), AppError>) -> Result<(), AppError> {
+        for (&row, dst) in rows.iter().zip(out.chunks_exact_mut(self.width)) {
+            let group = row % self.sets.len();
+            let set = &mut self.sets[group];
+            let start = group * PleSet::WAYS;
+            if let Some(hit) = set.tags.iter().position(|&tag| tag == Some(row)) {
+                dst.copy_from_slice(&self.values[(start + hit) * self.width..][..self.width]);
+            } else {
+                load(&[row], dst)?;
+                self.values[(start + set.next) * self.width..][..self.width].copy_from_slice(dst);
+                set.tags[set.next] = Some(row);
+                set.next = (set.next + 1) % PleSet::WAYS;
+            }
+        }
+        Ok(())
+    }
 }

@@ -217,6 +217,10 @@ Dans `application/services/model/draft/`, `DraftLoaderService` charge les arène
 
 `DraftModelService` réserve les lignes et les propositions au chargement. Les blocs `ingest`, `propose` et `layer` partagent les envois du bloc `dispatch`. Le bloc `snapshot` sauvegarde et restaure le cache d’un flux à la demande du serveur.
 
+Avec plusieurs places, le [cache circulaire du brouillon](../mesures-s21.md#mémoire-du-moteur) garde au moins sa fenêtre d'attention et un lot de lecture, dans la limite du contexte. Les rotations utilisent les positions absolues. La sauvegarde d'un préfixe partagé conserve chaque ligne encore visible. Pour reprendre le même emplacement, `DraftSnapshot` copie seulement les lignes qui risquent d'être remplacées.
+
+La cible garde toutes les positions du contexte. `PleRowCache` mémorise les lignes PLE lues dans les fichiers du modèle. La mémoire des lignes et de leurs indices est réservée au chargement. La [mesure de S20](../mesures-s20.md#ce-qui-change) décrit la capacité et la politique de remplacement.
+
 ## Le cycle et le commit
 
 - Un cycle est un command buffer sur la file principale. Il se découpe avant les couches 1, 4, 10 et 20 : `SEND_BEFORE_LAYERS: [usize; 4] = [1, 4, 10, 20]`. Raison : ce découpage vaut +12 à +19 % à 1 flux.

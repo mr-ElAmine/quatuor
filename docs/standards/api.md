@@ -1,18 +1,18 @@
 # API HTTP
 
-Ce standard décrit le contrat HTTP gardé de V1, les routes, les schémas et l'identité des octets.
+Ce standard décrit les routes HTTP, la compatibilité avec V1 et les appels de fonctions.
 
 ## Le contrat
 
-- L'API garde exactement la forme OpenAI Chat Completions de V1 : les mêmes champs, les mêmes morceaux SSE, les mêmes erreurs et les mêmes valeurs par défaut.
-- Chaque réponse garde les octets de V1. La gate G5 compare les transcriptions HTTP brutes avec V1 ([tests.md](tests.md)).
+- Le contrat sans outils conserve les champs, les morceaux SSE, les erreurs et les valeurs par défaut de V1. La gate G5 compare les transcriptions HTTP brutes avec V1 ([tests.md](tests.md)).
+- Les requêtes avec outils suivent le [contrat des appels de fonctions](../mesures-s22-s23.md#portée-du-contrat). Le [test des appels de fonctions](../../xtask/src/http/tools_command.rs) contrôle la boucle complète sur le serveur local.
 - Le serveur écoute seulement sur `127.0.0.1`.
 - Un changement du contrat est une décision de V2, avec son propre contrat.
 
 ## La bibliothèque
 
 - Le serveur reste `tiny_http` 0.12.0, derrière l'outil `server` ([outils.md](outils.md)).
-- Ni `axum`, ni `tokio`, ni le crate `http`. Raison : ils changent un comportement que le contrat fixe. Par exemple, `PathAndQuery` du crate `http` coupe au `#` et refuse certains octets de requête. Ils ajoutent aussi un runtime asynchrone dont le programme n'a pas besoin.
+- Le serveur n’utilise ni `axum`, ni `tokio`, ni le crate `http`. Le client de test `ureq` et ses dépendances restent dans `xtask`. Raison : ils changent un comportement que le contrat fixe. Par exemple, `PathAndQuery` du crate `http` coupe au `#` et refuse certains octets de requête. Ils ajoutent aussi un runtime asynchrone dont le programme n'a pas besoin.
 - L'adaptateur garde les constructions de V1, pour que les octets restent ceux de V1 :
   - `respond_text` utilise `Response::from_string`, qui pose `Content-Type: text/plain; charset=UTF-8` ;
   - `respond_json(status, body)` utilise `Response::from_data(body)` avec le statut et `Content-Type: application/json` ;
@@ -83,21 +83,25 @@ pub trait ApiRouteInterface: Send + Sync {
 
 ### Le schéma de requête
 
-`chat_completion_request_schema.rs` reprend V1 champ pour champ :
+`chat_completion_request_schema.rs` accepte les champs de V1 et les extensions suivantes.
 
 - `messages` : une liste de `{ role: String, content }` ;
 - `content` : un texte, ou une liste de parties `{ text }` (texte vide par défaut). Les parties se joignent sans séparateur ;
 - `stream: bool`, faux par défaut ;
 - `max_tokens` et `max_completion_tokens`, optionnels ;
-- `reasoning_effort`, optionnel.
+- `reasoning_effort`, optionnel ;
+- `user`, chaîne facultative pour stabiliser l'ordre d'admission des requêtes simultanées. Elle reste hors du prompt ;
+- `tools`, `tool_choice` et `parallel_tool_calls`, décrits dans [le schéma des outils](../../src/entrypoints/api/routes/chat/chat_completion/validation/chat_completion_tools_schema.rs).
 
 Les champs inconnus sont ignorés, comme V1 : aucun `deny_unknown_fields`.
 
-### La traduction, dans l'ordre de V1
+Le message `assistant` qui porte des `tool_calls` peut omettre `content` ou fournir `null`. Chaque appel attend un résultat `tool` adjacent à ce tour. Les identifiants `tool_call_id` permettent de réordonner les résultats avant la tokenisation. Les messages `tool` historiques sans identifiant restent acceptés dans les conversations de V1.
+
+### La traduction
 
 1. **Rôles.** `system` et `developer` donnent System. `user`, `assistant` et `tool` donnent eux-mêmes. Un autre rôle échoue : `unknown role {other:?}`.
 2. **Effort.** Aucune valeur donne le défaut du serveur. `none`, `off` et `minimal` donnent Off. `low` donne Low. `medium` et `high` donnent High. `xhigh` donne XHigh. Une autre valeur échoue : `unknown reasoning_effort {other:?}`.
-3. **Prompt.** `ChatTemplateService` construit le prompt et la tête.
+3. **Prompt.** `ChatTemplateService` construit le prompt et sa tête en une seule passe. La tête contient le catalogue de fonctions actif, même sans autre message système.
 4. **Budget.** `max_tokens = max_completion_tokens.or(max_tokens).unwrap_or(default).max(1)`.
 5. **Événements.** La file de jobs crée l'`EventStream` de la requête.
 
@@ -110,6 +114,7 @@ Les champs inconnus sont ignorés, comme V1 : aucun `deny_unknown_fields`.
 ### La réponse JSON
 
 - Les morceaux `Event::Text` se concatènent.
+- Chaque `Event::Call` complet est décodé en fonction et arguments. La réponse comporte alors `message.tool_calls`. Les arguments sont une chaîne JSON, le contenu sans texte vaut `null` et le motif d'arrêt normal vaut `tool_calls`.
 - `Event::Error(message)` répond 400 avec l'enveloppe.
 - `Event::End(summary)` répond 200 avec `ChatCompletionResponseSchema` :
   - `choices: [{finish_reason, index: 0, message: {content, role: "assistant"}}]` ;
@@ -124,9 +129,9 @@ Les champs inconnus sont ignorés, comme V1 : aucun `deny_unknown_fields`.
 - `stream_start` écrit l'en-tête brut : `HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\n\r\n`.
 - Une requête a un seul `id` et un seul `created`.
 - Chaque événement devient un morceau HTTP : `{len:x}\r\n{text}\r\n`, vidé aussitôt. Un échec d'écriture porte le contexte `the client left`.
-  - Le premier `Text` donne `data: {chunk}\n\n`, avec le delta `{"content":piece,"role":"assistant"}`. Les suivants donnent `{"content":piece}`. `finish_reason` vaut `null`, et le morceau n'a pas de clé `usage`.
+  - Le premier delta porte `role: "assistant"`. Un événement `Text` ajoute `content`. Un événement `Call` ajoute `tool_calls` avec l'index de l'appel, son identifiant, son type et sa fonction. Le serveur attend la fermeture d'un appel pour émettre ses arguments. `finish_reason` vaut `null`, et le morceau n'a pas de clé `usage`.
   - `Error(message)` donne `data: {enveloppe}\n\ndata: [DONE]\n\n`.
-  - `End` donne le dernier morceau, avec le delta `{}`, `finish_reason` à `"stop"` ou `"length"`, et `usage`, suivi de `data: [DONE]\n\n`, dans le même morceau HTTP.
+  - `End` donne le dernier morceau, avec le delta `{}`, `finish_reason` à `"stop"`, `"tool_calls"` ou `"length"`, et `usage`, suivi de `data: [DONE]\n\n`, dans le même morceau HTTP.
 - Quand le flux d'événements se ferme, `stream_end` écrit `0\r\n\r\n` et vide. Cela arrive même sans `End`.
 - Le schéma de morceau (`chat_completion_chunk_schema.rs`) a les champs `choices: [{delta, finish_reason, index}]`, `created`, `id`, `model`, `object: "chat.completion.chunk"` et `usage`, omis quand il vaut `None`.
 

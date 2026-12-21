@@ -6,11 +6,21 @@ export CARGO_TARGET_DIR := $(ROOT)build
 export PATH := $(ROOT).cache/tools/bin:$(PATH)
 CARGO := cargo
 
-.PHONY: build release test check fmt audit live manifests parity-live cli-parity http-parity logits bench-ab kernels-ir clean
+.PHONY: build release serve bench client load test-tools test check fmt audit live manifests parity-live cli-parity http-parity logits bench-ab kernels-ir clean
 build:
 	$(CARGO) build
 release:
 	$(CARGO) build --release
+serve: release
+	$(CARGO) xtask serve $(ARGS)
+bench: release
+	$(CARGO) xtask bench $(ARGS)
+client:
+	$(CARGO) xtask client $(ARGS)
+load: release
+	$(CARGO) xtask load --together --agent-ids --rewind $(ARGS)
+test-tools: release
+	$(CARGO) xtask test-tools $(ARGS)
 test:
 	$(CARGO) test --workspace --release
 check:

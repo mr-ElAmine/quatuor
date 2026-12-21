@@ -33,6 +33,10 @@ use crate::domain::serving::serving_types::{Event, Finish, Summary};
 /// Head snapshots kept, the least recently used dropped first.
 const HEADS: usize = 4;
 
+/// Poll until every slot is spoken for, 48 ms of silence, or 192 ms of arrivals.
+const QUIET_POLLS: usize = 12;
+const WAVE_POLLS: usize = QUIET_POLLS * 4;
+
 enum Phase {
     /// The prompt's first `read` tokens are in the slot.
     Reading { read: usize },
@@ -67,9 +71,8 @@ pub struct SchedulerService<'s, D: DecoderServiceInterface> {
     context: usize,
     stops: Vec<u32>,
     slots: Vec<Option<Stream>>,
-    /// Each slot's state at the end of the last prompt it read, without its KV rows, which
-    /// stay in the slot until another stream takes it.
-    marks: Vec<Option<Saved>>,
+    /// State at the end of each prompt. The draft backs up rows its ring may overwrite.
+    marks: Vec<Option<DecoderSnapshot>>,
     heads: Vec<Saved>,
     /// The loop turn when each slot last ended a stream.
     freed: Vec<u64>,
@@ -121,22 +124,46 @@ impl<'s, D: DecoderServiceInterface> SchedulerService<'s, D> {
 
     /// Serves the jobs until their senders are all gone and every stream has ended.
     pub fn run(mut self, jobs: &JobInbox) -> Result<(), AppError> {
+        let mut pending = Vec::with_capacity(self.slots.len());
         loop {
             self.turn += 1;
+            let idle = self.slots.iter().all(Option::is_none);
+            if idle && pending.is_empty() {
+                let Some(first) = jobs.next_blocking() else { return Ok(()) };
+                pending.push(first);
+                self.collect_wave(jobs, &mut pending);
+            }
             while self.slots.iter().any(Option::is_none) {
-                let busy = self.slots.iter().any(Option::is_some);
-                let job = if busy { jobs.next_ready() } else { jobs.next_blocking() };
-                let Some(job) = job else {
-                    if busy {
-                        break;
-                    }
-                    return Ok(());
-                };
+                let Some(job) = pending.pop().or_else(|| jobs.next_ready()) else { break };
                 self.admit(job)?;
+                // Preserve the first full prompt cycle of the same requests sent in order.
+                if idle && self.slots.iter().flatten().any(|s| matches!(s.phase, Phase::Reading { read } if s.job.prompt().len() - read >= MAX_ROWS)) {
+                    break;
+                }
             }
             self.read()?;
             self.write()?;
         }
+    }
+
+    /// Bound the wait to a new burst. Active writers never wait for clients to join.
+    fn collect_wave(&self, jobs: &JobInbox, pending: &mut Vec<Job>) {
+        let mut last_arrival = 0;
+        for poll in 0..=WAVE_POLLS {
+            if poll > 0 {
+                self.clock.sleep(0.004);
+            }
+            while pending.len() < self.slots.len() {
+                let Some(job) = jobs.next_ready() else { break };
+                pending.push(job);
+                last_arrival = poll;
+            }
+            if pending.len() == self.slots.len() || poll - last_arrival == QUIET_POLLS {
+                break;
+            }
+        }
+        // Reverse order for pop(). Equal keys carry exactly the same model input and limit.
+        pending.sort_unstable_by(|a, b| b.admission_key().cmp(&a.admission_key()));
     }
 
     /// Puts `job` in a free slot, from the longest prefix of its prompt whose state is kept.
@@ -153,7 +180,7 @@ impl<'s, D: DecoderServiceInterface> SchedulerService<'s, D> {
         for slot in free.by_ref() {
             admission.consider(self.engine.history(slot), slot, Start::Live);
             if let Some(mark) = &self.marks[slot] {
-                admission.consider(mark.engine.target().tokens(), slot, Start::Mark);
+                admission.consider(mark.target().tokens(), slot, Start::Mark);
             }
         }
         for (i, head) in self.heads.iter().enumerate() {
@@ -163,29 +190,28 @@ impl<'s, D: DecoderServiceInterface> SchedulerService<'s, D> {
         match start {
             Start::Live => {}
             Start::Mark => {
-                let mark = self.marks[slot].as_mut().or_fail(SCHEDULER_STATE, || String::from("the mark"))?;
-                self.engine.restore(slot, &mark.engine)?;
-                mark.used = self.turn;
+                let mark = self.marks[slot].as_ref().or_fail(SCHEDULER_STATE, || String::from("the mark"))?;
+                self.engine.restore(slot, mark)?;
             }
             Start::Head(i) => {
                 self.start_from_head(slot, i)?;
             }
             Start::Fresh => {
                 self.engine.reset(slot)?;
-                self.marks[slot] = None;
             }
         }
+        // A busy slot cannot lend its old mark. Release it before reading the next prompt.
+        self.marks[slot] = None;
         let admitted = self.clock.seconds_since(job.received());
         self.slots[slot] = Some(Stream { job, phase: Phase::Reading { read: reused }, reused, produced: 0, pending: Vec::new(), admitted, first_token: 0.0 });
         Ok(())
     }
 
-    /// Copies head snapshot `i` into `slot`, whose own rows and mark it overwrites.
+    /// Copies head snapshot `i` into `slot`, overwriting its rows.
     fn start_from_head(&mut self, slot: usize, i: usize) -> Result<(), AppError> {
         let head = &mut self.heads[i];
         self.engine.restore(slot, &head.engine)?;
         head.used = self.turn;
-        self.marks[slot] = None;
         Ok(())
     }
 
@@ -272,7 +298,7 @@ impl<'s, D: DecoderServiceInterface> SchedulerService<'s, D> {
                 self.engine.record_accept(slot, &[next]);
                 stream.phase = Phase::Writing { next };
                 stream.first_token = self.clock.seconds_since(stream.job.received());
-                self.marks[slot] = Some(Saved { engine: self.engine.snapshot(slot, false)?, used: self.turn });
+                self.marks[slot] = Some(self.engine.snapshot(slot, false)?);
                 self.keep(slot, &[next]);
             }
         }
@@ -307,17 +333,16 @@ impl<'s, D: DecoderServiceInterface> SchedulerService<'s, D> {
     fn keep(&mut self, slot: usize, tokens: &[u32]) {
         let Some(stream) = self.slots[slot].as_mut() else { return };
         let room = stream.job.max_tokens() - stream.produced;
-        let stop = tokens.iter().position(|t| self.stops.contains(t));
+        let closing = stream.job.stop_token();
+        let stop = tokens.iter().position(|t| self.stops.contains(t) || closing == Some(*t));
         let take = stop.map_or(tokens.len(), |s| s + 1).min(room);
         stream.produced += take;
-        stream.pending.extend(self.tokenizer.decode(&tokens[..take], false));
         if let Phase::Writing { next } = &mut stream.phase
             && let Some(&last) = tokens[..take].last()
         {
             *next = last;
         }
-        let text = Event::utf8_prefix(&mut stream.pending);
-        let mut gone = !text.is_empty() && !stream.job.send(Event::Text(text));
+        let mut gone = !stream.job.write(self.tokenizer, &tokens[..take], &mut stream.pending);
         let finish = if stop.is_some_and(|s| s < take) {
             Some(Finish::Stop)
         } else if stream.produced >= stream.job.max_tokens() || self.engine.history(slot).len() + D_BLOCK + 1 > self.context {
@@ -325,7 +350,11 @@ impl<'s, D: DecoderServiceInterface> SchedulerService<'s, D> {
         } else {
             None
         };
-        if let Some(finish) = finish {
+        if !gone && finish == Some(Finish::Stop) && stream.job.unfinished() {
+            stream.job.send(Event::Error(String::from("unterminated tool call")));
+            gone = true;
+        }
+        if !gone && let Some(finish) = finish {
             let tail = String::from_utf8_lossy(&std::mem::take(&mut stream.pending)).into_owned();
             if !tail.is_empty() {
                 stream.job.send(Event::Text(tail));

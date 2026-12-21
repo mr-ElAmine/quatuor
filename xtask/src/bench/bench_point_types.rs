@@ -8,10 +8,21 @@ use crate::check::check_error_types::CheckError;
 #[derive(Clone, Copy, Deserialize)]
 pub struct BenchPoint {
     streams: usize,
+    #[serde(flatten)]
+    pub(super) work: BenchWork,
     total_tokens_per_second: f64,
     verify_milliseconds: f64,
     verify_gpu_milliseconds: f64,
     verify_inputs_milliseconds: f64,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+pub(super) struct BenchWork {
+    pub(super) cycles: u64,
+    pub(super) tokens_per_stream: usize,
+    pub(super) tokens_per_stream_cycle: f64,
+    pub(super) rows_per_stream_cycle: f64,
+    pub(super) threshold: f64,
 }
 
 /// A line of the bench journal; `bench --draft` writes one per stream count.

@@ -1,8 +1,11 @@
 use std::fmt;
 use std::io::Write;
+use std::process::Command;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
+
+use rustix::fs::statvfs;
 
 use crate::check::check_error_extension::OrFail;
 use crate::check::check_error_types::CheckError;
@@ -38,6 +41,64 @@ impl<'a> Machine<'a> {
 
     pub fn new(workspace: &'a Workspace) -> Self {
         Self { workspace }
+    }
+
+    /// macOS reports 1 for normal, 2 for warning and 4 for critical pressure.
+    pub fn pressure(&self) -> Result<u8, CheckError> {
+        let level = self.workspace.run("sysctl", &["-n", "kern.memorystatus_vm_pressure_level"])?;
+        if !level.success() {
+            return Err(CheckError::new(format!("cannot read memory pressure: {}", level.printed())));
+        }
+        let disk = statvfs(self.workspace.path(".")).or_fail(|| String::from("cannot read free space on the workspace volume"))?;
+        Self::check_resources(level.stdout(), disk.f_bavail.saturating_mul(disk.f_frsize))
+    }
+
+    pub(super) fn check_resources(value: &str, free: u64) -> Result<u8, CheckError> {
+        if free < 9_000_000_000 {
+            return Err(CheckError::new(String::from("less than 9 GB free on the workspace volume")));
+        }
+        match value.trim() {
+            "1" => Ok(1),
+            "2" => Ok(2),
+            "4" => Err(CheckError::new(String::from("critical memory pressure, stopping quatuor"))),
+            text => Err(CheckError::new(format!("unknown memory pressure level: {text}"))),
+        }
+    }
+
+    /// Allow a warning during a run, but require three normal readings before loading the model.
+    pub fn wait_for_memory(&self) -> Result<(), CheckError> {
+        self.refuse_busy()?;
+        let start = Instant::now();
+        let mut ready = 0;
+        let mut reported = false;
+        while start.elapsed() < Duration::from_secs(60) {
+            ready = if self.pressure()? == 1 { ready + 1 } else { 0 };
+            if ready == 0 && !reported {
+                writeln!(std::io::stderr(), "Waiting up to 60 seconds for normal memory pressure before loading the model")
+                    .or_fail(|| String::from("cannot report memory pressure"))?;
+                reported = true;
+            }
+            if ready == 3 {
+                return self.refuse_busy();
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
+        Err(CheckError::new(String::from("memory pressure did not return to normal within one minute")))
+    }
+
+    pub fn supervise(&self, command: &mut Command, mut check: impl FnMut() -> Result<(), CheckError>) -> Result<(), CheckError> {
+        let mut child = command.current_dir(self.workspace.path(".")).spawn().or_fail(|| format!("cannot start {command:?}"))?;
+        loop {
+            if let Some(status) = child.try_wait().or_fail(|| format!("cannot poll {command:?}"))? {
+                return if status.success() { Ok(()) } else { Err(CheckError::new(format!("{command:?} ended with {status}"))) };
+            }
+            if let Err(error) = check() {
+                child.kill().or_fail(|| format!("{error}, cannot stop {command:?}"))?;
+                child.wait().or_fail(|| format!("{error}, cannot wait for {command:?}"))?;
+                return Err(error);
+            }
+            thread::sleep(Duration::from_secs(1));
+        }
     }
 
     /// GPU work is serialized: refuses while a GPU process of the project runs, the release binary or a test binary.

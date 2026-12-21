@@ -52,7 +52,7 @@ impl ReplayScenario {
     }
 
     /// The command line, `quatuor` first, up to the `;` after which g's command tells the requests that
-    /// `tools/record.py` sends. A final double-quoted argument, the prompt, is one argument; the shell gives
+    /// `cargo xtask record` sends. A final double-quoted argument, the prompt, is one argument; the shell gives
     /// `$(cat inputs/<file>)` the text of `tests/recordings/v1/inputs/<file>` without its final newlines.
     pub fn arguments(&self) -> Vec<String> {
         let command = self.summary["command"].as_str().unwrap();
@@ -107,7 +107,7 @@ impl ReplayScenario {
         (warm_up["text"].as_str().unwrap().to_owned(), Self::ids(&warm_up["prompt"]))
     }
 
-    /// The requests of g, in the order that `tools/record.py` sent them.
+    /// The requests of g, in the order that `cargo xtask record` sent them.
     pub fn requests(&self) -> Vec<ReplayRequest> {
         let requests = self.prompts["scenarios"][&self.name]["requests"].as_array().unwrap();
         requests

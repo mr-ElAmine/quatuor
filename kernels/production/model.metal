@@ -721,7 +721,7 @@ kernel void qsa_attend(device const float *queries [[buffer(0)]],
         }
     }
     if (p.width > 1 && fn == 0) {
-        part_ml[(ulong(t) * Q_HEADS + head) * ATT_CHUNKS + c] = float2(m, l);
+        part_ml[(ulong(t) * Q_HEADS + head) * p.width + c] = float2(m, l);
     }
     // O through threadgroup memory, so that each store of the SIMD group is contiguous; with one
     // chunk, divided by the head's sum. A head's lanes hold its sum.
@@ -742,7 +742,7 @@ kernel void qsa_attend(device const float *queries [[buffer(0)]],
             const float4 gate = reinterpret_cast<device const float4 *>(qg + ulong(t) * 2 * Q_HEADS * Q_HEAD + h * 2 * Q_HEAD + Q_HEAD)[d4];
             reinterpret_cast<device float4 *>(out + ulong(t) * Q_HEADS * Q_HEAD + h * Q_HEAD)[d4] = o4[i] * (1.0f / (1.0f + exp(-gate)));
         } else {
-            reinterpret_cast<device float4 *>(part + ((ulong(t) * Q_HEADS + h) * ATT_CHUNKS + c) * Q_HEAD)[d4] = o4[i];
+            reinterpret_cast<device float4 *>(part + ((ulong(t) * Q_HEADS + h) * p.width + c) * Q_HEAD)[d4] = o4[i];
         }
     }
 }
@@ -758,7 +758,7 @@ kernel void qsa_combine(device const float *part [[buffer(0)]],
                         uint2 tg [[threadgroup_position_in_grid]],
                         ushort lane [[thread_index_in_simdgroup]]) {
     const uint h = tg.x, t = tg.y;
-    const ulong first = (ulong(t) * Q_HEADS + h) * ATT_CHUNKS;
+    const ulong first = (ulong(t) * Q_HEADS + h) * p.width;
     float m = -FLT_MAX;
     for (uint c = 0; c < p.width; ++c) {
         m = max(m, part_ml[first + c].x);

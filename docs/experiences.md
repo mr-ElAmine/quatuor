@@ -104,7 +104,7 @@ GPU à 97-100 %, CPU du moteur à 0,5-2 %, swap à 9,4-9,7 Go sur 10,2 Go. La re
 ## E8. Passe avant de référence sur CPU, comparée à Splash
 
 - Code : `src/reference/` (passe avant f32, poids déquantifiés exactement, d'après le graphe `qwen4exp` de llama.cpp), `src/text/` (tokenizer BPE lu dans le GGUF, format de conversation).
-- Données de référence : `tests/fixtures/splash-reference.json`, produites par `tools/splash_reference.py` avec Splash 1.8.2-m1 (`--verify-rows all --kv-format bf16`, une requête à la fois). Commande de comparaison : `quatuor check --target DIR --greedy`.
+- Données de référence : `tests/fixtures/splash-reference.json`, produites par `cargo xtask splash-reference` avec Splash 1.8.2-m1 (`--verify-rows all --kv-format bf16`, une requête à la fois). Commande de comparaison : `quatuor check --target DIR --greedy`.
 - Résultats *(vérifié)* :
 
 | Contrôle | Résultat |
@@ -310,7 +310,7 @@ Lecture du tableau :
 
 - `quatuor serve` : un serveur `/v1/chat/completions` (réponse entière ou flux SSE), `/v1/models` et `/health`, sur 127.0.0.1 seulement. Un ordonnanceur garde jusqu'à 8 emplacements ; à chaque cycle, il lit les prompts en attente ou fait un cycle spéculatif pour tous les flux en cours.
 - Bogues trouvés au premier essai *(vérifié)* : le flux SSE ne se terminait pas (réponse sans longueur ni découpage, le client attendait la fermeture) ; corrigé par un codage HTTP en morceaux (`Transfer-Encoding: chunked`) écrit à la main, un morceau par événement. La première requête payait la construction des pipelines GPU ; corrigé par une requête de chauffe avant l'ouverture du port.
-- Test de charge (`tools/load_test.py`, 8 tâches de code, 256 jetons, avant E24 à E27) *(vérifié)* :
+- Test de charge (`cargo xtask client`, 8 tâches de code, 256 jetons, avant E24 à E27) *(vérifié)* :
 
 | Requêtes simultanées | Débit total | Par requête pendant l'écriture | Premier texte |
 | --- | --- | --- | --- |
@@ -381,7 +381,7 @@ Lecture du tableau :
 
 ## E30. Charge réaliste : microtâches à long prompt
 
-- Outil : `tools/load_test.py --context FICHIER...` place les 5 000 premiers octets d'un fichier devant chaque tâche (ici des sources du projet : 1 387 à 1 697 jetons de prompt), puis la tâche ; 200 jetons de réponse.
+- Outil : `cargo xtask client --context FICHIER...` place les 5 000 premiers octets d'un fichier devant chaque tâche (ici des sources du projet : 1 387 à 1 697 jetons de prompt), puis la tâche ; 200 jetons de réponse.
 - Résultat, temps total et débit des réponses *(vérifié)* :
 
 | Requêtes simultanées | Lecture par 256 lignes | Lecture par 64 lignes |
@@ -447,7 +447,7 @@ Lecture du tableau :
 
 ### Microtâche réduite, tenue dans 2 048 positions
 
-- Outil : `tools/load_test.py`. Chaque agent reçoit le même message système (2 800 octets d'une note du dépôt, environ 1 050 jetons), puis 1 200 octets d'un fichier source propre, puis une consigne courte. Réponse de 300 jetons au plus. Serveur `--slots 16 --context 2048`, sonde de fluidité en parallèle.
+- Outil : `cargo xtask client`. Chaque agent reçoit le même message système (2 800 octets d'une note du dépôt, environ 1 050 jetons), puis 1 200 octets d'un fichier source propre, puis une consigne courte. Réponse de 300 jetons au plus. Serveur `--slots 16 --context 2048`, sonde de fluidité en parallèle.
 - Mesure de départ *(vérifié)* :
 
 | Agents | Durée | Débit total | Premier texte, médiane | Réponse complète, médiane | Écriture par agent, médiane |
@@ -555,7 +555,7 @@ Lecture du tableau :
 
 ### Microtâche de référence, première mesure
 
-- Charge : `tools/load_test.py`. Message système commun : 7 800 octets d'une note du dépôt, soit 2 999 jetons. Message propre : 4 900 octets d'un fichier source Rust différent par agent, soit environ 1 500 jetons, puis une consigne courte. Réponse de 300 jetons au plus. Prompts de 4 373 à 4 746 jetons.
+- Charge : `cargo xtask client`. Message système commun : 7 800 octets d'une note du dépôt, soit 2 999 jetons. Message propre : 4 900 octets d'un fichier source Rust différent par agent, soit environ 1 500 jetons, puis une consigne courte. Réponse de 300 jetons au plus. Prompts de 4 373 à 4 746 jetons.
 - Serveur `--slots 16 --context 5120`, avec brouillon, KV en half (E33). Docker Desktop actif. Sonde de fluidité pendant toute la mesure.
 - Résultats *(vérifié)* :
 
@@ -1244,6 +1244,24 @@ Huit essais sur les noyaux, deux retenus, plus une correction de l'outil de prof
 - Cycles mêlant prompt et vérification : les lignes de vérification paieraient le coût marginal d'une ligne de prompt (environ 1,75 ms) au lieu d'un cycle à part. Gain estimé sur la microtâche : environ 2 % *(déduction)*.
 - Un cache des lignes PLE dans le processus : le cache du système garde une page de 16 Ko pour une ligne de 72 octets. À mémoire égale, un cache de lignes en tiendrait environ 220 fois plus *(déduction)*. Gain possible sur les textes neufs : jusqu'à 5 à 20 ms par cycle, selon la réutilisation des n-grammes, à mesurer.
 - Le reste d'une vérification (1 à 8 lignes au-delà d'un multiple de 16) relit toute la tête de sortie à part : 2,6 à 4,1 ms de plus dans le profil sans recouvrement.
+
+## E44. S18 et S19 à seize agents
+
+Le [bilan des essais S18 et S19](mesures-s18-s19.md) compare le décodage des experts puis le calcul des couches denses sur les mêmes poids que `v0.1.5`. Les mesures ont été faites séparément avant intégration dans le moteur. Le bilan distingue le débit de génération, le temps de service des seize clients et les attentes de la sonde GPU.
+
+## E45. S20 et les départs simultanés
+
+Le [bilan de S20](mesures-s20.md) compare les textes des seize agents à ceux de `v0.1.5` dans un ordre connu. Il sépare le débit de génération à chaud du débit HTTP sur des prompts longs et donne les mesures de réactivité du Mac pendant les deux charges.
+
+## E46. S21 et la pression mémoire
+
+Le [bilan de S21](mesures-s21.md) suit la mémoire du chargement à la reprise des seize conversations. Il détaille le cache circulaire du brouillon, les buffers d'attention de la cible et les essais de débit et de réactivité sur le M2 Pro.
+
+## E47. S22 et S23, appels de fonctions
+
+Le [bilan de S22 et S23](mesures-s22-s23.md) montre comment faire appeler plusieurs fonctions par Quatuor depuis un client Chat Completions, puis réinjecter leurs résultats. Le contrôle sans outils compare les textes et le débit à seize agents avec S21.
+
+Le [contrôle de l'intégration](mesures-s22-s23.md#intégration-dans-le-moteur) compare le binaire produit par `make release` au dernier binaire expérimental S23 sur les mêmes tâches.
 
 ## Bornes de calcul des objectifs
 

@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use crate::application::services::infrastructure::gpu::gpu_service::GpuService;
 use crate::application::services::infrastructure::gpu::gpu_service_types::GpuSettled;
 use crate::application::services::model::linear::linear_service::LinearService;
+use crate::application::services::model::target::target_buffers_types::PleRowCache;
+use crate::application::services::model::target::target_buffers_types::PleSet;
 use crate::application::services::model::target::target_buffers_types::TargetActivations;
 use crate::application::services::model::target::target_buffers_types::TargetScratch;
 use crate::application::services::model::target::target_buffers_types::TargetState;
@@ -68,6 +70,7 @@ use crate::application::services::model::target_file::validation::tensor_name_sc
 use crate::application::services::model::weights::weights_service::WeightsService;
 use crate::application::services::model::weights::weights_types::WeightHandle;
 use crate::domain::app_error::app_error_types::AppError;
+use crate::domain::decoding::decoding_constants::ATT_SIMD_GROUPS;
 use crate::domain::decoding::decoding_constants::GDN_THREADS;
 use crate::domain::decoding::decoding_constants::MAX_ROWS;
 use crate::domain::decoding::decoding_constants::STAGE_ROWS_EXPERTS;
@@ -158,7 +161,7 @@ impl<'a> TargetLoaderService<'a> {
         }
         let gdn_vectors = gpu.buffer_from(&offsets)?;
         let state = Self::state(gpu, &config, slots, context, indexer, (gdn_layers, qsa_layers))?;
-        let a = Self::activations(gpu, &config, context, indexer, gdn_layers, &captures, &taps)?;
+        let a = Self::activations(gpu, &config, (slots, context), indexer, gdn_layers, &captures, &taps)?;
         let rope = Self::rope(gpu, &config, context)?;
         let scratch = Self::scratch(&config, slots);
         Ok(TargetModelService {
@@ -189,10 +192,15 @@ impl<'a> TargetLoaderService<'a> {
         })
     }
 
+    pub(super) fn ple_cache(sets: usize, width: usize, heads: usize) -> PleRowCache {
+        PleRowCache::new(vec![PleSet::default(); sets], vec![0.0; sets * PleSet::WAYS * width], Vec::with_capacity(heads), width)
+    }
+
     /// The host buffers of the cycles of `slots` slots, reserved once: a cycle refills them in place.
     fn scratch(config: &ModelConfig, slots: usize) -> TargetScratch {
         let heads = config.ple().heads();
         TargetScratch {
+            ple_cache: Self::ple_cache(1 << 13, config.ple().head(), heads),
             lengths: Vec::with_capacity(slots),
             groups: Vec::with_capacity(slots),
             infos: Vec::with_capacity(MAX_ROWS),
@@ -243,11 +251,17 @@ impl<'a> TargetLoaderService<'a> {
         })
     }
 
+    /// With n rows, QSA launches at most `ceil(ATT_SIMD_GROUPS / (kv_heads * n))`
+    /// chunks per row. Rounding up costs at most n - 1 extra row/chunk pairs.
+    pub(super) fn attention_parts(kv_heads: usize) -> usize {
+        (ATT_SIMD_GROUPS.div_ceil(kv_heads) + MAX_ROWS - 1).min(MAX_ROWS * ATT_CHUNKS)
+    }
+
     /// The activations of a cycle, sized for `MAX_ROWS` rows (the logits for `VERIFY_ROWS`).
     fn activations<A: GpuInfrastructureInterface>(
         gpu: &GpuService<A>,
         config: &ModelConfig,
-        context: usize,
+        (slots, context): (usize, usize),
         indexer: bool,
         gdn_layers: usize,
         captures: &[usize],
@@ -260,6 +274,8 @@ impl<'a> TargetLoaderService<'a> {
         let r = MAX_ROWS;
         let e = config.embd();
         let gdn_rows = (gdn_layers * VERIFY_ROWS).max(MAX_ROWS);
+        // Use the compact allocation for concurrent streams with long contexts.
+        let parts = if indexer && slots > 1 { Self::attention_parts(at.kv_heads()) } else { r * ATT_CHUNKS };
         Ok(TargetActivations {
             res: gpu.floats(r * width)?,
             xn: gpu.floats(r * width)?,
@@ -282,8 +298,8 @@ impl<'a> TargetLoaderService<'a> {
             vx: gpu.floats(r * at.kv_heads() * at.head())?,
             queries: gpu.floats(r * at.heads() * at.head())?,
             attn: gpu.floats(r * at.heads() * at.head())?,
-            attn_part: gpu.floats(r * at.heads() * ATT_CHUNKS * at.head())?,
-            attn_ml: gpu.floats(r * at.heads() * ATT_CHUNKS * 2)?,
+            attn_part: gpu.floats(parts * at.heads() * at.head())?,
+            attn_ml: gpu.floats(parts * at.heads() * 2)?,
             index_qraw: gpu.floats(if indexer { r * IDX_HEADS * IDX_DIM } else { 4 })?,
             index_kraw: gpu.floats(if indexer { r * IDX_DIM } else { 4 })?,
             index_q: gpu.buffer(if indexer { r * IDX_HEADS * IDX_DIM * 2 } else { 16 })?,

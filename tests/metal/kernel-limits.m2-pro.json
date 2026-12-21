@@ -60,7 +60,7 @@
     0
   ],
   "column_frag_q4_k_rb1_h": [
-    704,
+    832,
     0
   ],
   "column_frag_q4_k_rb2": [
@@ -92,7 +92,7 @@
     0
   ],
   "column_frag_q5_k_rb2_h": [
-    640,
+    576,
     0
   ],
   "column_frag_q5_k_rb3_h": [
@@ -116,11 +116,11 @@
     0
   ],
   "column_frag_q8_0_rb2_h": [
-    768,
+    704,
     0
   ],
   "column_frag_q8_0_rb3_h": [
-    704,
+    640,
     0
   ],
   "column_frag_q8_0_rb4_h": [
@@ -676,7 +676,7 @@
     8192
   ],
   "expert_thin_down_iq2_s": [
-    768,
+    832,
     8192
   ],
   "expert_thin_down_iq2_xs": [
@@ -692,7 +692,7 @@
     8192
   ],
   "expert_thin_gate_iq2_s": [
-    768,
+    832,
     8192
   ],
   "expert_thin_gate_iq2_xs": [
@@ -708,7 +708,7 @@
     8192
   ],
   "expert_thin_up_iq2_s": [
-    768,
+    832,
     8192
   ],
   "expert_thin_up_iq2_xs": [

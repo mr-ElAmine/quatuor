@@ -542,14 +542,21 @@ struct Iq1M {
 // A grid entry of 8 bytes as halves of value / 64, in the order of by_steps. The 64 goes to
 // the scale, as in Iq2XxsH: a scale of 0.25 d (0.5 + s) would fall among the half
 // denormals for a small d.
-COLUMN_INLINE uint4 byte_halves(ulong g) {
-    const uint lo = uint(g), hi = uint(g >> 32);
-    uint4 r;
+// Stage the two bytes of each input pair in separate 16-bit lanes.
+// The spacing of half values from 16 to 32 is exactly 1/64.
+COLUMN_INLINE uint2 grid_bytes(ulong grid) {
+    const uint2 lanes = as_type<uint2>(grid);
+    return uint2((lanes.x & 0xFFFF) | (lanes.y << 16), (lanes.x >> 16) | (lanes.y & 0xFFFF0000));
+}
+
+COLUMN_INLINE uint4 byte_halves(uint2 packed) {
+    uint4 result;
 #pragma unroll
-    for (int s = 0; s < 4; ++s) {
-        r[s] = as_type<uint>(half2(half((lo >> (8 * s)) & 0xFF), half((hi >> (8 * s)) & 0xFF)) * 0.015625h);
+    for (ushort s = 0; s < 4; ++s) {
+        const uint q = (packed[s / 2] >> (8 * (s & 1))) & 0x00FF00FFu;
+        result[s] = as_type<uint>(as_type<half2>(q | 0x4C004C00u) - 16.0h);
     }
-    return r;
+    return result;
 }
 
 // The sign byte of an entry as masks of the half sign bits, in the order of by_steps.
@@ -578,15 +585,19 @@ struct Iq2XxsE {
     }
 };
 
-// IQ1_M: the nibbles of a grid entry become halves by conversion. (The 0x6400 | v trick,
-// 1024 + v, then minus 1024 plus the shift, lets fast math fold 1024 and the shift into
-// one constant, which halves cannot hold: the shift then rounds to -1.)
+// Each word holds four pairs of nibbles. Place their even and odd nibbles in
+// separate 16-bit lanes once per grid load, for both expert kernels.
 struct Iq1ME {
     enum : uint { WORDS = 14,
                   META = 0 };
     typedef Iq1M::Shared Shared;
     COLUMN_INLINE static void load(threadgroup Shared &t, ushort tid, ushort threads) {
-        Iq1M::load(t, tid, threads);
+        for (ushort i = tid; i < 2048; i += threads) {
+            // Nibbles, least significant first: 01234567 -> 02134657 -> 02461357.
+            uint g = iq1s_grid_gpu[i];
+            g = (g & 0xF00FF00Fu) | ((g & 0x00F000F0u) << 4) | ((g & 0x0F000F00u) >> 4);
+            t.grid[i] = (g & 0xFF0000FFu) | ((g & 0x0000FF00u) << 8) | ((g & 0x00FF0000u) >> 8);
+        }
     }
     COLUMN_INLINE static void entry(threadgroup Shared &t, device const uint *wq, ushort, ushort ib32, ushort l, thread uint4 &w,
                                     thread half &scale) {
@@ -598,11 +609,13 @@ struct Iq1ME {
         const uint qh = (wq[(8 + ib32 / 2) * 32] >> (16 * (ib32 % 2))) & 0xFFFF;
         const uint h = (qh >> (8 * (l / 2))) & 0xFF;
         const uint idx = ((wq[ib32 * 32] >> (8 * l)) & 0xFF) | ((h << ((l & 1) ? 4 : 8)) & 0x700);
-        const half shift = (h & ((l & 1) ? 0x80 : 0x08)) ? -1.125h : -0.875h;
+        // A half at 128 has spacing 1/8. Both shifts and every nibble are exact.
+        const half bias = (h & ((l & 1) ? 0x80 : 0x08)) ? 129.125h : 128.875h;
         const uint g = t.grid[idx];
 #pragma unroll
         for (int k = 0; k < 4; ++k) {
-            w[k] = as_type<uint>(half2(ushort2((g >> (8 * k)) & 0xF, (g >> (8 * k + 4)) & 0xF)) + shift);
+            const uint q = ((g >> (4 * k)) & 0x000F000Fu) << 3;
+            w[k] = as_type<uint>(as_type<half2>(q | 0x58005800u) - bias);
         }
     }
 };

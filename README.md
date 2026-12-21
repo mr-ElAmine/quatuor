@@ -13,6 +13,7 @@ Le moteur vise à servir 8 à 16 agents en même temps sur des microtâches de c
 - Au-delà de 2 048 positions, les couches d'attention QSA lisent seulement les blocs choisis par l'indexeur du modèle (attention clairsemée).
 - Le serveur reprend l'état des préfixes déjà lus : messages système communs, et historique d'une conversation.
 - Le serveur parle l'API de chat d'OpenAI (`/v1/chat/completions`, avec ou sans streaming). Il écoute seulement sur `127.0.0.1`.
+- Il peut demander plusieurs [appels de fonctions](docs/mesures-s22-s23.md) par tour. En streaming, le client reçoit chaque appel complet dès sa fermeture. Le client exécute les fonctions et renvoie leurs résultats avec `tool_call_id`.
 
 ## Prérequis
 
@@ -23,58 +24,66 @@ Le moteur vise à servir 8 à 16 agents en même temps sur des microtâches de c
   - la cible : Qwen4-35B-A3B en GGUF, les deux fichiers UD-IQ1_M (21 Go) du dépôt Hugging Face `unsloth/Qwen4-35B-A3B-GGUF`, dans un même dossier ;
   - le brouillon : le dépôt Hugging Face `incoai/Qwen4-35B-A3B-DFlash2` (safetensors, 754 Mo).
 
-## Construire
+## Démarrer
 
-Les caches et les produits de compilation restent dans le dossier du projet (`.cache/` et `build/`) :
+À la racine, indiquez une fois les deux dossiers dans `local.toml`. Ce fichier reste local.
 
-```sh
-. tools/env.sh
-cargo build --release
+```toml
+target = "/chemin/vers/gguf"
+draft = "/chemin/vers/dflash2"
 ```
 
-`make release` fait la même chose. `make test` lance les tests. Avant le premier `make check`, [installez les outils de contrôle](docs/standards/espace-de-travail.md#les-outils-épinglés). Les 17 contrôles locaux incluent les sept rejeux de V1 sans GPU et le test d’allocation. [Les standards](docs/standards/README.md) décrivent les couches et les outils.
+Lancez ensuite `make serve`. La commande compile le moteur et sert 16 agents sur `http://127.0.0.1:8088/v1`, avec 5 120 positions chacun. Le lanceur attend une pression mémoire normale avant de charger le modèle. Il arrête son serveur si la pression devient critique ou si le volume du projet passe sous 9 Go disponibles.
+
+| Commande | Usage |
+| --- | --- |
+| `make serve` | Lancer le serveur local. `make serve ARGS="--port 9000"` change le port. |
+| `make bench` | Mesurer le débit à chaud à 16 flux, le swap et les temps d'attente GPU. Arrêter le serveur avant la mesure. |
+| `make release` | Construire le binaire autonome `build/release/quatuor`. |
+| `make check` | Lancer les 17 contrôles locaux après [installation des outils](docs/standards/espace-de-travail.md#les-outils-épinglés). |
+
+Le moteur, les clients de test et les générateurs sont en Rust. Les noyaux GPU sont en Metal. Les caches et les produits de compilation restent dans `.cache/` et `build/`.
+
+## Utiliser le binaire directement
+
+```sh
+build/release/quatuor --help
+build/release/quatuor run --target "/chemin/vers/gguf" --draft "/chemin/vers/dflash2" --chat "Écris une fonction Rust qui trie une liste."
+```
+
+Le binaire accepte ses chemins en arguments. La lecture de `local.toml` et la surveillance du Mac sont assurées par le lanceur Rust de `make serve`.
+
+## Tests HTTP facultatifs
+
+- `make load` lance les seize clients simultanément, puis reprend leurs conversations.
+- `make test-tools` vérifie les 64 échanges historiques et les appels de fonctions en JSON et en streaming au format OpenAI avec le client Rust.
+- `make client ARGS="--concurrency 4 --turns 2"` envoie deux tours de conversation à un serveur déjà lancé.
+
+Le [protocole de mesure](docs/mesures-s22-s23.md#reproduire-les-essais) explique comment comparer les réponses à celles d'un autre binaire.
 
 ## Comparer à V1
 
-La version publiée est `v0.1.5`. Les commandes `quatuor --version` et `quatuor -V` affichent `quatuor 0.1.5`. V1 sert uniquement de référence historique aux tests. Le [bilan de S11a à S17](docs/validation-v0.1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
+Les commandes `quatuor --version` et `quatuor -V` affichent `quatuor 0.1.6`. V1 sert uniquement de référence historique aux tests. Le [bilan de S11a à S17](docs/validation-v0.1.5.md) détaille les comparaisons par étape et l’écart mesuré sur la première lecture d’un long prompt.
 
 Les essais sur les modèles lisent les dossiers `target` et `draft` dans `local.toml`. Pour les comparaisons qui demandent le binaire, les sources ou les traces complètes de V1, [préparez les références locales](docs/standards/espace-de-travail.md#préparer-les-références-de-v1). Lancez une seule commande GPU à la fois.
 
 - `make live` vérifie les modèles, le vocabulaire et le catalogue Metal.
 - `make parity-live` compare les sept traces et les réponses aux enregistrements V1. `make logits` compare les sorties de trois textes dans deux modes de précision.
-- `make cli-parity` et `make http-parity` vérifient les commandes et les 64 échanges HTTP. `make kernels-ir` compare les 348 noyaux compilés.
+- `make cli-parity` et `make http-parity` vérifient les commandes et les 64 échanges HTTP. Le contrôle historique `make kernels-ir` compare les 348 noyaux à V1. Il signale les [31 différences de S18, S19 et S21](docs/standards/noyaux.md#comparaison-avec-le-binaire-s23) et retourne une erreur.
 - `make bench-ab ARGS="--quick --control"` mesure le bruit du Mac avec V1 des deux côtés. `make bench-ab` mesure les quatre débits, la lecture, l’encodage et le démarrage. `make bench-ab ARGS=--load` mesure seize clients sur un corpus commun aux deux binaires.
 
 Les [conditions de mesure](docs/standards/espace-de-travail.md) et les [critères de validation](docs/standards/tests.md) précisent les seuils et les données de référence.
 
-## Utiliser
-
-```sh
-# Une génération gloutonne, avec le brouillon
-build/release/quatuor run --target <dossier GGUF> --draft <dossier du brouillon> --chat "Écris une fonction Rust qui..."
-
-# Le serveur : 16 agents, 5 120 positions chacun
-build/release/quatuor serve --target <dossier GGUF> --draft <dossier du brouillon> --slots 16 --context 5120
-
-# Le débit de décodage avec plusieurs flux
-build/release/quatuor bench --target <dossier GGUF> --draft <dossier du brouillon> --streams 8
-```
-
-Autres commandes :
-
-- `agree` mesure l'effet d'une option avec perte sur les prédictions d'un texte.
-- `check` compare le tokenizer, le format de chat et les sorties avec un autre moteur.
-- `reference` génère avec la passe avant de référence, sur le CPU.
-- `lab` regroupe les micro-mesures : bande passante, pic de calcul, fluidité, copie d'un slot, contrôle de l'indexeur, coût des noyaux.
-- `tools/load_test.py` envoie des requêtes simultanées au serveur et mesure leurs temps.
-
 ## Limites
 
 - Le décodage est glouton : le serveur ignore `temperature`, `top_p` et les autres réglages d'échantillonnage.
-- Le serveur ignore `tools` et ne renvoie pas d'appels d'outils.
-- Le raisonnement est coupé par défaut (`--effort off`). Avec un autre `reasoning_effort`, le raisonnement et la réponse arrivent ensemble dans `content`.
+- Les fonctions avec `strict: true` sont refusées. Le client doit vérifier les arguments et les autorisations avant l'exécution.
+- Le raisonnement est coupé par défaut (`--effort off`). Quand il est actif, le serveur le masque si la requête fournit des outils. Sans outils, le raisonnement et la réponse arrivent ensemble dans `content`.
 - Le moteur sert un seul modèle : Qwen4-35B-A3B avec son brouillon DFlash2.
-- C'est un code de recherche. Une V2 est prévue : refonte de l'architecture, appels d'outils, échantillonnage et modes de raisonnement.
+
+## Mesures à seize agents
+
+Le [bilan de l'intégration de S18 à S23](docs/mesures-s22-s23.md#intégration-dans-le-moteur) compare `make release` au dernier binaire S23. Il distingue le décodage à chaud du temps de réponse HTTP sur les longs prompts.
 
 ## Mesures de référence de V1
 

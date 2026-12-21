@@ -1,4 +1,4 @@
-use crate::bench::machine_types::Machine;
+use crate::parity::record_command::RecordCommand;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -42,12 +42,11 @@ impl ParityLiveCommand {
         ["a-run-draft", "b-run-draft-exact", "c-run-nodraft", "d-bench-8-draft", "e-bench-16-draft", "f-run-long-draft", "g-serve-4-slots"];
 
     /// The scenario that starts a server: its answers are compared too.
-    const SERVER_SCENARIO: &str = "g-serve-4-slots";
+    pub(super) const SERVER_SCENARIO: &str = "g-serve-4-slots";
 
     const REFERENCE_DIRECTORY: &str = ".cache/recordings/v1";
 
-    const RECORDER_SCRIPT: &str = "tools/parity/record.py";
-
+    pub const REFERENCE_BINARY: &str = ".cache/v1-build/release/quatuor";
     pub const BINARY: &str = "build/release/quatuor";
 
     /// Longest line shown in a difference.
@@ -90,7 +89,7 @@ impl ParityLiveCommand {
     }
 
     /// The scenarios named on the command line, or all of them.
-    fn selected(&self) -> Result<Vec<&str>, CheckError> {
+    pub(super) fn selected(&self) -> Result<Vec<&str>, CheckError> {
         if self.scenarios.is_empty() {
             return Ok(Self::SCENARIOS.to_vec());
         }
@@ -109,53 +108,6 @@ impl ParityLiveCommand {
             files.push(format!("{scenario}.answers.json"));
         }
         files
-    }
-
-    fn text(path: &Path) -> Result<&str, CheckError> {
-        path.to_str().or_fail(|| format!("{} is not UTF-8", path.display()))
-    }
-
-    pub fn http(workspace: &Workspace) -> Result<(), CheckError> {
-        Self::compare_binaries(workspace, "tools/parity/http_parity.py", Self::BINARY, &[])
-    }
-
-    pub fn cli(workspace: &Workspace) -> Result<(), CheckError> {
-        Self::compare_binaries(workspace, "tools/parity/cli_parity.py", Self::BINARY, &["--expected-version", env!("CARGO_PKG_VERSION")])
-    }
-
-    pub fn compare_binaries(workspace: &Workspace, script: &str, binary: &str, options: &[&str]) -> Result<(), CheckError> {
-        Machine::new(workspace).refuse_busy()?;
-        let models = LocalModels::read(workspace)?;
-        let args = ["-I", script, "--reference", ".cache/v1-build/release/quatuor", "--binary", binary, "--target", models.target(), "--draft", models.draft()];
-        if workspace.stream("python3", &[args.as_slice(), options].concat())? {
-            return Ok(());
-        }
-        Err(CheckError::new(format!("{script} failed, see its output above")))
-    }
-
-    /// Records the scenarios, one process at a time, into `output`.
-    fn record(&self, scenarios: &[&str], models: &LocalModels, output: &Path, logs: &Path) -> Result<(), CheckError> {
-        let binary = self.workspace.path(Self::BINARY);
-        if !binary.is_file() {
-            return Err(CheckError::new(format!("{} is missing\nfix: run `make release`.", Self::BINARY)));
-        }
-        for scenario in scenarios {
-            for file in Self::files(scenario) {
-                let stale = output.join(file);
-                if stale.exists() {
-                    fs::remove_file(&stale).or_fail(|| format!("cannot remove {}", stale.display()))?;
-                }
-            }
-        }
-        fs::create_dir_all(output).or_fail(|| format!("cannot create {}", output.display()))?;
-        fs::create_dir_all(logs).or_fail(|| format!("cannot create {}", logs.display()))?;
-        let mut args = vec!["-I", Self::RECORDER_SCRIPT, "--binary", Self::text(&binary)?, "--target", models.target(), "--draft", models.draft()];
-        args.extend(["--check-stdout", "--out", Self::text(output)?, "--logs", Self::text(logs)?]);
-        args.extend(scenarios);
-        if self.workspace.stream("python3", &args)? {
-            return Ok(());
-        }
-        Err(CheckError::new(format!("{} failed; the process outputs are in {}", Self::RECORDER_SCRIPT, logs.display())))
     }
 
     /// The differences of one scenario's files with V1's, one message each.
@@ -185,7 +137,7 @@ impl ParityLiveCommand {
         let models = LocalModels::read(&self.workspace)?;
         let folder = self.workspace.path(BUILD_DIRECTORY).join("parity-live");
         let output = folder.join("recordings");
-        self.record(&scenarios, &models, &output, &folder.join("logs"))?;
+        RecordCommand::record(&self.workspace, &scenarios, &models, Path::new(Self::BINARY), &output, &folder.join("logs"), true)?;
         let mut out = std::io::stdout();
         let mut findings = Vec::new();
         for scenario in &scenarios {

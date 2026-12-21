@@ -20,7 +20,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
             self.config.ple().rows(&self.history[info.slot as usize], info.pos as usize, table_rows);
         }
         for (&(_, token), table_rows) in rows.iter().zip(self.scratch.ple_rows.chunks_exact(heads)) {
-            self.target_file.prefetch(token, table_rows)?;
+            self.target_file.prefetch(token, self.scratch.ple_cache.missing(table_rows))?;
         }
         let res = gpu.write::<f32>(&mut self.a.res, &self.settled);
         for (t, &(_, token)) in rows.iter().enumerate() {
@@ -31,7 +31,8 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
         }
         let emb = gpu.write::<f32>(&mut self.a.emb, &self.settled);
         for (t, table_rows) in self.scratch.ple_rows.chunks_exact(heads).enumerate() {
-            self.target_file.ple_rows(table_rows, &mut emb[t * e..][..heads * self.config.ple().head()])?;
+            let dst = &mut emb[t * e..][..heads * self.config.ple().head()];
+            self.scratch.ple_cache.read(table_rows, dst, |ids, out| self.target_file.ple_rows(ids, out))?;
         }
         gpu.write::<Row>(&mut self.a.rows, &self.settled)[..self.scratch.infos.len()].copy_from_slice(&self.scratch.infos);
         gpu.write::<Group>(&mut self.a.groups, &self.settled)[..self.scratch.groups.len()].copy_from_slice(&self.scratch.groups);
@@ -44,7 +45,7 @@ impl<A: GpuInfrastructureInterface> TargetModelService<'_, A> {
     pub(crate) fn prefetch(&mut self, tokens: &[u32], positions: Range<usize>) -> Result<(), AppError> {
         for pos in positions {
             self.config.ple().rows(tokens, pos, &mut self.scratch.table_rows);
-            self.target_file.prefetch(tokens[pos], &self.scratch.table_rows)?;
+            self.target_file.prefetch(tokens[pos], self.scratch.ple_cache.missing(&self.scratch.table_rows))?;
         }
         Ok(())
     }

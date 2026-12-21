@@ -4,7 +4,7 @@
 
 quatuor reprend des éléments de ggml, la bibliothèque de llama.cpp :
 
-- les tables des formats GGUF à peu de bits : `src/domain/quant/quant_tables_constants.rs` et `kernels/include/quant_tables.h`, produites par `tools/gen_quant_tables.py` depuis `ggml-common.h` ;
+- les tables des formats GGUF à peu de bits : `src/domain/quant/quant_tables_constants.rs` et `kernels/include/quant_tables.h`, produites par `cargo xtask quant-tables` depuis `ggml-common.h` ;
 - l'arithmétique du décodage des formats : `src/domain/quant/quant_types.rs` suit `ggml-quants.c`, et `kernels/include/quant.h` suit `ggml-metal/kernels/dequantize.h` ;
 - la disposition du noyau matriciel à peu de lignes : `kernels/lab/linear.metal` suit `ggml-metal/kernels/mul_mv_mma.metal` ;
 - la passe avant de référence : `src/legacy/reference/mod.rs` suit le graphe `qwen4exp` (`src/models/qwen4exp.cpp`) ;
@@ -70,13 +70,15 @@ Dépendances de test, compilées pour `cargo test` seulement et absentes du bina
 | tempfile | 3.27.0 | MIT ou Apache-2.0 |
 | toml | 1.2.3 | MIT ou Apache-2.0 |
 
+Le lanceur de `xtask` utilise `rustix` 1.1.6 (MIT ou Apache-2.0) pour contrôler l’espace disque disponible. Les clients HTTP utilisent `ureq` 3.6.0 et `httparse` 1.10.1. Les commandes de parité et de génération utilisent `regex` 1.13.2, `shlex` 2.0.1, `half` 2.7.1 et `tempfile` 3.27.0. Ces six bibliothèques sont disponibles sous licence MIT ou Apache-2.0.
+
 Leurs dépendances (voir `Cargo.lock`) sont sous licence MIT, Apache-2.0, Zlib, Unlicense, BSD-2-Clause ou Unicode-3.0.
 
 ## Références consultées, sans code repris
 
 Ces projets ont servi à comprendre un comportement, à guider une conception ou à comparer des sorties. quatuor n'en copie pas le code.
 
-- Splash (Apache-2.0) : moteur de référence. La lecture de ses sources a guidé plusieurs conceptions : l'indexeur QSA, les tuiles des produits matriciels, l'attention en registres (voir `docs/experiences.md`). Les sorties de comparaison viennent d'un serveur Splash (`tools/splash_reference.py`, `tests/fixtures/splash-reference.json`).
+- Splash (Apache-2.0) : moteur de référence. La lecture de ses sources a guidé plusieurs conceptions : l'indexeur QSA, les tuiles des produits matriciels, l'attention en registres (voir `docs/experiences.md`). Les sorties de comparaison viennent d'un serveur Splash (`cargo xtask splash-reference`, `tests/fixtures/splash-reference.json`).
 - DFlash (MIT) : le brouillon par blocs.
 - MLX et mlx-lm (MIT), oMLX (Apache-2.0) : autres moteurs sur puce Apple.
 
